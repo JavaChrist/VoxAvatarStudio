@@ -80,15 +80,15 @@ async function fetchRenderState(projectId: string): Promise<RenderStateResponse 
 }
 
 /** Vidéo de Chris utilisable pour le montage : terminée, faite avec la voix et l'apparence actuelles. */
-const isAvatarReady = (avatar: AvatarVideo | undefined, voice: Voice | null, appearance: Appearance): avatar is AvatarVideo =>
+const isAvatarReady = (avatar: AvatarVideo | undefined, voice: Voice | null, appearance: Appearance | null): avatar is AvatarVideo =>
   !!avatar && avatar.state === "done" && !isAvatarStale(avatar, voice, appearance);
 
 interface Props {
   projectId: string;
   formats: VideoFormat[];
   voice: Voice | null;
-  /** Tenue et pose actuelles de Chris dans ce projet. */
-  appearance: Appearance;
+  /** Tenue et pose actuelles de Chris dans ce projet ; null : rien de choisi. */
+  appearance: Appearance | null;
   avatars: AvatarVideos;
   initialRenders: ProjectRenders;
   /** null : la liste n'a pas pu être chargée, le montage reste possible sans signature. */
@@ -324,7 +324,7 @@ interface RowProps {
   render: ProjectRender | undefined;
   avatar: AvatarVideo | undefined;
   voice: Voice | null;
-  appearance: Appearance;
+  appearance: Appearance | null;
   link: { url: string; downloadUrl: string } | undefined;
   disabled: boolean;
   starting: boolean;

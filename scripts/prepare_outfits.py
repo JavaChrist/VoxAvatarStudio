@@ -4,6 +4,9 @@ Sources live in Personnage/Tenues/<outfit name>/, one image per pose:
   debout.png  standing, full body, facing the viewer (framing of the grey T-shirt one)
   assis.png   seated behind a desk, desk across the bottom (framing of the "portrait 3D au bureau" ones)
 The folder name is the name shown in the app. A missing pose image just means that pose is not offered.
+An optional retouches.json fixes what the cut got wrong, as polygons in source pixels, for example
+{"standing": {"keep": [[[x, y], ...]], "clear": [[[x, y], ...]]}}: "keep" restores the source inside the
+polygon (a grey reflective stripe taken for backdrop), "clear" removes the backdrop colour left inside it.
 
 Chris is cut out locally with rembg and never redrawn, so his identity stays as in the source.
 If Windows application control blocks rembg (numba DLL), cutout_plain.py does the cut with the same model.
@@ -22,7 +25,8 @@ import re
 import unicodedata
 from pathlib import Path
 
-from PIL import Image, ImageOps
+import numpy as np
+from PIL import Image, ImageDraw, ImageOps
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCES = ROOT / "Personnage" / "Tenues"
@@ -52,6 +56,7 @@ SEATED = {
 }
 OPAQUE_BELOW_EDGE = 4  # rows under the desk edge forced opaque (rembg can thin out flat wood)
 ARMS_ON_EDGE_ROWS = 75  # source rows under that where the elbows and hands (with their shadow) rest on the desk
+BACKDROP_RANGE = (22, 62)  # colour distance to the backdrop: removed below the first value, kept above the second
 
 
 def slug(name: str) -> str:
@@ -74,6 +79,36 @@ def desk_top(image: Image.Image) -> int:
         if is_wood(image.getpixel((3, y))) and is_wood(image.getpixel((image.width - 4, y))):
             return y
     raise SystemExit("desk edge not found")
+
+
+def coverage(polygon: list, size: tuple[int, int]) -> np.ndarray:
+    """How much of each pixel the polygon covers, 0 to 1."""
+    big = Image.new("L", (size[0] * 4, size[1] * 4), 0)
+    ImageDraw.Draw(big).polygon([(x * 4, y * 4) for x, y in polygon], fill=255)
+    return np.asarray(big.resize(size, Image.BOX), np.float32) / 255
+
+
+def retouch(source: Image.Image, cutout: Image.Image, areas: dict) -> Image.Image:
+    """The cutout with the polygons of retouches.json applied."""
+    rgb = np.asarray(source, np.float32)
+    pixels = np.asarray(cutout, np.float32)
+    color, alpha = pixels[..., :3].copy(), pixels[..., 3] / 255
+    for polygon in areas.get("clear", []):
+        inside = coverage(polygon, source.size)
+        ys, xs = np.nonzero(inside)
+        near = (slice(max(ys.min() - 20, 0), ys.max() + 21), slice(max(xs.min() - 20, 0), xs.max() + 21))
+        backdrop = np.median(rgb[near][alpha[near] == 0], axis=0)  # the backdrop already cut out around the area
+        low, high = BACKDROP_RANGE
+        kept = np.clip((np.linalg.norm(rgb - backdrop, axis=-1) - low) / (high - low), 0, 1)
+        thinner = (inside > 0.5) & (kept < alpha)
+        alpha[thinner] = kept[thinner]
+        unmixed = (rgb - (1 - alpha[..., None]) * backdrop) / np.maximum(alpha, 0.15)[..., None]
+        color[thinner] = np.clip(unmixed, 0, 255)[thinner]
+    for polygon in areas.get("keep", []):
+        inside = coverage(polygon, source.size)
+        color[inside > 0] = rgb[inside > 0]
+        alpha = np.maximum(alpha, inside)
+    return Image.fromarray(np.dstack([color, alpha * 255]).round().astype(np.uint8), "RGBA")
 
 
 def standing(cutout: Image.Image, out: Path) -> dict[str, str]:
@@ -194,6 +229,9 @@ def main() -> None:
             source = Image.open(source_path).convert("RGB")
             cutter = cutter or load_cutter()
             cutout = cutter(source)
+            retouches = folder / "retouches.json"
+            if retouches.exists():
+                cutout = retouch(source, cutout, json.loads(retouches.read_text(encoding="utf-8")).get(pose, {}))
             if pose == "seated":
                 # Everything under the desk edge is desk: original pixels, fully opaque. Alpha matting can
                 # fail on flat wood and shift its colours, so the cutout's own pixels are not kept there.

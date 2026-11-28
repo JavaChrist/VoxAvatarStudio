@@ -41,7 +41,7 @@ export const AVATAR_URL_TTL_SECONDS = 15 * 60;
 /** Erreur métier : `code` est renvoyé au navigateur, jamais le détail du fournisseur. */
 export class AvatarGenerationError extends Error {
   constructor(
-    readonly code: "voice_missing" | "format_invalid" | "already_running" | "reference_missing" | "provider_busy" | "provider_error",
+    readonly code: "voice_missing" | "appearance_missing" | "format_invalid" | "already_running" | "reference_missing" | "provider_busy" | "provider_error",
     detail: string,
   ) {
     super(detail);
@@ -51,6 +51,7 @@ export class AvatarGenerationError extends Error {
 /** Statut HTTP renvoyé pour chaque erreur métier. */
 export const AVATAR_ERROR_STATUS: Record<AvatarGenerationError["code"], number> = {
   voice_missing: 409,
+  appearance_missing: 409,
   format_invalid: 422,
   already_running: 409,
   reference_missing: 500,
@@ -101,6 +102,7 @@ export async function startAvatar(project: Project, format: VideoFormat): Promis
   }
 
   const appearance = project.appearance;
+  if (!appearance) throw new AvatarGenerationError("appearance_missing", "aucune tenue choisie");
   const imagePath = referencePath(appearance, format);
   const [exists] = await adminBucket().file(imagePath).exists();
   if (!exists) throw new AvatarGenerationError("reference_missing", "image absente du bucket");

@@ -86,12 +86,12 @@ export function isAvatarStalled(video: AvatarVideo, now = Date.now()) {
 export const avatarAppearance = (video: AvatarVideo): Appearance =>
   video.outfit && video.pose ? { outfit: video.outfit, pose: video.pose } : DEFAULT_APPEARANCE;
 
-/** Vrai si la vidéo a été générée avec une autre tenue ou une autre pose que celles du projet. */
-export const isAvatarOtherAppearance = (video: AvatarVideo, appearance: Appearance) =>
-  !sameAppearance(avatarAppearance(video), appearance);
+/** Vrai si la vidéo a été générée avec une autre tenue ou une autre pose que celles du projet, ou si le projet n'en a pas. */
+export const isAvatarOtherAppearance = (video: AvatarVideo, appearance: Appearance | null) =>
+  !appearance || !sameAppearance(avatarAppearance(video), appearance);
 
 /** Vrai si la vidéo ne correspond plus à la voix actuelle du projet, ou à sa tenue et sa pose. */
-export const isAvatarStale = (video: AvatarVideo, voice: Voice | null, appearance: Appearance) =>
+export const isAvatarStale = (video: AvatarVideo, voice: Voice | null, appearance: Appearance | null) =>
   !voice || video.voiceGeneratedAt !== voice.generatedAt || isAvatarOtherAppearance(video, appearance);
 
 /** Chemin privé du MP4 d'un format : `9:16` devient `avatar-9x16.mp4`. */

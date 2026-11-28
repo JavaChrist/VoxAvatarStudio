@@ -2,14 +2,16 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Check, Clapperboard, Clock, LoaderCircle, RefreshCw, Video } from "lucide-react";
+import { AlertTriangle, Check, Clapperboard, Clock, LoaderCircle, RefreshCw, UserRound, Video } from "lucide-react";
 import type { Appearance } from "@/features/projects/appearance";
 import { formatDate } from "@/features/projects/ProjectStatusBadge";
 import type { VideoFormat } from "@/features/projects/schema";
 import type { Script } from "@/features/projects/script";
 import {
+  avatarAppearance,
   estimateAvatarCostUsd,
   estimateAvatarMinutes,
+  isAvatarOtherAppearance,
   isAvatarPending,
   isAvatarStale,
   isAvatarStalled,
@@ -27,6 +29,7 @@ const VIDEO_ERRORS: Record<string, string> = {
   format_invalid: "Ce format n'est pas prévu pour ce projet.",
   voice_missing: "Ce projet n'a pas encore de voix. Génère-la d'abord.",
   voice_stale: "La voix ne correspond plus au script. Régénère la voix avant la vidéo.",
+  appearance_missing: "Aucune tenue choisie. Choisis la tenue de Chris dans le panneau Personnage.",
   in_progress: "Une génération est déjà en cours pour ce projet. Patiente quelques secondes.",
   already_running: "Une vidéo est déjà en cours pour ce format.",
   reference_missing: "L'image de référence de Chris est introuvable dans Storage (npm run upload:character).",
@@ -64,8 +67,8 @@ interface Props {
   formats: VideoFormat[];
   script: Script | null;
   voice: Voice | null;
-  /** Tenue et pose actuelles de Chris dans ce projet. */
-  appearance: Appearance;
+  /** Tenue et pose actuelles de Chris dans ce projet ; null : rien de choisi, la génération est bloquée. */
+  appearance: Appearance | null;
   initialAvatars: AvatarVideos;
 }
 
@@ -199,6 +202,13 @@ export function VideoPanel({ projectId, formats, script, voice, appearance, init
         </p>
       )}
 
+      {!appearance && (
+        <p className="flex items-center gap-2 rounded-lg border border-accent/60 px-4 py-3 text-sm text-accent-soft">
+          <UserRound className="size-4 shrink-0" aria-hidden />
+          Choisis la tenue de Chris dans le panneau Personnage avant de générer une vidéo.
+        </p>
+      )}
+
       <ul className="flex flex-col gap-4">
         {formats.map((format) => (
           <FormatRow
@@ -208,7 +218,7 @@ export function VideoPanel({ projectId, formats, script, voice, appearance, init
             voice={voice}
             appearance={appearance}
             url={urls[format]?.url}
-            disabled={voiceStale || starting !== null}
+            disabled={!appearance || voiceStale || starting !== null}
             starting={starting === format}
             onStart={() => start(format)}
             onVideoError={() => onVideoError(format)}
@@ -227,7 +237,7 @@ interface RowProps {
   format: VideoFormat;
   video: AvatarVideo | undefined;
   voice: Voice;
-  appearance: Appearance;
+  appearance: Appearance | null;
   url: string | undefined;
   disabled: boolean;
   starting: boolean;
@@ -259,7 +269,7 @@ function FormatRow({ format, video, voice, appearance, url, disabled, starting, 
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
         <div className="flex min-w-0 flex-col gap-1">
           <span className="text-sm font-medium tabular-nums">{format}</span>
-          <RowStatus video={video} voice={voice} stalled={stalled} stale={stale} />
+          <RowStatus video={video} voice={voice} appearance={appearance} stalled={stalled} stale={stale} />
         </div>
         {!pending && button}
       </div>
@@ -291,7 +301,25 @@ function FormatRow({ format, video, voice, appearance, url, disabled, starting, 
   );
 }
 
-function RowStatus({ video, voice, stalled, stale }: { video: AvatarVideo | undefined; voice: Voice; stalled: boolean; stale: boolean }) {
+/** Ce qui a changé depuis la génération d'une vidéo périmée : la voix, la tenue ou la pose. */
+function staleLabel(video: AvatarVideo, voice: Voice, appearance: Appearance | null) {
+  const changed: string[] = [];
+  if (video.voiceGeneratedAt !== voice.generatedAt) changed.push("la voix");
+  if (isAvatarOtherAppearance(video, appearance)) {
+    changed.push(appearance && avatarAppearance(video).outfit === appearance.outfit ? "la pose" : "la tenue");
+  }
+  return `Périmée : ${changed.join(" et ")} ${changed.length > 1 ? "ont" : "a"} changé`;
+}
+
+interface StatusProps {
+  video: AvatarVideo | undefined;
+  voice: Voice;
+  appearance: Appearance | null;
+  stalled: boolean;
+  stale: boolean;
+}
+
+function RowStatus({ video, voice, appearance, stalled, stale }: StatusProps) {
   if (!video) {
     return (
       <span className="text-xs text-muted tabular-nums">
@@ -335,7 +363,7 @@ function RowStatus({ video, voice, stalled, stale }: { video: AvatarVideo | unde
   return (
     <span className={`inline-flex flex-wrap items-center gap-x-1.5 text-xs tabular-nums ${stale ? "text-danger" : "text-ready"}`} aria-live="polite">
       {stale ? <AlertTriangle className="size-3.5" aria-hidden /> : <Check className="size-3.5" aria-hidden />}
-      {stale ? "Périmée : la voix a changé" : "Prête"}
+      {stale ? staleLabel(video, voice, appearance) : "Prête"}
       <span className="text-quiet">
         · {video.durationSeconds !== null ? formatSeconds(video.durationSeconds) : "durée inconnue"}
         {video.costUsd !== null && ` · ${formatUsd(video.costUsd)}`}

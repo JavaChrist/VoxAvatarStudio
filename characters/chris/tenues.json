@@ -51,6 +51,36 @@
       }
     },
     {
+      "id": "chauffagiste",
+      "name": "Chauffagiste",
+      "poses": {
+        "standing": {
+          "source": "Personnage/Tenues/Chauffagiste/debout.png",
+          "thumbnail": "/characters/chris/chauffagiste-standing.webp",
+          "reference_images": {
+            "9:16": "characters/chris/tenues/chauffagiste/standing/chris-9x16.png",
+            "4:5": "characters/chris/tenues/chauffagiste/standing/chris-4x5.png",
+            "1:1": "characters/chris/tenues/chauffagiste/standing/chris-1x1.png"
+          }
+        }
+      }
+    },
+    {
+      "id": "chauffagiste-avec-outils",
+      "name": "Chauffagiste avec outils",
+      "poses": {
+        "standing": {
+          "source": "Personnage/Tenues/Chauffagiste avec outils/debout.png",
+          "thumbnail": "/characters/chris/chauffagiste-avec-outils-standing.webp",
+          "reference_images": {
+            "9:16": "characters/chris/tenues/chauffagiste-avec-outils/standing/chris-9x16.png",
+            "4:5": "characters/chris/tenues/chauffagiste-avec-outils/standing/chris-4x5.png",
+            "1:1": "characters/chris/tenues/chauffagiste-avec-outils/standing/chris-1x1.png"
+          }
+        }
+      }
+    },
+    {
       "id": "chemise-bleue",
       "name": "Chemise bleue",
       "poses": {
@@ -61,6 +91,96 @@
             "9:16": "characters/chris/tenues/chemise-bleue/seated/chris-9x16.png",
             "4:5": "characters/chris/tenues/chemise-bleue/seated/chris-4x5.png",
             "1:1": "characters/chris/tenues/chemise-bleue/seated/chris-1x1.png"
+          }
+        }
+      }
+    },
+    {
+      "id": "coiffeur-au-tablier",
+      "name": "Coiffeur au tablier",
+      "poses": {
+        "standing": {
+          "source": "Personnage/Tenues/Coiffeur au tablier/debout.png",
+          "thumbnail": "/characters/chris/coiffeur-au-tablier-standing.webp",
+          "reference_images": {
+            "9:16": "characters/chris/tenues/coiffeur-au-tablier/standing/chris-9x16.png",
+            "4:5": "characters/chris/tenues/coiffeur-au-tablier/standing/chris-4x5.png",
+            "1:1": "characters/chris/tenues/coiffeur-au-tablier/standing/chris-1x1.png"
+          }
+        }
+      }
+    },
+    {
+      "id": "coiffeur-decontracte",
+      "name": "Coiffeur décontracté",
+      "poses": {
+        "standing": {
+          "source": "Personnage/Tenues/Coiffeur décontracté/debout.png",
+          "thumbnail": "/characters/chris/coiffeur-decontracte-standing.webp",
+          "reference_images": {
+            "9:16": "characters/chris/tenues/coiffeur-decontracte/standing/chris-9x16.png",
+            "4:5": "characters/chris/tenues/coiffeur-decontracte/standing/chris-4x5.png",
+            "1:1": "characters/chris/tenues/coiffeur-decontracte/standing/chris-1x1.png"
+          }
+        }
+      }
+    },
+    {
+      "id": "costume",
+      "name": "Costume",
+      "poses": {
+        "standing": {
+          "source": "Personnage/Tenues/Costume/debout.png",
+          "thumbnail": "/characters/chris/costume-standing.webp",
+          "reference_images": {
+            "9:16": "characters/chris/tenues/costume/standing/chris-9x16.png",
+            "4:5": "characters/chris/tenues/costume/standing/chris-4x5.png",
+            "1:1": "characters/chris/tenues/costume/standing/chris-1x1.png"
+          }
+        }
+      }
+    },
+    {
+      "id": "menuisier",
+      "name": "Menuisier",
+      "poses": {
+        "standing": {
+          "source": "Personnage/Tenues/Menuisier/debout.png",
+          "thumbnail": "/characters/chris/menuisier-standing.webp",
+          "reference_images": {
+            "9:16": "characters/chris/tenues/menuisier/standing/chris-9x16.png",
+            "4:5": "characters/chris/tenues/menuisier/standing/chris-4x5.png",
+            "1:1": "characters/chris/tenues/menuisier/standing/chris-1x1.png"
+          }
+        }
+      }
+    },
+    {
+      "id": "plombier",
+      "name": "Plombier",
+      "poses": {
+        "standing": {
+          "source": "Personnage/Tenues/Plombier/debout.png",
+          "thumbnail": "/characters/chris/plombier-standing.webp",
+          "reference_images": {
+            "9:16": "characters/chris/tenues/plombier/standing/chris-9x16.png",
+            "4:5": "characters/chris/tenues/plombier/standing/chris-4x5.png",
+            "1:1": "characters/chris/tenues/plombier/standing/chris-1x1.png"
+          }
+        }
+      }
+    },
+    {
+      "id": "plombier-a-la-ventouse",
+      "name": "Plombier à la ventouse",
+      "poses": {
+        "standing": {
+          "source": "Personnage/Tenues/Plombier à la ventouse/debout.png",
+          "thumbnail": "/characters/chris/plombier-a-la-ventouse-standing.webp",
+          "reference_images": {
+            "9:16": "characters/chris/tenues/plombier-a-la-ventouse/standing/chris-9x16.png",
+            "4:5": "characters/chris/tenues/plombier-a-la-ventouse/standing/chris-4x5.png",
+            "1:1": "characters/chris/tenues/plombier-a-la-ventouse/standing/chris-1x1.png"
           }
         }
       }
@@ -136,6 +256,36 @@
             "9:16": "characters/chris/tenues/veste-en-jean/seated/chris-9x16.png",
             "4:5": "characters/chris/tenues/veste-en-jean/seated/chris-4x5.png",
             "1:1": "characters/chris/tenues/veste-en-jean/seated/chris-1x1.png"
+          }
+        }
+      }
+    },
+    {
+      "id": "electricien-au-cable",
+      "name": "Électricien au câble",
+      "poses": {
+        "standing": {
+          "source": "Personnage/Tenues/Électricien au câble/debout.png",
+          "thumbnail": "/characters/chris/electricien-au-cable-standing.webp",
+          "reference_images": {
+            "9:16": "characters/chris/tenues/electricien-au-cable/standing/chris-9x16.png",
+            "4:5": "characters/chris/tenues/electricien-au-cable/standing/chris-4x5.png",
+            "1:1": "characters/chris/tenues/electricien-au-cable/standing/chris-1x1.png"
+          }
+        }
+      }
+    },
+    {
+      "id": "electricien-au-tournevis",
+      "name": "Électricien au tournevis",
+      "poses": {
+        "standing": {
+          "source": "Personnage/Tenues/Électricien au tournevis/debout.png",
+          "thumbnail": "/characters/chris/electricien-au-tournevis-standing.webp",
+          "reference_images": {
+            "9:16": "characters/chris/tenues/electricien-au-tournevis/standing/chris-9x16.png",
+            "4:5": "characters/chris/tenues/electricien-au-tournevis/standing/chris-4x5.png",
+            "1:1": "characters/chris/tenues/electricien-au-tournevis/standing/chris-1x1.png"
           }
         }
       }

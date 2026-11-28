@@ -72,8 +72,8 @@ export interface Project extends ProjectInput {
   signatureOverride: SignatureOverride | null;
   /** Images insérées, une au plus par scène du script ; vide au départ. */
   inserts: ProjectInserts;
-  /** Tenue et pose de Chris ; T-shirt gris debout tant que rien n'est choisi. */
-  appearance: Appearance;
+  /** Tenue et pose de Chris ; null : projet neuf sans tenue choisie, sa vidéo de Chris est alors refusée. */
+  appearance: Appearance | null;
   createdAt: string;
   updatedAt: string;
 }

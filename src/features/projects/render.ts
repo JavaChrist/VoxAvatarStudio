@@ -68,7 +68,7 @@ export const isRenderStalled = (render: ProjectRender, now = Date.now()) =>
   isRenderPending(render) && now - Date.parse(render.submittedAt) > RENDER_STALL_AFTER_MS;
 
 /** Vrai si le rendu ne correspond plus à la vidéo de Chris (ou à la voix) actuelle du format. */
-export const isRenderStale = (render: ProjectRender, avatar: AvatarVideo | undefined, voice: Voice | null, appearance: Appearance) =>
+export const isRenderStale = (render: ProjectRender, avatar: AvatarVideo | undefined, voice: Voice | null, appearance: Appearance | null) =>
   !avatar || avatar.state !== "done" || avatar.completedAt !== render.avatarCompletedAt || isAvatarStale(avatar, voice, appearance);
 
 /** Chemin privé du MP4 final : `9:16` devient `render-9x16.mp4` (même règle que remotion/scripts/render-job.mjs). */

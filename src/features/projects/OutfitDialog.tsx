@@ -1,0 +1,125 @@
+"use client";
+
+import { useEffect, useId, useRef, useState, type MouseEvent } from "react";
+import Image from "next/image";
+import { Check, LoaderCircle, X } from "lucide-react";
+import { OUTFITS, POSES, POSE_LABELS, sameAppearance, type Appearance, type Pose } from "@/features/projects/appearance";
+
+interface Props {
+  /** Tenue et pose du projet ; null : rien de choisi. */
+  current: Appearance | null;
+  /** Choix en cours d'enregistrement. */
+  saving: Appearance | null;
+  /** Répond vrai quand le choix est pris en compte : la fenêtre se ferme. */
+  onPick: (appearance: Appearance) => Promise<boolean>;
+  onClose: () => void;
+}
+
+/** Fenêtre de choix de la tenue : une pose à la fois, avec seulement les tenues qui existent dans cette pose. */
+export function OutfitDialog({ current, saving, onPick, onClose }: Props) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const [pose, setPose] = useState<Pose>(current?.pose ?? "standing");
+  const titleId = useId();
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog || dialog.open) return;
+    dialog.showModal();
+    // La tenue actuelle est mise en vue ; sans elle, le choix de la pose.
+    (dialog.querySelector<HTMLElement>('[aria-pressed="true"]') ?? dialog.querySelector<HTMLElement>('[aria-checked="true"]'))?.focus();
+  }, []);
+
+  // Tout passe par close() : le navigateur rend alors le focus à la carte.
+  const close = () => dialogRef.current?.close();
+
+  const handleBackdropClick = (event: MouseEvent<HTMLDialogElement>) => {
+    if (event.target === dialogRef.current) close();
+  };
+
+  const pick = async (outfit: string) => {
+    if (saving) return;
+    if (await onPick({ outfit, pose })) close();
+  };
+
+  return (
+    <dialog
+      ref={dialogRef}
+      aria-labelledby={titleId}
+      onClose={onClose}
+      onClick={handleBackdropClick}
+      className="modal m-auto w-[calc(100%-2rem)] max-w-2xl overflow-hidden rounded-xl border border-line bg-surface p-0 text-ink"
+    >
+      {/* Hauteur fixe : la fenêtre ne bouge pas quand le nombre de tenues change avec la pose. */}
+      <div className="flex h-[85dvh] max-h-[40rem] flex-col">
+        <div className="flex flex-col gap-3 border-b border-line p-4">
+          <div className="flex items-center justify-between gap-3">
+            <h2 id={titleId} className="text-lg font-medium tracking-tight">
+              Choisir la tenue de Chris
+            </h2>
+            <button
+              type="button"
+              onClick={close}
+              aria-label="Fermer"
+              className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+            >
+              <X className="size-5" aria-hidden />
+            </button>
+          </div>
+          <div role="radiogroup" aria-label="Pose de Chris" className="inline-flex self-start rounded-lg border border-line p-0.5">
+            {POSES.map((option) => (
+              <button
+                key={option}
+                type="button"
+                role="radio"
+                aria-checked={pose === option}
+                onClick={() => setPose(option)}
+                className={`min-h-9 cursor-pointer rounded-md px-4 text-sm tabular-nums transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                  pose === option ? "bg-hover text-ink" : "text-muted hover:text-ink"
+                }`}
+              >
+                {POSE_LABELS[option]} ({OUTFITS.filter((outfit) => outfit.poses[option]).length})
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <ul className="grid min-h-0 flex-1 auto-rows-max grid-cols-2 gap-3 overflow-y-auto overscroll-contain p-4 sm:grid-cols-3">
+          {OUTFITS.map((outfit) => {
+            const spec = outfit.poses[pose];
+            if (!spec) return null;
+            const choice: Appearance = { outfit: outfit.id, pose };
+            const selected = current !== null && sameAppearance(choice, current);
+            return (
+              <li key={`${outfit.id}-${pose}`}>
+                <button
+                  type="button"
+                  onClick={() => pick(outfit.id)}
+                  aria-pressed={selected}
+                  aria-disabled={saving !== null}
+                  className={`flex size-full cursor-pointer flex-col overflow-hidden rounded-lg border text-left transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                    selected ? "border-accent" : "border-line hover:border-line-strong"
+                  }`}
+                >
+                  <span className="relative block h-40 bg-hover">
+                    <Image src={spec.thumbnail} alt="" fill sizes="200px" className="object-contain object-bottom" />
+                    {selected && (
+                      <span className="absolute top-2 right-2 inline-flex size-6 items-center justify-center rounded-full bg-accent text-black">
+                        <Check className="size-3.5" aria-hidden />
+                      </span>
+                    )}
+                    {saving && sameAppearance(saving, choice) && (
+                      <span className="absolute inset-0 flex items-center justify-center bg-black/50">
+                        <LoaderCircle className="size-5 animate-spin text-ink" aria-hidden />
+                      </span>
+                    )}
+                  </span>
+                  <span className="px-3 py-2 text-sm text-ink">{outfit.name}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    </dialog>
+  );
+}

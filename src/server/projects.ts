@@ -1,6 +1,6 @@
 import "server-only";
 import { FieldPath, FieldValue, Timestamp, type DocumentSnapshot } from "firebase-admin/firestore";
-import { DEFAULT_APPEARANCE, readAppearance, type Appearance } from "@/features/projects/appearance";
+import { readAppearance, type Appearance } from "@/features/projects/appearance";
 import { VIDEO_FORMATS, type Project, type ProjectInput } from "@/features/projects/schema";
 import { toScene, totals, type Script, type ScriptEdit } from "@/features/projects/script";
 import { isValidRenderId, type ProjectRender } from "@/features/projects/render";
@@ -46,7 +46,7 @@ export async function createProject(user: SessionUser, input: ProjectInput): Pro
   await ref.set({
     ...input,
     status: "draft",
-    appearance: DEFAULT_APPEARANCE,
+    appearance: null,
     ownerUid: user.uid,
     createdAt: FieldValue.serverTimestamp(),
     updatedAt: FieldValue.serverTimestamp(),

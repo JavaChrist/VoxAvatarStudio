@@ -40,7 +40,7 @@ export const OUTFITS: Outfit[] = catalog.outfits.map((outfit) => ({
   ),
 }));
 
-/** Apparence des projets sans réglage, et des vidéos de Chris générées avant l'arrivée des tenues. */
+/** Apparence des projets créés avant l'arrivée des tenues, et de leurs vidéos de Chris. Un projet neuf n'en a aucune. */
 export const DEFAULT_APPEARANCE: Appearance = { outfit: catalog.default_outfit, pose: catalog.default_pose as Pose };
 
 export const outfitById = (id: string) => OUTFITS.find((outfit) => outfit.id === id);
@@ -52,8 +52,12 @@ export const sameAppearance = (a: Appearance, b: Appearance) => a.outfit === b.o
 
 const isPose = (value: unknown): value is Pose => typeof value === "string" && (POSES as readonly string[]).includes(value);
 
-/** Lit une apparence enregistrée (Firestore) ; tout ce qui n'est pas valide revient à l'apparence par défaut. */
-export function readAppearance(raw: unknown): Appearance {
+/**
+ * Lit une apparence enregistrée (Firestore). null : projet neuf, aucune tenue choisie.
+ * Champ absent (ancien projet) ou invalide : apparence par défaut.
+ */
+export function readAppearance(raw: unknown): Appearance | null {
+  if (raw === null) return null;
   const data = (typeof raw === "object" && raw ? raw : {}) as Record<string, unknown>;
   const appearance = { outfit: data.outfit, pose: data.pose };
   if (typeof appearance.outfit !== "string" || !isPose(appearance.pose)) return DEFAULT_APPEARANCE;
