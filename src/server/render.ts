@@ -16,6 +16,7 @@ import type { Background } from "@/features/backgrounds/schema";
 import { MUSIC_EXTENSIONS, type Music } from "@/features/music/schema";
 import type { Signature } from "@/features/signatures/schema";
 import { requireEnv } from "./env";
+import { contentDisposition, videoFileName } from "./file-name";
 import { adminBucket } from "./firebase-admin";
 import { signedReadUrl } from "./video";
 
@@ -24,7 +25,7 @@ import { signedReadUrl } from "./video";
 // docs.github.com/en/rest/actions/workflow-runs#get-a-workflow-run et #list-workflow-runs-for-a-workflow
 //
 // Le dépôt est public : seul l'identifiant aléatoire du rendu part vers GitHub. Le détail du travail
-// (projet, format, titre, durée, pose de Chris, signature de fin, fond, musique, images insérées, plans des scènes) est écrit
+// (projet, format, titre, durée, pose et cadrage de Chris, signature de fin, fond, musique, images insérées, plans des scènes) est écrit
 // dans le fichier privé render-jobs/{renderId}.json du bucket.
 
 const REPOSITORY = "JavaChrist/VoxAvatarStudio";
@@ -223,6 +224,8 @@ export async function startRender(
       durationSeconds: voice.durationSeconds,
       // Pose de la vidéo de Chris utilisée : elle règle le cadrage du montage (Short.tsx).
       pose: avatarAppearance(avatar).pose,
+      // Chris en pied ou non sur cette vidéo : le gros plan agrandit davantage un plan en pied.
+      framing: avatar.framing ?? null,
       signature: mounted ? await snapshotSignature(renderId, mounted) : null,
       background: background ? await snapshotBackground(renderId, background) : null,
       music: music ? await snapshotMusic(renderId, music) : null,
@@ -407,17 +410,17 @@ export async function refreshRender(projectId: string, render: ProjectRender): P
   return foundRunId !== null ? render : null;
 }
 
-/** Nom du fichier proposé au téléchargement : `voxavatar-9x16.mp4`. */
-const downloadName = (format: VideoFormat) => `voxavatar-${format.replace(":", "x")}.mp4`;
-
 /** Liens temporaires de lecture et de téléchargement du MP4 final (URL signées V4, gratuites). */
 export async function renderUrls(
   render: ProjectRender,
+  topic: string,
 ): Promise<{ url: string; downloadUrl: string; expiresAt: string } | null> {
   if (render.state !== "done" || !render.storagePath) return null;
+  // Même nom pour « Télécharger » et pour l'enregistrement depuis le lecteur : celui du projet.
+  const name = videoFileName(topic, render.format);
   const [play, download] = await Promise.all([
-    signedReadUrl(render.storagePath, RENDER_URL_TTL_SECONDS, "video/mp4"),
-    signedReadUrl(render.storagePath, RENDER_URL_TTL_SECONDS, "video/mp4", `attachment; filename="${downloadName(render.format)}"`),
+    signedReadUrl(render.storagePath, RENDER_URL_TTL_SECONDS, "video/mp4", contentDisposition("inline", name)),
+    signedReadUrl(render.storagePath, RENDER_URL_TTL_SECONDS, "video/mp4", contentDisposition("attachment", name)),
   ]);
   return { url: play.url, downloadUrl: download.url, expiresAt: play.expiresAt };
 }

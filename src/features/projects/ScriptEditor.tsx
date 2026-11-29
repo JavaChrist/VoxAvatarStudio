@@ -96,6 +96,14 @@ export function ScriptEditor({ projectId, initialScript }: { projectId: string; 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<Busy>(null);
 
+  // Durée du projet modifiée : seule la cible du script suit, le brouillon en cours est gardé.
+  const projectTarget = initialScript?.targetSeconds;
+  const [knownTarget, setKnownTarget] = useState(projectTarget);
+  if (projectTarget !== knownTarget) {
+    setKnownTarget(projectTarget);
+    if (saved && projectTarget !== undefined) setSaved({ ...saved, targetSeconds: projectTarget });
+  }
+
   const stats = useMemo(() => {
     if (!draft) return null;
     const scenes = draft.scenes.map((scene) => {

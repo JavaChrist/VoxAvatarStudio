@@ -69,6 +69,21 @@ export async function getProject(uid: string, id: string): Promise<Project | nul
 }
 
 /**
+ * Enregistre les réglages modifiables après la création. targetSeconds, si fourni, déplace la cible du script existant
+ * sans toucher à son texte. Le propriétaire doit avoir été vérifié par getProject.
+ */
+export async function saveSettings(
+  id: string,
+  settings: Pick<ProjectInput, "notes" | "tone" | "duration">,
+  targetSeconds: number | null,
+): Promise<Project> {
+  const ref = projects().doc(id);
+  const target = targetSeconds === null ? {} : { "script.targetSeconds": targetSeconds };
+  await ref.update({ ...settings, ...target, updatedAt: FieldValue.serverTimestamp() });
+  return toProject(await ref.get());
+}
+
+/**
  * Enregistre le script et passe le projet en « Script prêt », sauf si keepStatus (texte parlé inchangé).
  * Le propriétaire doit avoir été vérifié par getProject.
  */

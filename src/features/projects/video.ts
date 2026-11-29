@@ -1,6 +1,6 @@
 // Vidéo « Chris qui parle » d'un projet (Kling AI Avatar v2 Pro sur fal.ai), une par format, sur fond vert.
 // Partagé entre le serveur et le navigateur : aucun secret ici.
-import { DEFAULT_APPEARANCE, sameAppearance, type Appearance, type Pose } from "./appearance";
+import { DEFAULT_APPEARANCE, sameAppearance, type Appearance, type Framing, type Pose } from "./appearance";
 import type { VideoFormat } from "./schema";
 import type { Voice } from "./voice";
 
@@ -55,6 +55,8 @@ export interface AvatarVideo {
   /** Tenue et pose de Chris utilisées ; absentes sur les vidéos d'avant les tenues (T-shirt gris, debout). */
   outfit?: string;
   pose?: Pose;
+  /** Cadrage de l'image de référence utilisée ; absent sur les vidéos assises et sur celles d'avant le plan en pied. */
+  framing?: Framing;
   /** Présente seulement entre l'annonce de fal et la fin de la copie. */
   falOutput?: FalOutput;
 }

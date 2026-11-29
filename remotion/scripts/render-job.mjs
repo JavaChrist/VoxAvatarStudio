@@ -7,6 +7,7 @@
 // Fichier de travail (écrit par le serveur Next.js) :
 //   { "version": 1, "projectId": "...", "format": "9:16", "title": "...", "durationSeconds": 34.8,
 //     "pose": "standing" | "seated",
+//     "framing": null | "full",
 //     "signature": null | { "displayName", "tagline", "website", "handle", "qrUrl",
 //                           "logoPath": "render-jobs/{RENDER_ID}.logo.png" | null, "logoType": "image/png" | null },
 //     "background": null | { "path": "render-jobs/{RENDER_ID}.background.jpg", "type": "image/jpeg" },
@@ -14,8 +15,8 @@
 //     "inserts": [{ "scene": 0, "path": "render-jobs/{RENDER_ID}.insert-0.png", "type": "image/png", "start": 0, "end": 6.8 }],
 //     "shots": [{ "scene": 0, "shot": "chris" | "chris_close" | "chris_image" | "image_close", "start": 0, "end": 7 }] }
 // Le QR code est dessiné par Remotion à partir de qrUrl ; le logo et le fond, copiés par le serveur, sont téléchargés ici.
-// "pose", "background", "music", "inserts" et "shots" peuvent manquer dans les travaux plus anciens : Chris debout, dégradé
-// par défaut, ni musique ni image, cadrage automatique. Une scène absente de "shots" garde le cadrage automatique.
+// "pose", "framing", "background", "music", "inserts" et "shots" peuvent manquer dans les travaux plus anciens : Chris debout
+// cadré à mi-corps, dégradé par défaut, ni musique ni image, cadrage automatique. Une scène absente de "shots" garde le cadrage automatique.
 // Résultat écrit à la fin dans render-jobs/{RENDER_ID}.result.json :
 //   { "state": "done", "outputPath", "sizeBytes", "renderSeconds", "finishedAt" }
 //   { "state": "failed", "step", "finishedAt" }
@@ -37,6 +38,8 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const FORMATS = ["9:16", "4:5", "1:1"];
 /** Poses de Chris (src/features/projects/appearance.ts) : elles règlent le cadrage dans Short.tsx. */
 const POSES = ["standing", "seated"];
+/** Cadrages particuliers (Framing dans appearance.ts) : "full" = Chris en pied. */
+const FRAMINGS = ["full"];
 const ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
 const MAX_SECONDS = 120;
 
@@ -101,12 +104,15 @@ function parseJob(raw, renderId) {
   // Absente des travaux plus anciens : Chris debout.
   const pose = job.pose ?? "standing";
   if (!POSES.includes(pose)) throw new StepError("Travail invalide", "pose");
+  const framing = job.framing ?? null;
+  if (framing !== null && !FRAMINGS.includes(framing)) throw new StepError("Travail invalide", "framing");
   return {
     projectId: job.projectId,
     format: job.format,
     title: job.title.trim(),
     durationSeconds: seconds,
     pose,
+    framing,
     signature: parseSignature(job.signature, renderId),
     background: parseBackground(job.background, renderId),
     music: parseMusic(job.music, renderId),
@@ -297,6 +303,7 @@ async function main() {
       alignment: `jobs/${renderId}/voice-alignment.json`,
       durationSeconds: job.durationSeconds,
       pose: job.pose,
+      framing: job.framing,
       background: job.background ? `jobs/${renderId}/${job.background.file}` : null,
       music: job.music ? { src: `jobs/${renderId}/${job.music.file}`, volume: job.music.volume / 100 } : null,
       inserts: job.inserts.map(({ scene, file, start, end }) => ({ scene, src: `jobs/${renderId}/${file}`, start, end })),

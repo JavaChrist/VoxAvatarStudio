@@ -48,6 +48,11 @@ const SEATED_LAYOUTS: Record<Format, { avatarHeight: number; captionTop: number;
 
 /** Gros plan sur Chris : le fond et Chris sont agrandis ensemble, puis zooment lentement. */
 const CLOSE_UP_SCALE = 1.4;
+/**
+ * Chris debout en pied : sa tête est plus petite, l'agrandissement est plus fort pour le même gros plan. Rapports mesurés
+ * entre les images de référence en pied et les anciennes, cadrées à mi-cuisses (9:16), aux hanches (4:5) et à la taille (1:1).
+ */
+const FULL_BODY_CLOSE_UP_SCALE: Record<Format, number> = { "9:16": 1.7, "4:5": 2, "1:1": 2.2 };
 const CLOSE_UP_ZOOM = 0.04;
 /** Sommet de la tête sur les images de référence de Chris, en fraction de leur hauteur. */
 const STANDING_HEAD_TOP = 0.072;
@@ -122,19 +127,19 @@ function avatarScale(frame: number, windows: Window[]): number {
 const windowAt = (frame: number, windows: Window[]) => windows.find(({ from, until }) => frame >= from && frame < until);
 
 /** Point fixe de l'agrandissement (fraction de la hauteur) qui amène le sommet de la tête à CLOSE_UP_HEAD_TOP. */
-function closeUpOrigin(format: Format, pose: Pose, avatarHeight: number): number {
+function closeUpOrigin(format: Format, pose: Pose, avatarHeight: number, scale: number): number {
   const head = pose === "seated" ? SEATED_HEAD_TOP[format] : 1 - avatarHeight * (1 - STANDING_HEAD_TOP);
-  return (CLOSE_UP_SCALE * head - CLOSE_UP_HEAD_TOP[format]) / (CLOSE_UP_SCALE - 1);
+  return (scale * head - CLOSE_UP_HEAD_TOP[format]) / (scale - 1);
 }
 
 /** Décor et Chris : cadrage normal, ou agrandi pendant les gros plans sur Chris. */
-function Stage({ closeUps, originY, children }: { closeUps: Window[]; originY: number; children: ReactNode }) {
+function Stage({ closeUps, scale, originY, children }: { closeUps: Window[]; scale: number; originY: number; children: ReactNode }) {
   const frame = useCurrentFrame();
   const closeUp = windowAt(frame, closeUps);
   if (!closeUp) return <AbsoluteFill>{children}</AbsoluteFill>;
   const zoom = interpolate(frame, [closeUp.from, closeUp.until], [1, 1 + CLOSE_UP_ZOOM]);
   return (
-    <AbsoluteFill style={{ transform: `scale(${CLOSE_UP_SCALE * zoom})`, transformOrigin: `50% ${originY * 100}%` }}>
+    <AbsoluteFill style={{ transform: `scale(${scale * zoom})`, transformOrigin: `50% ${originY * 100}%` }}>
       {children}
     </AbsoluteFill>
   );
@@ -170,6 +175,8 @@ export type ShortProps = {
   music?: { src: string; volume: number } | null;
   /** Pose de la vidéo de Chris ; absente : debout. */
   pose?: Pose;
+  /** "full" : Chris debout en pied sur la vidéo ; absent ou null : cadrage d'origine. */
+  framing?: "full" | null;
   /** Images des scènes, avec le minutage de la scène dans la voix (secondes). Dimensions remplies par calculateMetadata. */
   inserts?: ShortInsert[];
   /** Plans choisis ; une scène absente garde le cadrage automatique (carte si elle a une image). */
@@ -424,6 +431,7 @@ export function Short({
   inserts = [],
   shots = [],
   pose = "standing",
+  framing = null,
   signature,
   captions = [],
 }: ShortProps) {
@@ -431,6 +439,7 @@ export function Short({
   const voiceEnd = voiceFrames(durationSeconds);
   const seated = pose === "seated";
   const layout = seated ? { ...FORMATS[format], ...SEATED_LAYOUTS[format] } : FORMATS[format];
+  const closeUpScale = !seated && framing === "full" ? FULL_BODY_CLOSE_UP_SCALE[format] : CLOSE_UP_SCALE;
   const pages = useMemo(
     () => createTikTokStyleCaptions({ captions, combineTokensWithinMilliseconds: CAPTION_PAGE_MS }).pages,
     [captions],
@@ -465,7 +474,7 @@ export function Short({
 
   return (
     <AbsoluteFill style={{ backgroundColor: COLORS.black }}>
-      <Stage closeUps={closeUps} originY={closeUpOrigin(format, pose, layout.avatarHeight)}>
+      <Stage closeUps={closeUps} scale={closeUpScale} originY={closeUpOrigin(format, pose, layout.avatarHeight, closeUpScale)}>
         <Background image={background} />
         <Sequence durationInFrames={voiceEnd} name="Chris">
           <Avatar src={resolve(avatar)} height={layout.avatarHeight} windows={seated ? [] : shrinkWindows(cards)} closeUps={closeUps} />

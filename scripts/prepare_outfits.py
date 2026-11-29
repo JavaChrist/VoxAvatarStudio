@@ -12,9 +12,10 @@ Chris is cut out locally with rembg and never redrawn, so his identity stays as 
 If Windows application control blocks rembg (numba DLL), cutout_plain.py does the cut with the same model.
 Kling AI Avatar keeps the input image's aspect ratio, so each format gets its own image.
 
-Usage: python scripts/prepare_outfits.py            (needs python -m pip install "rembg[cpu]")
-       python scripts/prepare_outfits.py --missing  (only builds the outfits and poses not built yet)
-Output: characters/chris/tenues/<id>/<pose>/chris-<format>.png (+ cutout.png),
+Usage: python scripts/prepare_outfits.py              (needs python -m pip install "rembg[cpu]")
+       python scripts/prepare_outfits.py --missing    (only builds the outfits and poses not built yet)
+       python scripts/prepare_outfits.py --recompose  (also recomposes the standing images from their cutout.png)
+Output: characters/chris/tenues/<id>/<pose>/chris-<format>.png, chris-full-<format>.png when standing (+ cutout.png),
         public/characters/chris/<id>-<pose>.webp (thumbnail for the app),
         characters/chris/tenues.json (catalog read by the app and the upload script)
 """
@@ -38,14 +39,12 @@ GREEN = (0, 255, 0)
 POSE_FILES = {"standing": "debout.png", "seated": "assis.png"}
 THUMB_HEIGHT = 320
 
-# Standing: where the body is cut, as a share of the source height (taller formats show more of the body).
-STANDING = {
-    "9:16": {"size": (1080, 1920), "cut": 1250 / 1536},  # down to mid-thigh
-    "4:5": {"size": (1080, 1350), "cut": 1060 / 1536},  # down to the hips
-    "1:1": {"size": (1080, 1080), "cut": 960 / 1536},  # down to the waist
-}
+# Standing: the whole body, from the hair to the feet, in every format.
+STANDING = {"9:16": (1080, 1920), "4:5": (1080, 1350), "1:1": (1080, 1080)}
 TOP_MARGIN = 0.07  # empty space above the head, as a share of canvas height
+BOTTOM_MARGIN = 0.03  # empty space under the feet
 SIDE_MARGIN = 0.05  # minimum empty space on each side
+FULL_BODY = "full"  # framing recorded in the catalog; the montage zooms further on these in close-ups
 
 # Seated: head_top is where the top of the hair lands, desk_below how much desk shows under its top edge,
 # both as a share of canvas height. Above the head: room for the image cards; on the desk: the captions.
@@ -112,19 +111,15 @@ def retouch(source: Image.Image, cutout: Image.Image, areas: dict) -> Image.Imag
 
 
 def standing(cutout: Image.Image, out: Path) -> dict[str, str]:
+    body = cutout.crop(cutout.getchannel("A").point(lambda a: 255 if a > 16 else 0).getbbox())
     refs = {}
-    for fmt, spec in STANDING.items():
-        cw, ch = spec["size"]
-        cut_y = round(cutout.height * spec["cut"])
-        body = cutout.crop((0, 0, cutout.width, cut_y))
-        left, top, right, _ = body.getchannel("A").point(lambda a: 255 if a > 16 else 0).getbbox()
-        body = body.crop((left, top, right, cut_y))
-        # Biggest scale that fits the width (with side margins) and the height (with headroom).
-        scale = min(cw * (1 - 2 * SIDE_MARGIN) / body.width, ch * (1 - TOP_MARGIN) / body.height)
-        body = body.resize((round(body.width * scale), round(body.height * scale)), Image.LANCZOS)
+    for fmt, (cw, ch) in STANDING.items():
+        # Biggest scale that fits the width (with side margins) and the height (with both margins).
+        scale = min(cw * (1 - 2 * SIDE_MARGIN) / body.width, ch * (1 - TOP_MARGIN - BOTTOM_MARGIN) / body.height)
+        resized = body.resize((round(body.width * scale), round(body.height * scale)), Image.LANCZOS)
         canvas = Image.new("RGB", (cw, ch), GREEN)
-        canvas.paste(body, ((cw - body.width) // 2, ch - body.height), body)
-        refs[fmt] = save(canvas, out, fmt)
+        canvas.paste(resized, ((cw - resized.width) // 2, ch - round(ch * BOTTOM_MARGIN) - resized.height), resized)
+        refs[fmt] = save(canvas, out, fmt, "chris-full")
     return refs
 
 
@@ -163,8 +158,8 @@ def seated(source: Image.Image, cutout: Image.Image, out: Path) -> dict[str, str
     return refs
 
 
-def save(canvas: Image.Image, out: Path, fmt: str) -> str:
-    path = out / f"chris-{fmt.replace(':', 'x')}.png"
+def save(canvas: Image.Image, out: Path, fmt: str, name: str = "chris") -> str:
+    path = out / f"{name}-{fmt.replace(':', 'x')}.png"
     canvas.save(path)
     print(f"  {rel(path)}")
     return rel(path)
@@ -208,6 +203,7 @@ def built(outfit_id: str, pose: str) -> dict | None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Build the reference images of Chris.")
     parser.add_argument("--missing", action="store_true", help="keep the images already built")
+    parser.add_argument("--recompose", action="store_true", help="rebuild the standing images from their saved cutouts")
     args = parser.parse_args()
     cutter = None
     THUMBS.mkdir(parents=True, exist_ok=True)
@@ -219,12 +215,17 @@ def main() -> None:
             source_path = folder / file_name
             if not source_path.exists():
                 continue
-            entry = built(outfit_id, pose) if args.missing else None
+            out = OUT / outfit_id / pose
+            entry = built(outfit_id, pose) if args.missing or args.recompose else None
             if entry:
-                poses[pose] = {**entry, "source": rel(source_path)}
+                entry = {**entry, "source": rel(source_path)}
+                if args.recompose and pose == "standing":
+                    print(f"{folder.name} / {pose} (recomposed)")
+                    refs = standing(Image.open(out / "cutout.png").convert("RGBA"), out)
+                    entry = {**entry, "reference_images": refs, "framing": FULL_BODY}
+                poses[pose] = entry
                 continue
             print(f"{folder.name} / {pose}")
-            out = OUT / outfit_id / pose
             out.mkdir(parents=True, exist_ok=True)
             source = Image.open(source_path).convert("RGB")
             cutter = cutter or load_cutter()
@@ -243,6 +244,7 @@ def main() -> None:
                 "source": rel(source_path),
                 "thumbnail": thumbnail(cutout, THUMBS / f"{outfit_id}-{pose}.webp"),
                 "reference_images": refs,
+                **({"framing": FULL_BODY} if pose == "standing" else {}),
             }
         if poses:
             outfits.append({"id": outfit_id, "name": folder.name, "poses": poses})

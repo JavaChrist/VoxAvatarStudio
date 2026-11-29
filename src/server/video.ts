@@ -15,6 +15,7 @@ import {
   type AvatarVideo,
   type FalOutput,
 } from "@/features/projects/video";
+import { contentDisposition, videoFileName } from "./file-name";
 import { adminBucket } from "./firebase-admin";
 import { AVATAR_ENDPOINT, falClient } from "./providers/fal";
 
@@ -104,6 +105,7 @@ export async function startAvatar(project: Project, format: VideoFormat): Promis
   const appearance = project.appearance;
   if (!appearance) throw new AvatarGenerationError("appearance_missing", "aucune tenue choisie");
   const imagePath = referencePath(appearance, format);
+  const framing = outfitPose(appearance)?.framing;
   const [exists] = await adminBucket().file(imagePath).exists();
   if (!exists) throw new AvatarGenerationError("reference_missing", "image absente du bucket");
 
@@ -146,6 +148,8 @@ export async function startAvatar(project: Project, format: VideoFormat): Promis
     error: null,
     outfit: appearance.outfit,
     pose: appearance.pose,
+    // Firestore refuse les valeurs undefined : le champ n'existe que s'il est connu.
+    ...(framing && { framing }),
   };
 }
 
@@ -311,7 +315,8 @@ export function applyFalCall(video: AvatarVideo, call: FalCall): AvatarVideo | n
 }
 
 /** Lien de lecture temporaire du MP4 (URL signée V4, gratuite). Le propriétaire doit avoir été vérifié par getProject. */
-export async function avatarUrl(video: AvatarVideo): Promise<{ url: string; expiresAt: string } | null> {
+export async function avatarUrl(video: AvatarVideo, topic: string): Promise<{ url: string; expiresAt: string } | null> {
   if (video.state !== "done" || !video.storagePath) return null;
-  return signedReadUrl(video.storagePath, AVATAR_URL_TTL_SECONDS, "video/mp4");
+  const name = videoFileName(topic, video.format, "chris");
+  return signedReadUrl(video.storagePath, AVATAR_URL_TTL_SECONDS, "video/mp4", contentDisposition("inline", name));
 }

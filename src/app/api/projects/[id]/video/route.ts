@@ -28,10 +28,10 @@ async function loadProject(uid: string, id: string, scope: string): Promise<Proj
 }
 
 /** Liens de lecture temporaires des formats terminés (gratuit). */
-async function playbackUrls(avatars: AvatarVideos): Promise<PlaybackUrls> {
+async function playbackUrls(avatars: AvatarVideos, topic: string): Promise<PlaybackUrls> {
   const urls: PlaybackUrls = {};
   for (const video of Object.values(avatars)) {
-    const link = await avatarUrl(video);
+    const link = await avatarUrl(video, topic);
     if (link) urls[video.format] = link;
   }
   return urls;
@@ -100,7 +100,7 @@ export async function GET(_request: Request, { params }: Context) {
       });
     }
     return Response.json(
-      { status: project.status, avatars: project.avatars, urls: await playbackUrls(project.avatars) },
+      { status: project.status, avatars: project.avatars, urls: await playbackUrls(project.avatars, project.topic) },
       { headers: NO_STORE },
     );
   } catch (error) {

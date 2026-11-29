@@ -33,10 +33,10 @@ async function loadProject(uid: string, id: string, scope: string): Promise<Proj
 }
 
 /** Liens temporaires des rendus terminés (gratuit). */
-async function links(renders: ProjectRenders): Promise<RenderLinks> {
+async function links(renders: ProjectRenders, topic: string): Promise<RenderLinks> {
   const urls: RenderLinks = {};
   for (const render of Object.values(renders)) {
-    const link = await renderUrls(render);
+    const link = await renderUrls(render, topic);
     if (link) urls[render.format] = link;
   }
   return urls;
@@ -152,7 +152,7 @@ export async function GET(_request: Request, { params }: Context) {
       });
     }
     return Response.json(
-      { status: project.status, renders: project.renders, urls: await links(project.renders) },
+      { status: project.status, renders: project.renders, urls: await links(project.renders, project.topic) },
       { headers: NO_STORE },
     );
   } catch (error) {

@@ -11,7 +11,7 @@ import { CharacterPanel } from "@/features/projects/CharacterPanel";
 import { InsertsPanel } from "@/features/projects/InsertsPanel";
 import type { InsertView } from "@/features/projects/inserts";
 import { VoicePanel } from "@/features/projects/VoicePanel";
-import { DURATION_PRESETS, durationLabel, toneLabel } from "@/features/projects/schema";
+import { ProjectSettings } from "@/features/projects/ProjectSettings";
 import { errorCode } from "@/server/firebase-admin";
 import { getProject } from "@/server/projects";
 import { getSessionUser } from "@/server/session";
@@ -102,15 +102,6 @@ export default async function ProjectPage({ params }: Props) {
     loadOverride(project),
     loadInserts(project),
   ]);
-  const preset = DURATION_PRESETS.find((p) => p.id === project.duration);
-
-  const details = [
-    { label: "Ton", value: toneLabel(project.tone) },
-    { label: "Durée", value: preset ? `${preset.label} (cible ${preset.targetSeconds} s)` : durationLabel(project.duration) },
-    { label: "Formats", value: project.formats.join(" · ") },
-    { label: "Créé le", value: formatDate(project.createdAt) },
-  ];
-
   return (
     <div data-scroll-sections className="mx-auto max-w-3xl">
       <Link href="/" className="inline-flex items-center gap-2 text-sm text-muted transition-colors duration-150 hover:text-ink">
@@ -122,21 +113,12 @@ export default async function ProjectPage({ params }: Props) {
         <ProjectStatusBadge status={project.status} />
       </div>
 
-      <dl className="mt-8 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line sm:grid-cols-4">
-        {details.map((item) => (
-          <div key={item.label} className="bg-black p-4">
-            <dt className="text-xs text-quiet">{item.label}</dt>
-            <dd className="mt-1 text-sm">{item.value}</dd>
-          </div>
-        ))}
-      </dl>
-
-      {project.notes && (
-        <section className="mt-8">
-          <h2 className="text-sm font-medium">Notes</h2>
-          <p className="mt-2 text-sm leading-6 whitespace-pre-wrap text-muted">{project.notes}</p>
-        </section>
-      )}
+      <ProjectSettings
+        projectId={project.id}
+        input={{ topic: project.topic, notes: project.notes, tone: project.tone, formats: project.formats, duration: project.duration }}
+        createdOn={formatDate(project.createdAt)}
+        hasScript={!!project.script}
+      />
 
       <ScriptEditor projectId={project.id} initialScript={project.script} />
       <VoicePanel projectId={project.id} script={project.script} initialVoice={project.voice} />

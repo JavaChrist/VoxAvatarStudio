@@ -14,11 +14,15 @@ export interface Appearance {
   pose: Pose;
 }
 
+/** "full" : Chris debout en pied sur ses images de référence ; absent : cadrage d'origine (pose assise). */
+export type Framing = "full";
+
 export interface OutfitPose {
   /** Miniature publique (dossier public/), pour le choix de la tenue dans l'app. */
   thumbnail: string;
   /** Image de référence par format : même chemin dans le dépôt et dans le bucket (npm run upload:character). */
   referenceImages: Record<VideoFormat, string>;
+  framing?: Framing;
 }
 
 export interface Outfit {
@@ -27,7 +31,7 @@ export interface Outfit {
   poses: Partial<Record<Pose, OutfitPose>>;
 }
 
-type CatalogPose = { thumbnail: string; reference_images: Record<VideoFormat, string> };
+type CatalogPose = { thumbnail: string; reference_images: Record<VideoFormat, string>; framing?: Framing };
 
 export const OUTFITS: Outfit[] = catalog.outfits.map((outfit) => ({
   id: outfit.id,
@@ -35,7 +39,7 @@ export const OUTFITS: Outfit[] = catalog.outfits.map((outfit) => ({
   poses: Object.fromEntries(
     Object.entries(outfit.poses as Partial<Record<Pose, CatalogPose>>).map(([pose, spec]) => [
       pose,
-      { thumbnail: spec!.thumbnail, referenceImages: spec!.reference_images },
+      { thumbnail: spec!.thumbnail, referenceImages: spec!.reference_images, framing: spec!.framing },
     ]),
   ),
 }));

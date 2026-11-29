@@ -4,17 +4,16 @@ import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Check, LoaderCircle } from "lucide-react";
 import {
-  DURATION_PRESETS,
   LIMITS,
-  TONES,
   VIDEO_FORMATS,
   validateProjectInput,
   type DurationPreset,
   type Tone,
   type VideoFormat,
 } from "@/features/projects/schema";
+import { DurationField, FieldError, NotesField, ToneField } from "@/features/projects/SettingsFields";
 import { buttonPrimary, buttonSecondary } from "@/ui/buttons";
-import { choiceClass, fieldErrorClass, inputClass, textareaClass } from "@/ui/fields";
+import { choiceClass, inputClass } from "@/ui/fields";
 import { useModal } from "@/ui/modal/ModalProvider";
 
 /** Aperçu de chaque format : largeur en pixels pour une hauteur de 24 px. */
@@ -37,15 +36,6 @@ function showErrors(errors: Errors, setErrors: (errors: Errors) => void) {
   element?.scrollIntoView({ behavior: "smooth", block: "center" });
   // Le sujet et les notes reçoivent le focus ; pour un groupe de choix, le défilement suffit.
   if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) element.focus({ preventScroll: true });
-}
-
-function FieldError({ id, message }: { id: string; message?: string }) {
-  if (!message) return null;
-  return (
-    <p id={id} className={fieldErrorClass}>
-      {message}
-    </p>
-  );
 }
 
 export function NewProjectForm() {
@@ -131,77 +121,32 @@ export function NewProjectForm() {
         <FieldError id="topic-error" message={errors.topic} />
       </div>
 
-      <div className="flex flex-col gap-2">
-        <div className="flex items-baseline justify-between gap-4">
-          <label htmlFor="field-notes" className="text-sm font-medium">
-            Notes <span className="font-normal text-quiet">(facultatif)</span>
-          </label>
-          <span className="text-xs text-quiet tabular-nums">
-            {notes.length} / {LIMITS.notesMax}
-          </span>
-        </div>
-        <textarea
-          id="field-notes"
-          value={notes}
-          onChange={(event) => {
-            setNotes(event.target.value);
-            clearError("notes");
-          }}
-          maxLength={LIMITS.notesMax}
-          placeholder="Points à aborder, public visé, appel à l'action, liens…"
-          aria-invalid={Boolean(errors.notes)}
-          aria-describedby={errors.notes ? "notes-error" : undefined}
-          className={textareaClass}
-        />
-        <FieldError id="notes-error" message={errors.notes} />
-      </div>
+      <NotesField
+        value={notes}
+        onChange={(value) => {
+          setNotes(value);
+          clearError("notes");
+        }}
+        error={errors.notes}
+      />
 
-      <fieldset id="field-tone" className="flex scroll-mt-24 flex-col gap-3">
-        <legend className="mb-3 text-sm font-medium">Ton</legend>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-          {TONES.map((option) => (
-            <label key={option.id} className={choiceClass}>
-              <input
-                type="radio"
-                name="tone"
-                value={option.id}
-                checked={tone === option.id}
-                onChange={() => {
-                  setTone(option.id);
-                  clearError("tone");
-                }}
-                className="sr-only"
-              />
-              {option.label}
-            </label>
-          ))}
-        </div>
-        <FieldError id="tone-error" message={errors.tone} />
-      </fieldset>
+      <ToneField
+        value={tone}
+        onChange={(value) => {
+          setTone(value);
+          clearError("tone");
+        }}
+        error={errors.tone}
+      />
 
-      <fieldset id="field-duration" className="flex scroll-mt-24 flex-col gap-3">
-        <legend className="mb-3 text-sm font-medium">Durée</legend>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          {DURATION_PRESETS.map((preset) => (
-            <label key={preset.id} className={`${choiceClass} flex-col items-start gap-0.5`}>
-              <input
-                type="radio"
-                name="duration"
-                value={preset.id}
-                checked={duration === preset.id}
-                onChange={() => {
-                  setDuration(preset.id);
-                  clearError("duration");
-                }}
-                className="sr-only"
-              />
-              <span className="font-medium">{preset.label}</span>
-              <span className="text-xs text-muted">Cible {preset.targetSeconds} s</span>
-            </label>
-          ))}
-        </div>
-        <FieldError id="duration-error" message={errors.duration} />
-      </fieldset>
+      <DurationField
+        value={duration}
+        onChange={(value) => {
+          setDuration(value);
+          clearError("duration");
+        }}
+        error={errors.duration}
+      />
 
       <fieldset id="field-formats" className="flex scroll-mt-24 flex-col gap-3">
         <legend className="mb-3 text-sm font-medium">Formats</legend>
