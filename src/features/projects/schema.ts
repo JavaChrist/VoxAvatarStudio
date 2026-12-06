@@ -1,5 +1,6 @@
 // Modèle d'un projet vidéo et validation des saisies. Partagé entre le serveur et le navigateur : aucun secret ici.
 import type { Appearance } from "./appearance";
+import type { ProjectPlacement } from "./organization";
 import type { ProjectInserts } from "./inserts";
 import type { ProjectRenders } from "./render";
 import type { Script } from "./script";
@@ -57,7 +58,7 @@ export interface ProjectInput {
 }
 
 /** Projet tel que renvoyé par l'API (dates en ISO 8601). */
-export interface Project extends ProjectInput {
+export interface Project extends ProjectInput, ProjectPlacement {
   id: string;
   status: ProjectStatus;
   /** Absent tant que Claude n'a pas écrit le script. */

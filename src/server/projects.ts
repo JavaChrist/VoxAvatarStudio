@@ -1,6 +1,7 @@
 import "server-only";
 import { FieldPath, FieldValue, Timestamp, type DocumentSnapshot } from "firebase-admin/firestore";
 import { readAppearance, type Appearance } from "@/features/projects/appearance";
+import { readPlacement } from "@/features/projects/organization";
 import { VIDEO_FORMATS, type Project, type ProjectInput } from "@/features/projects/schema";
 import { toScene, totals, type Script, type ScriptEdit } from "@/features/projects/script";
 import { isValidRenderId, type ProjectRender } from "@/features/projects/render";
@@ -38,11 +39,14 @@ function toProject(snapshot: DocumentSnapshot): Project {
     appearance: readAppearance(data.appearance),
     createdAt: toIso(data.createdAt),
     updatedAt: toIso(data.updatedAt),
+    // Absent sur les projets d'avant les dossiers : non classé, pas favori, pas archivé. Aucune écriture ici.
+    ...readPlacement(data),
   };
 }
 
 export async function createProject(user: SessionUser, input: ProjectInput): Promise<Project> {
   const ref = projects().doc();
+  // Pas de folderId, favorite ni archivedAt : un projet neuf reste non classé, comme les documents déjà en base.
   await ref.set({
     ...input,
     status: "draft",
