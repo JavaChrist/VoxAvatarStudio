@@ -4,6 +4,7 @@ import { pipeline } from "node:stream/promises";
 import type { ReadableStream as WebReadableStream } from "node:stream/web";
 import { ApiError } from "@fal-ai/client";
 import { outfitPose, type Appearance } from "@/features/projects/appearance";
+import { KLING_PROMPT_MAX, klingAvatarPrompt, readAnimationPrompt } from "@/features/projects/animation";
 import type { Project, VideoFormat } from "@/features/projects/schema";
 import {
   AVATAR_OUTPUT_KEPT_MS,
@@ -42,7 +43,7 @@ export const AVATAR_URL_TTL_SECONDS = 15 * 60;
 /** Erreur métier : `code` est renvoyé au navigateur, jamais le détail du fournisseur. */
 export class AvatarGenerationError extends Error {
   constructor(
-    readonly code: "voice_missing" | "appearance_missing" | "format_invalid" | "already_running" | "reference_missing" | "provider_busy" | "provider_error",
+    readonly code: "voice_missing" | "appearance_missing" | "format_invalid" | "already_running" | "reference_missing" | "prompt_invalid" | "provider_busy" | "provider_error",
     detail: string,
   ) {
     super(detail);
@@ -55,6 +56,7 @@ export const AVATAR_ERROR_STATUS: Record<AvatarGenerationError["code"], number> 
   appearance_missing: 409,
   format_invalid: 422,
   already_running: 409,
+  prompt_invalid: 422,
   reference_missing: 500,
   provider_busy: 503,
   provider_error: 502,
@@ -104,6 +106,10 @@ export async function startAvatar(project: Project, format: VideoFormat): Promis
 
   const appearance = project.appearance;
   if (!appearance) throw new AvatarGenerationError("appearance_missing", "aucune tenue choisie");
+  const instructions = readAnimationPrompt(project.animationPrompt);
+  if (instructions === null) throw new AvatarGenerationError("prompt_invalid", "instruction trop longue");
+  const prompt = klingAvatarPrompt(instructions, { pose: appearance.pose, framing: outfitPose(appearance)?.framing });
+  if (prompt && prompt.length > KLING_PROMPT_MAX) throw new AvatarGenerationError("prompt_invalid", "instruction trop longue");
   const imagePath = referencePath(appearance, format);
   const framing = outfitPose(appearance)?.framing;
   const [exists] = await adminBucket().file(imagePath).exists();
@@ -118,7 +124,7 @@ export async function startAvatar(project: Project, format: VideoFormat): Promis
   let requestId: string;
   try {
     const queued = await falClient().queue.submit(AVATAR_ENDPOINT, {
-      input: { image_url: image.url, audio_url: audio.url },
+      input: { image_url: image.url, audio_url: audio.url, ...(prompt ? { prompt } : {}) },
       startTimeout: START_TIMEOUT_SECONDS,
       headers: { "X-Fal-Object-Lifecycle-Preference": OUTPUT_LIFECYCLE },
       webhookUrl: webhookUrl(project.id, format),
@@ -150,6 +156,7 @@ export async function startAvatar(project: Project, format: VideoFormat): Promis
     pose: appearance.pose,
     // Firestore refuse les valeurs undefined : le champ n'existe que s'il est connu.
     ...(framing && { framing }),
+    ...(instructions ? { animationPrompt: instructions } : {}),
   };
 }
 

@@ -123,9 +123,9 @@ export default async function ProjectPage({ params }: Props) {
       <ScriptEditor projectId={project.id} initialScript={project.script} />
       <VoicePanel projectId={project.id} script={project.script} initialVoice={project.voice} />
       <CharacterPanel projectId={project.id} appearance={project.appearance} avatars={project.avatars} />
-      <VideoPanel projectId={project.id} formats={project.formats} script={project.script} voice={project.voice} appearance={project.appearance} initialAvatars={project.avatars} />
+      <VideoPanel projectId={project.id} formats={project.formats} script={project.script} voice={project.voice} appearance={project.appearance} animationPrompt={project.animationPrompt} initialAvatars={project.avatars} />
       <InsertsPanel projectId={project.id} script={project.script} voice={project.voice} initialInserts={inserts} />
-      <RenderPanel projectId={project.id} formats={project.formats} voice={project.voice} appearance={project.appearance} avatars={project.avatars} initialRenders={project.renders} initialTransparent={project.transparentRenders} initialLibrary={project.renderLibrary} showTitle={project.showTitle} showCaptions={project.showCaptions} signatures={signatures} backgrounds={backgrounds} music={music} initialOverride={initialOverride} />
+      <RenderPanel projectId={project.id} formats={project.formats} voice={project.voice} appearance={project.appearance} animationPrompt={project.animationPrompt} avatars={project.avatars} initialRenders={project.renders} initialTransparent={project.transparentRenders} initialLibrary={project.renderLibrary} showTitle={project.showTitle} showCaptions={project.showCaptions} signatures={signatures} backgrounds={backgrounds} music={music} initialOverride={initialOverride} />
       <DeleteProjectButton projectId={project.id} topic={project.topic} hasScript={!!project.script} hasVoice={!!project.voice} />
     </div>
   );

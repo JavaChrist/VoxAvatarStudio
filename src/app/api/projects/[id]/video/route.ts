@@ -3,7 +3,8 @@ import type { AvatarVideos } from "@/features/projects/video";
 import { isVoiceStale } from "@/features/projects/voice";
 import { hasEnv } from "@/server/env";
 import { errorCode } from "@/server/firebase-admin";
-import { getProject, saveAvatar, updateAvatar } from "@/server/projects";
+import { readAnimationPrompt } from "@/features/projects/animation";
+import { getProject, saveAnimationPrompt, saveAvatar, updateAvatar } from "@/server/projects";
 import { isVoiceBusy, withVideoLock } from "@/server/script-lock";
 import { getSessionUser } from "@/server/session";
 import { AVATAR_ERROR_STATUS, AvatarGenerationError, avatarUrl, refreshAvatar, startAvatar } from "@/server/video";
@@ -44,13 +45,23 @@ export async function POST(request: Request, { params }: Context) {
   if (!hasEnv("FAL_KEY")) return Response.json({ error: "not_configured" }, { status: 503 });
   const { id } = await params;
 
-  const body = (await request.json().catch(() => null)) as { format?: unknown } | null;
+  const body = (await request.json().catch(() => null)) as { format?: unknown; animationPrompt?: unknown } | null;
   if (!isFormat(body?.format)) return Response.json({ error: "format_invalid" }, { status: 422 });
   const format = body.format;
+  const animationPrompt = body.animationPrompt === undefined ? null : readAnimationPrompt(body.animationPrompt);
+  if (animationPrompt === null && body.animationPrompt !== undefined) return Response.json({ error: "prompt_invalid" }, { status: 422 });
 
-  const project = await loadProject(user.uid, id, "start");
+  let project = await loadProject(user.uid, id, "start");
   if (project instanceof Response) return project;
   if (!project) return Response.json({ error: "not_found" }, { status: 404 });
+  if (animationPrompt !== null) {
+    try {
+      project = await saveAnimationPrompt(id, animationPrompt);
+    } catch (error) {
+      console.error("[video] animation prompt failed", errorCode(error));
+      return Response.json({ error: "server_error" }, { status: 500 });
+    }
+  }
   if (!project.voice) return Response.json({ error: "voice_missing" }, { status: 409 });
   // Pas de vidéo payante sur une voix qui ne correspond plus au script.
   if (isVoiceStale(project.voice, project.script)) return Response.json({ error: "voice_stale" }, { status: 409 });

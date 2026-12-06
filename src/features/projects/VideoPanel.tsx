@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, Check, Clapperboard, Clock, LoaderCircle, RefreshCw, UserRound, Video } from "lucide-react";
+import { ANIMATION_GESTURES, ANIMATION_GESTURE_LABELS, ANIMATION_PROMPT_MAX, animationPresetText, gestureForPrompt, type AnimationGesture } from "@/features/projects/animation";
 import type { Appearance } from "@/features/projects/appearance";
 import { formatDate } from "@/features/projects/ProjectStatusBadge";
 import type { VideoFormat } from "@/features/projects/schema";
@@ -20,6 +21,8 @@ import {
 } from "@/features/projects/video";
 import { isVoiceStale, type Voice } from "@/features/projects/voice";
 import { buttonPrimary, buttonSecondary } from "@/ui/buttons";
+import { inputClass } from "@/ui/fields";
+import { Select } from "@/ui/Select";
 import { quietPlayer } from "@/ui/media";
 import { useModal } from "@/ui/modal/ModalProvider";
 
@@ -35,6 +38,7 @@ const VIDEO_ERRORS: Record<string, string> = {
   reference_missing: "L'image de référence de Chris est introuvable dans Storage (npm run upload:character).",
   provider_busy: "fal.ai est saturé pour le moment. Réessaie dans une minute.",
   provider_error: "Le service fal.ai ne répond pas pour le moment. Réessaie dans un instant.",
+  prompt_invalid: "L'instruction d'animation est trop longue.",
 };
 
 /** Intervalle de suivi tant qu'une vidéo est en cours chez fal (le suivi est gratuit). */
@@ -69,15 +73,18 @@ interface Props {
   voice: Voice | null;
   /** Tenue et pose actuelles de Chris dans ce projet ; null : rien de choisi, la génération est bloquée. */
   appearance: Appearance | null;
+  animationPrompt: string;
   initialAvatars: AvatarVideos;
 }
 
-export function VideoPanel({ projectId, formats, script, voice, appearance, initialAvatars }: Props) {
+export function VideoPanel({ projectId, formats, script, voice, appearance, animationPrompt: initialPrompt, initialAvatars }: Props) {
   const router = useRouter();
   const modal = useModal();
   const [avatars, setAvatars] = useState<AvatarVideos>(initialAvatars);
   const [urls, setUrls] = useState<PlaybackUrls>({});
   const [starting, setStarting] = useState<VideoFormat | null>(null);
+  const [instructions, setInstructions] = useState(initialPrompt);
+  const [gesture, setGesture] = useState<AnimationGesture | "">(gestureForPrompt(initialPrompt));
   // Un seul renouvellement automatique du lien de lecture par format, pour ne pas boucler si le fichier est absent.
   const retried = useRef(new Set<VideoFormat>());
   const lastStatus = useRef<string | null>(null);
@@ -155,7 +162,7 @@ export function VideoPanel({ projectId, formats, script, voice, appearance, init
       const response = await fetch(`/api/projects/${projectId}/video`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ format }),
+        body: JSON.stringify({ format, animationPrompt: instructions }),
       });
       if (response.status === 401) return router.replace("/connexion");
       const data = await response.json().catch(() => null);
@@ -209,6 +216,44 @@ export function VideoPanel({ projectId, formats, script, voice, appearance, init
         </p>
       )}
 
+      <div className="flex flex-col gap-2">
+        <label htmlFor="animation-gesture" className="text-sm font-medium">Gestuelle</label>
+        <Select
+          id="animation-gesture"
+          value={gesture}
+          disabled={pending || starting !== null}
+          onChange={(event) => {
+            const next = event.target.value as AnimationGesture | "";
+            setGesture(next);
+            if (next && next !== "custom") setInstructions(animationPresetText(next));
+            if (!next) setInstructions("");
+          }}
+        >
+          <option value="">Aucune instruction</option>
+          {ANIMATION_GESTURES.map((item) => (
+            <option key={item} value={item}>{ANIMATION_GESTURE_LABELS[item]}</option>
+          ))}
+        </Select>
+        <label htmlFor="animation-prompt" className="text-sm font-medium">Instructions d&apos;animation</label>
+        <textarea
+          id="animation-prompt"
+          value={instructions}
+          maxLength={ANIMATION_PROMPT_MAX}
+          disabled={pending || starting !== null}
+          rows={3}
+          placeholder="Vide : Kling anime Chris comme aujourd'hui."
+          onChange={(event) => {
+            const next = event.target.value;
+            setInstructions(next);
+            setGesture(gestureForPrompt(next));
+          }}
+          className={inputClass}
+        />
+        <p className="text-xs text-quiet">
+          Une instruction guide les mouvements et demande de conserver l&apos;identité, le style 3D, la tenue et le cadrage de la référence. Une pose assise ne passe pas en plein pied.
+        </p>
+      </div>
+
       <ul className="flex flex-col gap-4">
         {formats.map((format) => (
           <FormatRow
@@ -217,6 +262,7 @@ export function VideoPanel({ projectId, formats, script, voice, appearance, init
             video={avatars[format]}
             voice={voice}
             appearance={appearance}
+            animationPrompt={instructions}
             url={urls[format]?.url}
             disabled={!appearance || voiceStale || starting !== null}
             starting={starting === format}
@@ -238,6 +284,7 @@ interface RowProps {
   video: AvatarVideo | undefined;
   voice: Voice;
   appearance: Appearance | null;
+  animationPrompt: string;
   url: string | undefined;
   disabled: boolean;
   starting: boolean;
@@ -245,10 +292,10 @@ interface RowProps {
   onVideoError: () => void;
 }
 
-function FormatRow({ format, video, voice, appearance, url, disabled, starting, onStart, onVideoError }: RowProps) {
+function FormatRow({ format, video, voice, appearance, animationPrompt, url, disabled, starting, onStart, onVideoError }: RowProps) {
   const stalled = video ? isAvatarStalled(video) : false;
   const pending = video ? isAvatarPending(video) && !stalled : false;
-  const stale = video ? isAvatarStale(video, voice, appearance) : false;
+  const stale = video ? isAvatarStale(video, voice, appearance, animationPrompt) : false;
   const canStart = !pending && !disabled;
 
   const button = (

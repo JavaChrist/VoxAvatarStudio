@@ -49,6 +49,7 @@ function toProject(snapshot: DocumentSnapshot): Project {
     signatureOverride: data.signatureOverride ? { ...EMPTY_OVERRIDE, ...data.signatureOverride } : null,
     inserts: data.inserts ?? {},
     appearance: readAppearance(data.appearance),
+    animationPrompt: typeof data.animationPrompt === "string" ? data.animationPrompt : "",
     createdAt: toIso(data.createdAt),
     updatedAt: toIso(data.updatedAt),
     // Absent sur les projets d'avant les dossiers : non classé, pas favori, pas archivé. Aucune écriture ici.
@@ -215,6 +216,13 @@ export async function getProject(uid: string, id: string): Promise<Project | nul
  * sans toucher à son texte. Le propriétaire doit avoir été vérifié par getProject.
  */
 /** Mémorise le titre et les sous-titres du prochain montage. N'écrit aucune vidéo. */
+/** Enregistre l'instruction d'animation. Vide : aucun prompt Kling. Le propriétaire a été vérifié par getProject. */
+export async function saveAnimationPrompt(id: string, animationPrompt: string): Promise<Project> {
+  const ref = projects().doc(id);
+  await ref.update({ animationPrompt, updatedAt: FieldValue.serverTimestamp() });
+  return toProject(await ref.get());
+}
+
 export async function saveMontageOptions(id: string, options: { showTitle: boolean; showCaptions: boolean }): Promise<Project> {
   const ref = projects().doc(id);
   await ref.update({ showTitle: options.showTitle, showCaptions: options.showCaptions, updatedAt: FieldValue.serverTimestamp() });

@@ -1,6 +1,7 @@
 import { validateProjectInput } from "@/features/projects/schema";
 import { errorCode } from "@/server/firebase-admin";
-import { deleteProjects, getProject, saveMontageOptions, saveSettings } from "@/server/projects";
+import { readAnimationPrompt } from "@/features/projects/animation";
+import { deleteProjects, getProject, saveAnimationPrompt, saveMontageOptions, saveSettings } from "@/server/projects";
 import { targetSecondsOf } from "@/server/script-generation";
 import { withScriptLock } from "@/server/script-lock";
 import { getSessionUser } from "@/server/session";
@@ -30,8 +31,20 @@ export async function PATCH(request: Request, { params }: Context) {
   const user = await getSessionUser();
   if (!user) return Response.json({ error: "unauthorized" }, { status: 401 });
   const { id } = await params;
-  const body = (await request.json().catch(() => null)) as { notes?: unknown; tone?: unknown; duration?: unknown; showTitle?: unknown; showCaptions?: unknown } | null;
+  const body = (await request.json().catch(() => null)) as { notes?: unknown; tone?: unknown; duration?: unknown; showTitle?: unknown; showCaptions?: unknown; animationPrompt?: unknown } | null;
   if (!body || typeof body !== "object") return Response.json({ error: "invalid_json" }, { status: 400 });
+  if (body.animationPrompt !== undefined && body.showTitle === undefined && body.notes === undefined && body.tone === undefined && body.duration === undefined) {
+    const animationPrompt = readAnimationPrompt(body.animationPrompt);
+    if (animationPrompt === null) return Response.json({ error: "invalid_input" }, { status: 400 });
+    try {
+      const project = await getProject(user.uid, id);
+      if (!project) return Response.json({ error: "not_found" }, { status: 404 });
+      return Response.json({ project: await saveAnimationPrompt(id, animationPrompt) });
+    } catch (error) {
+      console.error("[projects] animation prompt failed", errorCode(error));
+      return Response.json({ error: "server_error" }, { status: 500 });
+    }
+  }
   if (body.showTitle !== undefined || body.showCaptions !== undefined) {
     if (typeof body.showTitle !== "boolean" || typeof body.showCaptions !== "boolean") {
       return Response.json({ error: "invalid_input" }, { status: 400 });

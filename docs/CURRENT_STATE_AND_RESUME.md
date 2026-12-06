@@ -1,6 +1,6 @@
 # VoxAvatar Studio — état et reprise
 
-Dernière mise à jour : 6 décembre 2026, LOT CHRIS 02C en production (`1b3aba9`, `dpl_5mBcRzcVoU5FpdXYbtpihPkG1U6w`). Retour arrière immédiat : `57b7d90`. Le LOT CHRIS 03 n'est pas commencé. La recette manuelle reste à faire.
+Dernière mise à jour : 6 décembre 2026, LOT CHRIS 04A validé par Léo, commit isolé, push en attente de Christian. La production et le retour arrière restent `89d9a45`. Le LOT CHRIS 03 et Motion Control ne sont pas commencés.
 
 ## Décisions retenues (LOT 00, validées par Léo, en attente de Christian)
 
@@ -168,6 +168,12 @@ Un nouveau montage réécrivait `projects/{id}/render-9x16.mp4` et remplaçait l
 
 Validé par Léo, poussé par Christian le 6 décembre 2026. Production : `dpl_5mBcRzcVoU5FpdXYbtpihPkG1U6w` (`1b3aba9`). Aucune génération payante, aucune migration. Retour arrière immédiat : `57b7d90`.
 
+## LOT CHRIS 04A — gestuelle Kling
+
+Le paramètre `prompt` de Kling AI Avatar v2 Pro est optionnel (chaîne, défaut `"."`, aucune longueur maximale dans le schéma fal du 6 décembre 2026). S'il est vide, la requête fal ne l'envoie pas. Une instruction, préréglée ou écrite, est enregistrée sur le projet et sur la vidéo, puis envoyée avec des consignes de conservation de l'identité, du style 3D, de la tenue, du cadrage et du fond vert. Une référence assise n'est pas forcée en plein pied. Une vidéo déjà faite devient non actualisée si l'instruction change. Le champ saisi est limité à 2000 caractères, le prompt envoyé à 2500. Motion Control, la voix, le montage et le gestionnaire de projets ne changent pas. Aucune génération payante.
+
+Changer l'instruction ne supprime aucun fichier : la vidéo Kling et les rendus restent lisibles, et sont seulement signalés comme non actualisés. Validé techniquement par Léo le 6 décembre 2026. Le push attend l'autorisation de Christian. Aucune génération payante. Retour arrière : `89d9a45`.
+
 ## Suite
 
-Attendre la recette manuelle de Christian et Léo. Le LOT CHRIS 03 n'est pas commencé.
+Attendre l'autorisation de Christian pour pousser le LOT CHRIS 04A, puis la recette de Christian et Léo. Motion Control n'est pas commencé.

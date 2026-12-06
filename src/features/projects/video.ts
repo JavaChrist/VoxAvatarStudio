@@ -1,5 +1,6 @@
 // Vidéo « Chris qui parle » d'un projet (Kling AI Avatar v2 Pro sur fal.ai), une par format, sur fond vert.
 // Partagé entre le serveur et le navigateur : aucun secret ici.
+import { sameAnimationPrompt } from "./animation";
 import { DEFAULT_APPEARANCE, sameAppearance, type Appearance, type Framing, type Pose } from "./appearance";
 import type { VideoFormat } from "./schema";
 import type { Voice } from "./voice";
@@ -57,6 +58,8 @@ export interface AvatarVideo {
   pose?: Pose;
   /** Cadrage de l'image de référence utilisée ; absent sur les vidéos assises et sur celles d'avant le plan en pied. */
   framing?: Framing;
+  /** Instruction d'animation envoyée à Kling. Absente : aucune, comme avant ce champ. */
+  animationPrompt?: string;
   /** Présente seulement entre l'annonce de fal et la fin de la copie. */
   falOutput?: FalOutput;
 }
@@ -92,9 +95,12 @@ export const avatarAppearance = (video: AvatarVideo): Appearance =>
 export const isAvatarOtherAppearance = (video: AvatarVideo, appearance: Appearance | null) =>
   !appearance || !sameAppearance(avatarAppearance(video), appearance);
 
-/** Vrai si la vidéo ne correspond plus à la voix actuelle du projet, ou à sa tenue et sa pose. */
-export const isAvatarStale = (video: AvatarVideo, voice: Voice | null, appearance: Appearance | null) =>
-  !voice || video.voiceGeneratedAt !== voice.generatedAt || isAvatarOtherAppearance(video, appearance);
+/** Vrai si la vidéo ne correspond plus à la voix, à la tenue, à la pose, ou à l'instruction d'animation. */
+export const isAvatarStale = (video: AvatarVideo, voice: Voice | null, appearance: Appearance | null, animationPrompt = "") =>
+  !voice ||
+  video.voiceGeneratedAt !== voice.generatedAt ||
+  isAvatarOtherAppearance(video, appearance) ||
+  !sameAnimationPrompt(video.animationPrompt, animationPrompt);
 
 /** Chemin privé du MP4 d'un format : `9:16` devient `avatar-9x16.mp4`. */
 export const avatarStoragePath = (projectId: string, format: VideoFormat) =>

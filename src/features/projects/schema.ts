@@ -83,6 +83,8 @@ export interface Project extends ProjectInput, ProjectPlacement {
   inserts: ProjectInserts;
   /** Tenue et pose de Chris ; null : projet neuf sans tenue choisie, sa vidéo de Chris est alors refusée. */
   appearance: Appearance | null;
+  /** Instruction d'animation Kling. Vide ou absente : aucun prompt, comme avant. */
+  animationPrompt: string;
   createdAt: string;
   updatedAt: string;
 }

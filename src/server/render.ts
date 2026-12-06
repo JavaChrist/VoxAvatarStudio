@@ -16,7 +16,7 @@ import type { Project, VideoFormat } from "@/features/projects/schema";
 import type { Shot } from "@/features/projects/script";
 import { applyOverride, isEmptyOverride } from "@/features/projects/signature-override";
 import { INSERT_EXTENSIONS } from "@/features/projects/inserts";
-import { avatarAppearance, isAvatarOtherAppearance } from "@/features/projects/video";
+import { avatarAppearance, isAvatarStale } from "@/features/projects/video";
 import { isVoiceStale, type Voice } from "@/features/projects/voice";
 import type { Background } from "@/features/backgrounds/schema";
 import { MUSIC_EXTENSIONS, type Music } from "@/features/music/schema";
@@ -208,7 +208,7 @@ export async function startRender(
     throw new RenderError("avatar_missing", "vidéo de Chris absente");
   }
   if (isVoiceStale(voice, project.script)) throw new RenderError("voice_stale", "voix périmée");
-  if (avatar.voiceGeneratedAt !== voice.generatedAt || isAvatarOtherAppearance(avatar, project.appearance)) {
+  if (isAvatarStale(avatar, voice, project.appearance, project.animationPrompt)) {
     throw new RenderError("avatar_stale", "vidéo de Chris périmée");
   }
   if (!(voice.durationSeconds > 0 && voice.durationSeconds <= MAX_SECONDS)) throw new RenderError("too_long", "durée hors limite");

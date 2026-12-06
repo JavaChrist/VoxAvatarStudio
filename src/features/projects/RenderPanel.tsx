@@ -90,8 +90,8 @@ async function fetchRenderState(projectId: string): Promise<RenderStateResponse 
 }
 
 /** Vidéo de Chris utilisable pour le montage : terminée, faite avec la voix et l'apparence actuelles. */
-const isAvatarReady = (avatar: AvatarVideo | undefined, voice: Voice | null, appearance: Appearance | null): avatar is AvatarVideo =>
-  !!avatar && avatar.state === "done" && !isAvatarStale(avatar, voice, appearance);
+const isAvatarReady = (avatar: AvatarVideo | undefined, voice: Voice | null, appearance: Appearance | null, animationPrompt: string): avatar is AvatarVideo =>
+  !!avatar && avatar.state === "done" && !isAvatarStale(avatar, voice, appearance, animationPrompt);
 
 interface Props {
   projectId: string;
@@ -99,6 +99,7 @@ interface Props {
   voice: Voice | null;
   /** Tenue et pose actuelles de Chris dans ce projet ; null : rien de choisi. */
   appearance: Appearance | null;
+  animationPrompt: string;
   avatars: AvatarVideos;
   initialRenders: ProjectRenders;
   initialTransparent: ProjectRenders;
@@ -115,7 +116,7 @@ interface Props {
   initialOverride: SignatureOverrideView;
 }
 
-export function RenderPanel({ projectId, formats, voice, appearance, avatars, initialRenders, initialLibrary, showTitle: initialShowTitle, showCaptions: initialShowCaptions, signatures: initialSignatures, backgrounds, music, initialOverride }: Props) {
+export function RenderPanel({ projectId, formats, voice, appearance, animationPrompt, avatars, initialRenders, initialLibrary, showTitle: initialShowTitle, showCaptions: initialShowCaptions, signatures: initialSignatures, backgrounds, music, initialOverride }: Props) {
   const router = useRouter();
   const modal = useModal();
   const [renders, setRenders] = useState<ProjectRenders>(initialRenders);
@@ -315,7 +316,7 @@ export function RenderPanel({ projectId, formats, voice, appearance, avatars, in
     setSignatureId(signature.id);
   };
 
-  const anyAvatarReady = formats.some((format) => isAvatarReady(avatars[format], voice, appearance));
+  const anyAvatarReady = formats.some((format) => isAvatarReady(avatars[format], voice, appearance, animationPrompt));
   if (!anyAvatarReady && !hasAny) {
     return (
       <section className="mt-10 rounded-lg border border-line px-6 py-8 text-center">
@@ -398,6 +399,7 @@ export function RenderPanel({ projectId, formats, voice, appearance, avatars, in
             avatar={avatars[format]}
             voice={voice}
             appearance={appearance}
+            animationPrompt={animationPrompt}
             items={library.filter((item) => item.format === format)}
             links={urls}
             onDelete={removeRender}
@@ -423,6 +425,7 @@ interface RowProps {
   avatar: AvatarVideo | undefined;
   voice: Voice | null;
   appearance: Appearance | null;
+  animationPrompt: string;
   items: ProjectRender[];
   links: RenderLinks;
   onDelete: (render: ProjectRender) => void;
@@ -432,12 +435,12 @@ interface RowProps {
   onVideoError: () => void;
 }
 
-function RenderRow({ format, render, avatar, voice, appearance, items, links, onDelete, disabled, starting, onStart, onVideoError }: RowProps) {
-  const ready = isAvatarReady(avatar, voice, appearance);
+function RenderRow({ format, render, avatar, voice, appearance, animationPrompt, items, links, onDelete, disabled, starting, onStart, onVideoError }: RowProps) {
+  const ready = isAvatarReady(avatar, voice, appearance, animationPrompt);
   const active = items.find((item) => isRenderPending(item) && !isRenderStalled(item));
   const stalled = items.some((item) => isRenderStalled(item));
   const pending = active !== undefined;
-  const stale = render?.state === "done" && isRenderStale(render, avatar, voice, appearance);
+  const stale = render?.state === "done" && isRenderStale(render, avatar, voice, appearance, animationPrompt);
   const canStart = ready && !pending && !disabled;
   const primary = !render || stale || render.state === "failed" || stalled;
 
