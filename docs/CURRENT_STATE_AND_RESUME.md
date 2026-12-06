@@ -1,6 +1,6 @@
 # VoxAvatar Studio — état et reprise
 
-Dernière mise à jour : 6 décembre 2026, LOT 00C. Commits locaux : 00A `236cf1d`, 00B `64ca0dd`. Le LOT 00C n’est pas commité. Aucun push.
+Dernière mise à jour : 6 décembre 2026, LOT 00D. Commits locaux : 00A `236cf1d`, 00B `64ca0dd`, 00C `7d48287`. Aucun push.
 
 ## Décisions retenues (LOT 00, validées par Léo, en attente de Christian)
 
@@ -22,8 +22,8 @@ Dernière mise à jour : 6 décembre 2026, LOT 00C. Commits locaux : 00A `236cf1
 | 00 | Audit validé par Léo | Classement des projets. Pas de code. |
 | 00A | Commit local `236cf1d`, non poussé | Types, lecture rétrocompatible, règles pures, tests. |
 | 00B | Commit local `64ca0dd`, non poussé | API dossiers. Transactions Firestore reportées au LOT 00G. |
-| 00C | Codé, non commité | Déplacement de projets. Tests unitaires seulement. |
-| 00D | Pas commencé | Interface : rail, vues, liste, grille, recherche. |
+| 00C | Commit local `7d48287`, non poussé | Déplacement de projets. Tests unitaires. Firestore réel au 00G. |
+| 00D | Commit local de ce lot, non poussé | Interface de la bibliothèque. Vérification visuelle non faite : pas d’environnement Firestore isolé. |
 | 00E | Pas commencé | Favoris, archivage, restauration. |
 | 00F | Pas commencé | Glisser-déposer. |
 | CHRIS 01 | Audit seulement | Avatar web plein pied. Hors de ce chantier. |
@@ -88,6 +88,12 @@ Trois modes, sans implémentation dans ce lot :
 
 Le noir n’est pas une option distincte de la couleur unie.
 
+## LOT 00D — interface
+
+La page Projets charge `listProjectCards` (sans script, voix, avatar ni rendu). `GET /api/projects` reste inchangé. Rail, vues système, recherche, filtres, tri, liste et grille, sélection, déplacement, dossiers et création dans le dossier ouvert. Préférences et dossiers dépliés dans le navigateur. Favoris affichés s’ils existent déjà ; les actions favori et archive arrivent au LOT 00E. Pas de glisser-déposer (LOT 00F).
+
+Contrôles : 24 tests unitaires, lint, TypeScript, secrets, build OK. Aucune vérification visuelle dans le navigateur, pour ne pas écrire dans Firebase Production. Aucun test d’intégration Firestore.
+
 ## Prochaine étape
 
-Attendre Christian et Léo. Ne pas commiter le LOT 00C et ne pas démarrer le LOT 00D. Les tests Firestore réels restent le LOT 00G.
+LOT 00E puis 00F, autorisés sans validation intermédiaire. Toujours aucun push. Les tests Firestore réels restent le LOT 00G.

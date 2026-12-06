@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
@@ -15,7 +16,9 @@ export default function NewProjectPage() {
       <h1 className="mt-6 text-4xl font-normal tracking-[-0.04em]">Nouveau projet</h1>
       <p className="mt-2 text-sm text-muted">Décris la vidéo. Claude écrira ensuite le script, calé sur la durée choisie.</p>
       <div className="mt-10">
-        <NewProjectForm />
+        <Suspense>
+          <NewProjectForm />
+        </Suspense>
       </div>
     </div>
   );

@@ -1,6 +1,7 @@
 import "server-only";
 import { FieldPath, FieldValue, Timestamp, type DocumentSnapshot } from "firebase-admin/firestore";
-import { readAppearance, type Appearance } from "@/features/projects/appearance";
+import { outfitPose, readAppearance, type Appearance } from "@/features/projects/appearance";
+import type { ProjectCard } from "@/features/projects/library";
 import { planNewProjectFolder, planProjectMove, readPlacement, type OwnedFolder, type PlacedProject } from "@/features/projects/organization";
 import { VIDEO_FORMATS, type Project, type ProjectInput } from "@/features/projects/schema";
 import { toScene, totals, type Script, type ScriptEdit } from "@/features/projects/script";
@@ -132,6 +133,29 @@ export async function moveProjects(uid: string, rawIds: unknown, rawFolderId: un
 export async function listProjects(uid: string): Promise<Project[]> {
   const snapshot = await projects().where("ownerUid", "==", uid).get();
   return snapshot.docs.map(toProject).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+function toCard(snapshot: DocumentSnapshot): ProjectCard {
+  const data = snapshot.data() ?? {};
+  const appearance = readAppearance(data.appearance);
+  return {
+    id: snapshot.id,
+    topic: typeof data.topic === "string" ? data.topic : "",
+    tone: data.tone,
+    duration: data.duration,
+    formats: data.formats ?? [],
+    status: data.status ?? "draft",
+    createdAt: toIso(data.createdAt),
+    updatedAt: toIso(data.updatedAt),
+    thumbnail: (appearance && outfitPose(appearance)?.thumbnail) ?? null,
+    ...readPlacement(data),
+  };
+}
+
+/** Liste d'affichage : une lecture des projets du compte, sans script, voix, avatar ni rendu. */
+export async function listProjectCards(uid: string): Promise<ProjectCard[]> {
+  const snapshot = await projects().where("ownerUid", "==", uid).get();
+  return snapshot.docs.map(toCard);
 }
 
 /** Renvoie null si le projet n'existe pas ou n'appartient pas à l'utilisateur. */

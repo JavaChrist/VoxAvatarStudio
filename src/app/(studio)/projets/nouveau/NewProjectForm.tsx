@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Check, LoaderCircle } from "lucide-react";
 import {
   LIMITS,
@@ -41,6 +41,9 @@ function showErrors(errors: Errors, setErrors: (errors: Errors) => void) {
 export function NewProjectForm() {
   const router = useRouter();
   const modal = useModal();
+  const params = useSearchParams();
+  const folderId = params.get("dossier");
+  const folderName = params.get("nom");
   const [topic, setTopic] = useState("");
   const [notes, setNotes] = useState("");
   const [tone, setTone] = useState<Tone>("pedagogique");
@@ -78,7 +81,7 @@ export function NewProjectForm() {
       const response = await fetch("/api/projects", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(local.value),
+        body: JSON.stringify(folderId ? { ...local.value, folderId } : local.value),
       });
       if (response.status === 401) {
         router.replace("/connexion");
@@ -101,6 +104,9 @@ export function NewProjectForm() {
 
   return (
     <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-8">
+      {folderId ? (
+        <p className="text-sm text-muted">Ce projet sera créé dans {folderName ? `« ${folderName} »` : "le dossier ouvert"}.</p>
+      ) : null}
       <div className="flex flex-col gap-2">
         <label htmlFor="field-topic" className="text-sm font-medium">
           Sujet
