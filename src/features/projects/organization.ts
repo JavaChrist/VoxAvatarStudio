@@ -10,6 +10,11 @@ export const FOLDER_NAME_LIMITS = { min: 1, max: 80 } as const;
 /** Identifiant Firestore accepté pour un dossier ou un projet. */
 const ID_PATTERN = /^[A-Za-z0-9]{1,64}$/;
 
+/** Nombre maximal d'écritures d'une transaction Firestore. Au-delà, on refuse tout plutôt que d'écrire en partie. */
+export const MAX_TRANSACTION_WRITES = 500;
+
+export const isStoredId = (value: unknown): value is string => typeof value === "string" && ID_PATTERN.test(value);
+
 export interface Folder {
   id: string;
   ownerUid: string;
@@ -38,7 +43,7 @@ export interface ProjectPlacement {
 
 const UNPLACED: ProjectPlacement = { folderId: null, favorite: false, archivedAt: null };
 
-const isId = (value: unknown): value is string => typeof value === "string" && ID_PATTERN.test(value);
+const isId = isStoredId;
 
 /** Clé de comparaison : casse, accents et espaces ne distinguent pas deux noms. */
 export function folderNameKey(name: string): string {
@@ -147,4 +152,197 @@ export function planFolderDeletion(folderId: string, folders: readonly FolderNod
 /** Archiver conserve le dossier d'origine : seul archivedAt change. */
 export function planArchive(placement: ProjectPlacement, archivedAt: string): { folderId: string | null; favorite: boolean; archivedAt: string } {
   return { folderId: placement.folderId, favorite: placement.favorite, archivedAt };
+}
+
+/** Dossier lu avec son propriétaire, pour refuser un document d'un autre compte. */
+export interface OwnedFolder extends FolderNode {
+  ownerUid: string;
+}
+
+/** Projet concerné par un rattachement. archivedAt est informatif : un projet archivé est traité comme les autres. */
+export interface PlacedProject {
+  id: string;
+  folderId: string | null;
+  ownerUid: string;
+  archivedAt?: string | null;
+}
+
+export type FolderPlanError =
+  | "invalid_name"
+  | "invalid_parent"
+  | "duplicate_name"
+  | "missing_parent"
+  | "not_found"
+  | "not_owner"
+  | "cycle"
+  | "too_deep"
+  | "too_many_writes"
+  | "empty_patch";
+
+export type FolderPlanFailure = { ok: false; error: FolderPlanError; message: string };
+
+export interface FolderCreatePlan {
+  ok: true;
+  name: string;
+  parentId: string | null;
+  writes: 1;
+}
+
+export interface FolderUpdatePlan {
+  ok: true;
+  id: string;
+  name?: string;
+  parentId?: string | null;
+  writes: number;
+}
+
+const fail = (error: FolderPlanError, message: string): FolderPlanFailure => ({ ok: false, error, message });
+
+const parentMap = (folders: readonly FolderNode[]) => new Map(folders.map((folder) => [folder.id, folder.parentId]));
+
+/** Niveaux sous le dossier, lui non compris. 0 s'il n'a pas d'enfant. */
+export function levelsBelow(id: string, folders: readonly FolderNode[]): number {
+  const children = new Map<string, string[]>();
+  for (const folder of folders) {
+    if (folder.parentId === null) continue;
+    const list = children.get(folder.parentId) ?? [];
+    list.push(folder.id);
+    children.set(folder.parentId, list);
+  }
+  let max = 0;
+  const seen = new Set<string>();
+  const walk = (node: string, depth: number) => {
+    if (seen.has(node)) return;
+    seen.add(node);
+    max = Math.max(max, depth);
+    for (const child of children.get(node) ?? []) walk(child, depth + 1);
+  };
+  walk(id, 0);
+  return max;
+}
+
+function ownFolder(actorUid: string, folderId: string, folders: readonly OwnedFolder[]): OwnedFolder | FolderPlanFailure {
+  const folder = folders.find((item) => item.id === folderId);
+  if (!folder) return fail("not_found", "Dossier introuvable.");
+  if (folder.ownerUid !== actorUid) return fail("not_owner", "Dossier introuvable.");
+  return folder;
+}
+
+function parentOwned(actorUid: string, parentId: string | null, folders: readonly OwnedFolder[]): true | FolderPlanFailure {
+  if (parentId === null) return true;
+  if (!isStoredId(parentId)) return fail("invalid_parent", "Dossier parent invalide.");
+  const parent = folders.find((item) => item.id === parentId);
+  if (!parent) return fail("missing_parent", "Le dossier parent n'existe pas.");
+  if (parent.ownerUid !== actorUid) return fail("not_owner", "Dossier introuvable.");
+  return true;
+}
+
+/** Crée un dossier à la racine (parentId null) ou sous un parent appartenant au même compte. */
+export function planFolderCreate(
+  actorUid: string,
+  rawName: unknown,
+  parentId: string | null,
+  folders: readonly OwnedFolder[],
+): FolderCreatePlan | FolderPlanFailure {
+  const name = cleanFolderName(rawName);
+  if (!name) return fail("invalid_name", "Le nom du dossier est vide ou trop long.");
+  const parent = parentOwned(actorUid, parentId, folders);
+  if (parent !== true) return parent;
+  if (hasSiblingName(name, parentId, folders)) {
+    return fail("duplicate_name", "Un dossier du même niveau porte déjà ce nom.");
+  }
+  const placed = canPlaceFolder(null, parentId, parentMap(folders));
+  if (!placed.ok) {
+    if (placed.reason === "too_deep") return fail("too_deep", "Un dossier ne peut pas dépasser 8 niveaux.");
+    if (placed.reason === "cycle") return fail("cycle", "Ce déplacement créerait une boucle.");
+    return fail("missing_parent", "Le dossier parent n'existe pas.");
+  }
+  return { ok: true, name, parentId, writes: 1 };
+}
+
+/**
+ * Renomme, déplace, ou les deux. La profondeur compte les descendants.
+ * parentId absent : on ne change pas le parent. name absent : on ne change pas le nom.
+ */
+export function planFolderUpdate(
+  actorUid: string,
+  folderId: string,
+  patch: { name?: unknown; parentId?: string | null },
+  folders: readonly OwnedFolder[],
+): FolderUpdatePlan | FolderPlanFailure {
+  if (patch.name === undefined && patch.parentId === undefined) {
+    return fail("empty_patch", "Indique un nom ou un dossier parent.");
+  }
+  const current = ownFolder(actorUid, folderId, folders);
+  if (!("id" in current)) return current;
+
+  let nextName = current.name;
+  if (patch.name !== undefined) {
+    const cleaned = cleanFolderName(patch.name);
+    if (!cleaned) return fail("invalid_name", "Le nom du dossier est vide ou trop long.");
+    nextName = cleaned;
+  }
+  const parentId = patch.parentId === undefined ? current.parentId : patch.parentId;
+  const parent = parentOwned(actorUid, parentId, folders);
+  if (parent !== true) return parent;
+  if (hasSiblingName(nextName, parentId, folders, current.id)) {
+    return fail("duplicate_name", "Un dossier du même niveau porte déjà ce nom.");
+  }
+
+  if (parentId !== current.parentId) {
+    const placed = canPlaceFolder(current.id, parentId, parentMap(folders));
+    if (!placed.ok) {
+      if (placed.reason === "cycle") return fail("cycle", "Ce déplacement créerait une boucle entre dossiers.");
+      if (placed.reason === "too_deep") return fail("too_deep", "Un dossier ne peut pas dépasser 8 niveaux.");
+      return fail("missing_parent", "Le dossier parent n'existe pas.");
+    }
+    const deepest = placed.depth + levelsBelow(current.id, folders);
+    if (deepest > MAX_FOLDER_DEPTH) return fail("too_deep", "Ce déplacement ferait dépasser 8 niveaux à un sous-dossier.");
+  }
+
+  const renamed = patch.name !== undefined;
+  const writes = renamed || parentId !== current.parentId ? 1 : 0;
+  return { ok: true, id: current.id, ...(renamed ? { name: nextName } : {}), parentId, writes };
+}
+
+function reparentNameClash(folder: FolderNode, folders: readonly FolderNode[]): boolean {
+  const moving = folders.filter((item) => item.parentId === folder.id);
+  const taken = new Set(
+    folders.filter((item) => item.parentId === folder.parentId && item.id !== folder.id).map((item) => folderNameKey(item.name)),
+  );
+  for (const child of moving) {
+    const key = folderNameKey(child.name);
+    if (taken.has(key)) return true;
+    taken.add(key);
+  }
+  return false;
+}
+
+/**
+ * Suppression atomique. Les projets directs, archivés compris, et les sous-dossiers remontent au parent.
+ * Aucune écriture ne supprime un projet. Trop d'écritures : refus, plan vide.
+ */
+export function planFolderDelete(
+  actorUid: string,
+  folderId: string,
+  folders: readonly OwnedFolder[],
+  projects: readonly PlacedProject[],
+): ({ ok: true } & FolderDeletionPlan & { writes: number }) | FolderPlanFailure {
+  const folder = ownFolder(actorUid, folderId, folders);
+  if (!("id" in folder)) return folder;
+  const foreign = projects.find((project) => project.folderId === folderId && project.ownerUid !== actorUid);
+  if (foreign) return fail("not_owner", "Dossier introuvable.");
+  if (reparentNameClash(folder, folders)) {
+    return fail(
+      "duplicate_name",
+      "Impossible de supprimer ce dossier : un dossier du niveau de destination porte déjà le même nom qu'un sous-dossier à rattacher.",
+    );
+  }
+  const deletion = planFolderDeletion(folderId, folders, projects);
+  if (!deletion) return fail("not_found", "Dossier introuvable.");
+  const writes = deletion.updates.length + 1;
+  if (writes > MAX_TRANSACTION_WRITES) {
+    return fail("too_many_writes", "Cette suppression touche trop de documents pour rester atomique. Rien n'a été modifié.");
+  }
+  return { ok: true, ...deletion, writes };
 }
