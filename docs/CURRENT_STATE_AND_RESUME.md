@@ -1,6 +1,6 @@
 # VoxAvatar Studio — état et reprise
 
-Dernière mise à jour : 6 décembre 2026, LOT 00J en local seulement. Christian a validé le LOT 00I en production (`668f7ae`). Retour arrière immédiat : `dpl_4p25sQ7LAFiewFPmuzvvrCJzAp3x` (`881d71c`). Les lots Chris ne sont pas commencés. Aucun push du 00J avant validation de Christian et Léo.
+Dernière mise à jour : 6 décembre 2026, LOT CHRIS 02 prêt pour la production. Retour arrière immédiat : `dpl_4RqVDfiGjv4hzEhkh37pLfif2ot4` (`3bf600c`). Aucune migration. Le LOT CHRIS 03 n'est pas commencé.
 
 ## Décisions retenues (LOT 00, validées par Léo, en attente de Christian)
 
@@ -148,6 +148,12 @@ Chaque projet est revérifié : propriétaire, puis absence de génération ou d
 
 Contrôles locaux sur l'émulateur `demo-voxavatar` : le projet d'un autre compte, un projet avec vidéo en cours, le dossier et une signature restent. Si l'effacement des fichiers échoue, la fiche reste et le projet suivant est quand même traité. Aucun projet réel n'a été supprimé. Pas de push.
 
+## LOT CHRIS 02 — fonds et export transparent
+
+La section Montage propose trois modes. Décor : bibliothèque actuelle, ou le dégradé si aucune image n'est choisie. Couleur unie : sélecteur et code HEX, noir `#000000` par défaut, le reste du montage Remotion est inchangé. Transparent : le détourage FFmpeg existant produit `avatar.webm`, puis la voix est mixée sans Remotion. Export WebM VP9 avec alpha, durée de la voix, sans décor, titre, sous-titres, signature, zoom ni recadrage. Lecture et téléchargement passent par les liens signés déjà en place. Un rendu sans le champ `backdrop` reste un MP4 au chemin `projects/{id}/render-9x16.mp4`, type `video/mp4`. L'export transparent est enregistré à part, dans `transparentRenders`, fichier `projects/{id}/render-9x16.webm`, type `video/webm`. Il ne remplace pas le montage MP4 du même format.
+
+Motion Control et le HEVC alpha pour Safari ne sont pas dans ce lot. Aucune génération Kling. Aucun appel payant. Aucune migration. Le gestionnaire de projets n'est pas modifié. Retour arrière immédiat avant ce lot : `dpl_4RqVDfiGjv4hzEhkh37pLfif2ot4` (`3bf600c`).
+
 ## Suite
 
-Ne pas commencer les lots Chris. Attendre la validation de Christian et Léo avant tout push du LOT 00J.
+Attendre la validation de Christian et Léo avant de déployer le LOT CHRIS 02.

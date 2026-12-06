@@ -35,7 +35,9 @@ export async function POST(_request: Request, { params }: Context) {
   // fal lit le MP3 au démarrage de la vidéo : on ne le remplace pas tant qu'une vidéo est en cours.
   if (isVideoBusy(id) || hasActiveAvatar(project.avatars)) return Response.json({ error: "video_in_progress" }, { status: 409 });
   // Le rendu télécharge aussi le MP3 et son alignement.
-  if (isRenderBusy(id) || hasActiveRender(project.renders)) return Response.json({ error: "render_in_progress" }, { status: 409 });
+  if (isRenderBusy(id) || hasActiveRender(project.renders) || hasActiveRender(project.transparentRenders)) {
+    return Response.json({ error: "render_in_progress" }, { status: 409 });
+  }
 
   try {
     const locked = await withVoiceLock(id, async () => saveVoice(id, await generateVoice(project)));

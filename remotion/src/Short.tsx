@@ -169,8 +169,10 @@ export type ShortProps = {
   /** Alignement ElevenLabs (JSON), d'où viennent les sous-titres. */
   alignment: string;
   durationSeconds: number;
-  /** Image de fond (PNG, JPEG ou WebP), chemin dans public/ ou URL ; absente ou null : dégradé par défaut. */
+  /** Image de fond (PNG, JPEG ou WebP), chemin dans public/ ou URL ; absente ou null : dégradé, ou couleur unie si solidColor est posé. */
   background?: string | null;
+  /** Couleur unie `#rrggbb`. Absente : dégradé quand il n'y a pas d'image. */
+  solidColor?: string | null;
   /** Musique de fond jouée en boucle ; volume sous la voix entre 0 et 1. Absente ou null : pas de musique. */
   music?: { src: string; volume: number } | null;
   /** Pose de la vidéo de Chris ; absente : debout. */
@@ -222,7 +224,7 @@ function imageSize(src: string): Promise<{ width: number; height: number }> {
   });
 }
 
-function Background({ image }: { image: string | null }) {
+function Background({ image, solidColor }: { image: string | null; solidColor?: string | null }) {
   if (image) {
     // Recadrée pour remplir toute l'image, quel que soit le format.
     return (
@@ -231,6 +233,7 @@ function Background({ image }: { image: string | null }) {
       </AbsoluteFill>
     );
   }
+  if (solidColor) return <AbsoluteFill style={{ backgroundColor: solidColor }} />;
   return (
     <AbsoluteFill
       style={{ background: `radial-gradient(circle at 50% 38%, ${COLORS.glow} 0%, ${COLORS.black} 62%)` }}
@@ -427,6 +430,7 @@ export function Short({
   audio,
   durationSeconds,
   background = null,
+  solidColor = null,
   music = null,
   inserts = [],
   shots = [],
@@ -475,7 +479,7 @@ export function Short({
   return (
     <AbsoluteFill style={{ backgroundColor: COLORS.black }}>
       <Stage closeUps={closeUps} scale={closeUpScale} originY={closeUpOrigin(format, pose, layout.avatarHeight, closeUpScale)}>
-        <Background image={background} />
+        <Background image={background} solidColor={solidColor} />
         <Sequence durationInFrames={voiceEnd} name="Chris">
           <Avatar src={resolve(avatar)} height={layout.avatarHeight} windows={seated ? [] : shrinkWindows(cards)} closeUps={closeUps} />
         </Sequence>

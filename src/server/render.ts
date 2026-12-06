@@ -3,7 +3,11 @@ import { randomBytes } from "node:crypto";
 import {
   isRenderPending,
   isRenderStalled,
-  renderStoragePath,
+  renderContentType,
+  renderOutputPath,
+  SOLID_BACKDROP_DEFAULT,
+  solidHex,
+  type BackdropMode,
   type ProjectRender,
 } from "@/features/projects/render";
 import type { Project, VideoFormat } from "@/features/projects/schema";
@@ -193,6 +197,7 @@ export async function startRender(
   signature: Signature | null,
   background: Background | null,
   music: RenderMusic | null = null,
+  backdrop: { mode: BackdropMode; color?: string } = { mode: "decor" },
 ): Promise<ProjectRender> {
   if (!project.formats.includes(format)) throw new RenderError("format_invalid", `format ${format} non choisi`);
   const avatar = project.avatars[format];
@@ -205,7 +210,8 @@ export async function startRender(
     throw new RenderError("avatar_stale", "vidéo de Chris périmée");
   }
   if (!(voice.durationSeconds > 0 && voice.durationSeconds <= MAX_SECONDS)) throw new RenderError("too_long", "durée hors limite");
-  const current = project.renders[format];
+  const transparent = backdrop.mode === "transparent";
+  const current = (transparent ? project.transparentRenders : project.renders)[format];
   if (current && isRenderPending(current) && !isRenderStalled(current)) {
     throw new RenderError("already_running", "rendu déjà en cours");
   }
@@ -213,8 +219,10 @@ export async function startRender(
   // 128 bits aléatoires en base64url (22 caractères) : imprévisible, et accepté par le motif du workflow.
   const renderId = randomBytes(16).toString("base64url");
   const title = (project.script?.title ?? project.topic).trim().slice(0, TITLE_MAX);
-  const customized = signature !== null && !isEmptyOverride(project.signatureOverride);
-  const mounted = signature ? applyOverride(signature, project.signatureOverride) : null;
+  const color = backdrop.mode === "solid" ? solidHex(backdrop.color ?? SOLID_BACKDROP_DEFAULT) ?? SOLID_BACKDROP_DEFAULT : null;
+  const customized = !transparent && signature !== null && !isEmptyOverride(project.signatureOverride);
+  const mounted = !transparent && signature ? applyOverride(signature, project.signatureOverride) : null;
+  const image = backdrop.mode === "decor" ? background : null;
   try {
     const job = {
       version: 1,
@@ -225,12 +233,15 @@ export async function startRender(
       // Pose de la vidéo de Chris utilisée : elle règle le cadrage du montage (Short.tsx).
       pose: avatarAppearance(avatar).pose,
       // Chris en pied ou non sur cette vidéo : le gros plan agrandit davantage un plan en pied.
-      framing: avatar.framing ?? null,
+      // Le WebM transparent ne passe pas par ce cadrage : le plan détouré est exporté tel quel.
+      framing: transparent ? null : avatar.framing ?? null,
+      backdrop: transparent ? "transparent" : color ? "solid" : image ? "image" : "gradient",
+      solidColor: color,
       signature: mounted ? await snapshotSignature(renderId, mounted) : null,
-      background: background ? await snapshotBackground(renderId, background) : null,
-      music: music ? await snapshotMusic(renderId, music) : null,
-      inserts: await snapshotInserts(renderId, project, voice),
-      shots: renderShots(project, voice),
+      background: image ? await snapshotBackground(renderId, image) : null,
+      music: !transparent && music ? await snapshotMusic(renderId, music) : null,
+      inserts: transparent ? [] : await snapshotInserts(renderId, project, voice),
+      shots: transparent ? [] : renderShots(project, voice),
     };
     await adminBucket()
       .file(jobPath(renderId))
@@ -263,14 +274,16 @@ export async function startRender(
     sizeBytes: null,
     renderSeconds: null,
     error: null,
-    signatureId: signature?.id ?? null,
-    signatureName: signature?.name ?? null,
+    signatureId: mounted ? signature?.id ?? null : null,
+    signatureName: mounted ? signature?.name ?? null : null,
     signatureCustomized: customized,
-    backgroundId: background?.id ?? null,
-    backgroundName: background?.name ?? null,
-    musicId: music?.music.id ?? null,
-    musicName: music?.music.name ?? null,
-    musicVolume: music?.volume ?? null,
+    backgroundId: image?.id ?? null,
+    backgroundName: transparent ? "Transparent" : color ? `Couleur ${color}` : image?.name ?? null,
+    backdrop: backdrop.mode,
+    solidColor: color,
+    musicId: !transparent ? music?.music.id ?? null : null,
+    musicName: !transparent ? music?.music.name ?? null : null,
+    musicVolume: !transparent ? music?.volume ?? null : null,
   };
 }
 
@@ -376,7 +389,7 @@ export async function refreshRender(projectId: string, render: ProjectRender): P
   const result = await readResult(render.renderId);
 
   if (result?.state === "done") {
-    const expected = renderStoragePath(projectId, render.format);
+    const expected = renderOutputPath(projectId, render.format, render.backdrop);
     // Le chemin vient d'un fichier écrit par le workflow : on n'accepte que celui attendu pour ce projet et ce format.
     if (result.outputPath !== expected) return failed(render, "Le rendu a renvoyé un fichier inattendu.");
     await cleanupJob(render.renderId);
@@ -417,10 +430,11 @@ export async function renderUrls(
 ): Promise<{ url: string; downloadUrl: string; expiresAt: string } | null> {
   if (render.state !== "done" || !render.storagePath) return null;
   // Même nom pour « Télécharger » et pour l'enregistrement depuis le lecteur : celui du projet.
-  const name = videoFileName(topic, render.format);
+  const type = renderContentType(render.storagePath);
+  const name = videoFileName(topic, render.format, undefined, type === "video/webm" ? "webm" : "mp4");
   const [play, download] = await Promise.all([
-    signedReadUrl(render.storagePath, RENDER_URL_TTL_SECONDS, "video/mp4", contentDisposition("inline", name)),
-    signedReadUrl(render.storagePath, RENDER_URL_TTL_SECONDS, "video/mp4", contentDisposition("attachment", name)),
+    signedReadUrl(render.storagePath, RENDER_URL_TTL_SECONDS, type, contentDisposition("inline", name)),
+    signedReadUrl(render.storagePath, RENDER_URL_TTL_SECONDS, type, contentDisposition("attachment", name)),
   ]);
   return { url: play.url, downloadUrl: download.url, expiresAt: play.expiresAt };
 }

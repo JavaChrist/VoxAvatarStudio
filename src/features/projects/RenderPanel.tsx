@@ -12,7 +12,10 @@ import {
   isRenderPending,
   isRenderStale,
   isRenderStalled,
+  SOLID_BACKDROP_DEFAULT,
   lastBackgroundId,
+  solidHex,
+  type BackdropMode,
   lastMusic,
   lastSignatureId,
   type ProjectRender,
@@ -65,7 +68,13 @@ const ASPECT: Record<VideoFormat, string> = { "9:16": "aspect-[9/16] max-w-[280p
 const formatMegabytes = (bytes: number) => `${(bytes / 1e6).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} Mo`;
 
 type RenderLinks = Partial<Record<VideoFormat, { url: string; downloadUrl: string; expiresAt: string }>>;
-type RenderStateResponse = { status: string; renders: ProjectRenders; urls: RenderLinks };
+type RenderStateResponse = {
+  status: string;
+  renders: ProjectRenders;
+  transparentRenders?: ProjectRenders;
+  urls: RenderLinks;
+  transparentUrls?: RenderLinks;
+};
 
 /** Suivi gratuit : le serveur lit le résultat du workflow et renvoie des liens de lecture et de téléchargement. */
 async function fetchRenderState(projectId: string): Promise<RenderStateResponse | "unauthorized" | null> {
@@ -91,6 +100,7 @@ interface Props {
   appearance: Appearance | null;
   avatars: AvatarVideos;
   initialRenders: ProjectRenders;
+  initialTransparent: ProjectRenders;
   /** null : la liste n'a pas pu être chargée, le montage reste possible sans signature. */
   signatures: SignatureChoice[] | null;
   /** null : la liste n'a pas pu être chargée, le montage reste possible avec le dégradé. */
@@ -101,11 +111,13 @@ interface Props {
   initialOverride: SignatureOverrideView;
 }
 
-export function RenderPanel({ projectId, formats, voice, appearance, avatars, initialRenders, signatures: initialSignatures, backgrounds, music, initialOverride }: Props) {
+export function RenderPanel({ projectId, formats, voice, appearance, avatars, initialRenders, initialTransparent, signatures: initialSignatures, backgrounds, music, initialOverride }: Props) {
   const router = useRouter();
   const modal = useModal();
   const [renders, setRenders] = useState<ProjectRenders>(initialRenders);
+  const [transparentRenders, setTransparentRenders] = useState<ProjectRenders>(initialTransparent);
   const [urls, setUrls] = useState<RenderLinks>({});
+  const [transparentUrls, setTransparentUrls] = useState<RenderLinks>({});
   const [starting, setStarting] = useState<VideoFormat | null>(null);
   // Liste locale : une signature créée depuis le montage y apparaît sans recharger la page.
   const [signatures, setSignatures] = useState(initialSignatures);
@@ -116,6 +128,8 @@ export function RenderPanel({ projectId, formats, voice, appearance, avatars, in
     return last && initialSignatures?.some((s) => s.id === last) ? last : "";
   });
   // Par défaut, le fond du dernier rendu lancé, s'il existe encore ; "" : dégradé par défaut.
+  const [backdrop, setBackdrop] = useState<BackdropMode>("decor");
+  const [solidColor, setSolidColor] = useState(SOLID_BACKDROP_DEFAULT);
   const [backgroundId, setBackgroundId] = useState(() => {
     const last = lastBackgroundId(initialRenders);
     return last && backgrounds?.some((b) => b.id === last) ? last : "";
@@ -136,7 +150,9 @@ export function RenderPanel({ projectId, formats, voice, appearance, avatars, in
   const apply = useCallback(
     (data: RenderStateResponse) => {
       setRenders(data.renders);
+      setTransparentRenders(data.transparentRenders ?? {});
       setUrls(data.urls);
+      setTransparentUrls(data.transparentUrls ?? {});
       // Un rendu vient de se terminer : la page serveur met à jour le statut du projet.
       if (lastStatus.current !== null && lastStatus.current !== data.status) router.refresh();
       lastStatus.current = data.status;
@@ -153,8 +169,8 @@ export function RenderPanel({ projectId, formats, voice, appearance, avatars, in
     [projectId, router, apply],
   );
 
-  const pending = Object.values(renders).some((render) => isRenderPending(render) && !isRenderStalled(render));
-  const hasAny = Object.keys(renders).length > 0;
+  const pending = [...Object.values(renders), ...Object.values(transparentRenders)].some((render) => isRenderPending(render) && !isRenderStalled(render));
+  const hasAny = Object.keys(renders).length > 0 || Object.keys(transparentRenders).length > 0;
 
   // Premier suivi au chargement (liens demandés dans le navigateur, jamais dans le HTML serveur).
   const mounted = useRef(hasAny);
@@ -181,7 +197,7 @@ export function RenderPanel({ projectId, formats, voice, appearance, avatars, in
   };
 
   const start = async (format: VideoFormat) => {
-    const current = renders[format];
+    const current = backdrop === "transparent" ? transparentRenders[format] : renders[format];
     // Les réglages de la vidéo comptent seulement une fois enregistrés.
     if (base && overrideState.dirty) {
       const ok = await modal.confirm({
@@ -195,14 +211,20 @@ export function RenderPanel({ projectId, formats, voice, appearance, avatars, in
     // Le rendu est gratuit : on ne confirme que s'il remplace une vidéo finale existante.
     if (current?.state === "done") {
       const ok = await modal.confirm({
-        title: `Refaire le montage ${format} ?`,
-        body: `La vidéo finale actuelle de ce format sera remplacée. Le rendu tourne sur GitHub Actions (gratuit) et prend environ ${RENDER_ESTIMATED_MINUTES} min.`,
+        title: backdrop === "transparent" ? `Refaire l'export transparent ${format} ?` : `Refaire le montage ${format} ?`,
+        body: backdrop === "transparent"
+          ? "Le WebM transparent de ce format sera remplacé. Le montage MP4 déjà enregistré reste en place."
+          : `La vidéo finale actuelle de ce format sera remplacée. Le rendu tourne sur GitHub Actions (gratuit) et prend environ ${RENDER_ESTIMATED_MINUTES} min.`,
         confirmLabel: "Refaire",
         cancelLabel: "Annuler",
       });
       if (!ok) return;
     }
 
+    if (backdrop === "solid" && !solidHex(solidColor)) {
+      await modal.error({ title: "Couleur illisible", body: "Indique un code HEX à 6 chiffres, par exemple #000000." });
+      return;
+    }
     setStarting(format);
     try {
       const response = await fetch(`/api/projects/${projectId}/render`, {
@@ -210,9 +232,11 @@ export function RenderPanel({ projectId, formats, voice, appearance, avatars, in
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           format,
-          signatureId: signatureId || null,
-          backgroundId: backgroundId || null,
-          musicId: musicId || null,
+          backdrop,
+          solidColor: backdrop === "solid" ? solidColor : null,
+          signatureId: backdrop === "transparent" ? null : signatureId || null,
+          backgroundId: backdrop === "decor" ? backgroundId || null : null,
+          musicId: backdrop === "transparent" ? null : musicId || null,
           musicVolume,
         }),
       });
@@ -226,6 +250,7 @@ export function RenderPanel({ projectId, formats, voice, appearance, avatars, in
         return;
       }
       setRenders(data.project.renders);
+      setTransparentRenders(data.project.transparentRenders ?? {});
       retried.current.delete(format);
       router.refresh();
     } catch {
@@ -261,28 +286,37 @@ export function RenderPanel({ projectId, formats, voice, appearance, avatars, in
         Montage
       </h2>
 
-      <BackgroundPicker backgrounds={backgrounds} value={backgroundId} onChange={setBackgroundId} disabled={starting !== null} />
+      <BackgroundPicker
+        backgrounds={backgrounds}
+        mode={backdrop}
+        onMode={setBackdrop}
+        color={solidColor}
+        onColor={setSolidColor}
+        value={backgroundId}
+        onChange={setBackgroundId}
+        disabled={starting !== null}
+      />
 
-      <MusicPicker
+      {backdrop === "transparent" ? null : <MusicPicker
         music={music}
         value={musicId}
         onChange={setMusicId}
         volume={musicVolume}
         onVolumeChange={setMusicVolume}
         disabled={starting !== null}
-      />
+      />}
 
-      <SignaturePicker
+      {backdrop === "transparent" ? null : <SignaturePicker
         signatures={signatures}
         value={signatureId}
         onChange={setSignatureId}
         onCreate={() => setCreatingSignature(true)}
         disabled={starting !== null}
-      />
+      />}
 
-      {creatingSignature && <SignatureDialog onCreated={signatureCreated} onClose={() => setCreatingSignature(false)} />}
+      {creatingSignature && backdrop !== "transparent" && <SignatureDialog onCreated={signatureCreated} onClose={() => setCreatingSignature(false)} />}
 
-      {base && (
+      {base && backdrop !== "transparent" && (
         <SignatureOverridePanel
           projectId={projectId}
           base={base}
@@ -303,6 +337,8 @@ export function RenderPanel({ projectId, formats, voice, appearance, avatars, in
             voice={voice}
             appearance={appearance}
             link={urls[format]}
+            transparentLink={transparentUrls[format]}
+            transparent={transparentRenders[format]}
             disabled={starting !== null || overrideState.busy}
             starting={starting === format}
             onStart={() => start(format)}
@@ -312,7 +348,7 @@ export function RenderPanel({ projectId, formats, voice, appearance, avatars, in
       </ul>
 
       <p className="text-xs text-quiet">
-        Détourage du fond vert et montage Remotion (fond, titre, sous-titres mot à mot, signature de fin) sur GitHub Actions · gratuit ·
+        Détourage du fond vert, puis montage Remotion ou export WebM transparent, sur GitHub Actions · gratuit ·
         liens privés, valables 15 min.
       </p>
     </section>
@@ -326,13 +362,15 @@ interface RowProps {
   voice: Voice | null;
   appearance: Appearance | null;
   link: { url: string; downloadUrl: string } | undefined;
+  transparent: ProjectRender | undefined;
+  transparentLink: { url: string; downloadUrl: string } | undefined;
   disabled: boolean;
   starting: boolean;
   onStart: () => void;
   onVideoError: () => void;
 }
 
-function RenderRow({ format, render, avatar, voice, appearance, link, disabled, starting, onStart, onVideoError }: RowProps) {
+function RenderRow({ format, render, avatar, voice, appearance, link, transparent, transparentLink, disabled, starting, onStart, onVideoError }: RowProps) {
   const ready = isAvatarReady(avatar, voice, appearance);
   const stalled = render ? isRenderStalled(render) : false;
   const pending = render ? isRenderPending(render) && !stalled : false;
@@ -384,7 +422,7 @@ function RenderRow({ format, render, avatar, voice, appearance, link, disabled, 
               preload="metadata"
               src={link.url}
               onError={onVideoError}
-              className={`mx-auto w-full rounded-md bg-surface ${ASPECT[format]}`}
+              className={`mx-auto w-full rounded-md ${render.backdrop === "transparent" ? "bg-[repeating-conic-gradient(#3a3a3d_0%_25%,#1a1a1c_0%_50%)] bg-size-[20px_20px]" : "bg-surface"} ${ASPECT[format]}`}
             >
               Ton navigateur ne lit pas la vidéo.
             </video>
@@ -396,17 +434,45 @@ function RenderRow({ format, render, avatar, voice, appearance, link, disabled, 
           )}
         </div>
       )}
+      {transparent?.state === "done" && transparentLink ? (
+        <div className="border-t border-line p-4">
+          <p className="mb-2 text-xs text-muted">Export transparent · le montage MP4 n&apos;est pas remplacé</p>
+          <video
+            key={transparentLink.url}
+            ref={quietPlayer}
+            controls
+            playsInline
+            preload="metadata"
+            src={transparentLink.url}
+            className={`mx-auto w-full rounded-md bg-[repeating-conic-gradient(#3a3a3d_0%_25%,#1a1a1c_0%_50%)] bg-size-[20px_20px] ${ASPECT[format]}`}
+          >
+            Ton navigateur ne lit pas la vidéo.
+          </video>
+          <a href={transparentLink.downloadUrl} className="mt-2 inline-flex items-center gap-1 text-sm text-muted hover:text-ink">
+            <Download className="size-4" aria-hidden />
+            Télécharger le WebM
+          </a>
+        </div>
+      ) : null}
     </li>
   );
 }
 
 function BackgroundPicker({
   backgrounds,
+  mode,
+  onMode,
+  color,
+  onColor,
   value,
   onChange,
   disabled,
 }: {
   backgrounds: BackgroundChoice[] | null;
+  mode: BackdropMode;
+  onMode: (mode: BackdropMode) => void;
+  color: string;
+  onColor: (color: string) => void;
   value: string;
   onChange: (id: string) => void;
   disabled: boolean;
@@ -416,23 +482,29 @@ function BackgroundPicker({
       Gérer les fonds
     </Link>
   );
-  if (backgrounds === null) {
-    return <p className="text-xs text-muted">Fonds indisponibles pour le moment : le montage utilisera le dégradé par défaut.</p>;
-  }
-  if (backgrounds.length === 0) {
-    return (
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted">
-        <span>Fond : dégradé par défaut. Importe une image pour la placer derrière Chris.</span>
-        {manage}
-      </div>
-    );
-  }
-  const selected = backgrounds.find((background) => background.id === value) ?? null;
+  const selected = backgrounds?.find((background) => background.id === value) ?? null;
+  const hex = solidHex(color);
   return (
     <div className="flex flex-col gap-2">
-      <label htmlFor="render-background" className="text-sm font-medium">
+      <label htmlFor="render-backdrop" className="text-sm font-medium">
         Fond
       </label>
+      <Select id="render-backdrop" value={mode} onChange={(event) => onMode(event.target.value as BackdropMode)} disabled={disabled} className="max-w-xs">
+        <option value="decor">Décor</option>
+        <option value="solid">Couleur unie</option>
+        <option value="transparent">Transparent</option>
+      </Select>
+      {mode === "solid" ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <input type="color" aria-label="Sélecteur de couleur" value={hex ?? SOLID_BACKDROP_DEFAULT} disabled={disabled} onChange={(event) => onColor(event.target.value)} className="size-10 cursor-pointer rounded-md border border-line bg-black" />
+          <input aria-label="Code HEX" value={color} disabled={disabled} onChange={(event) => onColor(event.target.value)} spellCheck={false} className="h-10 w-32 rounded-lg border border-line bg-black px-3 font-mono text-sm uppercase outline-none focus:border-accent" />
+        </div>
+      ) : null}
+      {mode === "transparent" ? (
+        <p className="text-xs text-quiet">WebM avec fond transparent, voix synchronisée, Chris tel que filmé. Sans décor, titre, sous-titres ni signature.</p>
+      ) : null}
+      {mode === "decor" ? (
+      <>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <div className="aspect-[9/16] w-10 shrink-0 overflow-hidden rounded-md border border-line bg-[radial-gradient(circle_at_50%_30%,#3a1d08,#0b0b0c_70%)]">
           {selected?.imageUrl && (
@@ -450,7 +522,7 @@ function BackgroundPicker({
           className="max-w-xs"
         >
           <option value="">Dégradé par défaut</option>
-          {backgrounds.map((background) => (
+          {(backgrounds ?? []).map((background) => (
             <option key={background.id} value={background.id}>
               {background.name}
             </option>
@@ -459,8 +531,10 @@ function BackgroundPicker({
         {manage}
       </div>
       <p id="render-background-hint" className="text-xs text-quiet">
-        Image derrière Chris détouré, recadrée pour remplir l&apos;écran, pour les prochains montages.
+        Image derrière Chris détouré, recadrée pour remplir l&apos;écran, pour les prochains montages. Sans image, le dégradé actuel est conservé.
       </p>
+      </>
+      ) : null}
     </div>
   );
 }

@@ -1,5 +1,6 @@
 // Rendu final d'un format (détourage + montage Remotion), exécuté sur GitHub Actions.
 // Partagé entre le serveur et le navigateur : aucun secret ici.
+import { renderOutputPath, type BackdropMode } from "./backdrop";
 import type { VideoFormat } from "./schema";
 import type { Appearance } from "./appearance";
 import { isAvatarStale, type AvatarVideo } from "./video";
@@ -19,6 +20,9 @@ export const isValidRenderId = (id: string) => /^[A-Za-z0-9_-]{8,64}$/.test(id);
 
 /** queued : workflow demandé ; running : runner au travail ; done : MP4 dans Storage ; failed : échec du workflow. */
 export type RenderState = "queued" | "running" | "done" | "failed";
+
+export type { BackdropMode };
+export { SOLID_BACKDROP_DEFAULT, renderContentType, renderOutputPath, solidHex } from "./backdrop";
 
 /** Métadonnées enregistrées sur le projet. Le MP4 reste privé dans Storage. */
 export interface ProjectRender {
@@ -51,6 +55,13 @@ export interface ProjectRender {
   backgroundId?: string | null;
   /** Nom du fond au moment du lancement, pour l'affichage. */
   backgroundName?: string | null;
+  /**
+   * decor : bibliothèque ou dégradé. solid : couleur unie. transparent : WebM sans montage.
+   * Absent : rendu d'avant ce choix, MP4 avec dégradé ou image selon backgroundId.
+   */
+  backdrop?: BackdropMode | null;
+  /** Couleur unie `#rrggbb`. Absent ou null en dehors de ce mode. */
+  solidColor?: string | null;
   /** Musique choisie au lancement (piste copiée dans le fichier de travail), null : aucune. Absent avant l'ajout des musiques. */
   musicId?: string | null;
   /** Nom de la musique au moment du lancement, pour l'affichage. */
@@ -72,8 +83,7 @@ export const isRenderStale = (render: ProjectRender, avatar: AvatarVideo | undef
   !avatar || avatar.state !== "done" || avatar.completedAt !== render.avatarCompletedAt || isAvatarStale(avatar, voice, appearance);
 
 /** Chemin privé du MP4 final : `9:16` devient `render-9x16.mp4` (même règle que remotion/scripts/render-job.mjs). */
-export const renderStoragePath = (projectId: string, format: VideoFormat) =>
-  `projects/${projectId}/render-${format.replace(":", "x")}.mp4`;
+export const renderStoragePath = (projectId: string, format: VideoFormat) => renderOutputPath(projectId, format);
 
 /** Vrai si un rendu tourne (hors rendu bloqué) : il écrit encore dans les fichiers du projet. */
 export const hasActiveRender = (renders: ProjectRenders, now = Date.now()) =>

@@ -10,12 +10,14 @@
 //     "framing": null | "full",
 //     "signature": null | { "displayName", "tagline", "website", "handle", "qrUrl",
 //                           "logoPath": "render-jobs/{RENDER_ID}.logo.png" | null, "logoType": "image/png" | null },
+//     "backdrop": "gradient" | "image" | "solid" | "transparent",
+//     "solidColor": "#000000" | null,
 //     "background": null | { "path": "render-jobs/{RENDER_ID}.background.jpg", "type": "image/jpeg" },
 //     "music": null | { "path": "render-jobs/{RENDER_ID}.music.mp3", "type": "audio/mpeg", "volume": 15 },
 //     "inserts": [{ "scene": 0, "path": "render-jobs/{RENDER_ID}.insert-0.png", "type": "image/png", "start": 0, "end": 6.8 }],
 //     "shots": [{ "scene": 0, "shot": "chris" | "chris_close" | "chris_image" | "image_close", "start": 0, "end": 7 }] }
 // Le QR code est dessiné par Remotion à partir de qrUrl ; le logo et le fond, copiés par le serveur, sont téléchargés ici.
-// "pose", "framing", "background", "music", "inserts" et "shots" peuvent manquer dans les travaux plus anciens : Chris debout
+// "pose", "framing", "backdrop", "solidColor", "background", "music", "inserts" et "shots" peuvent manquer dans les travaux plus anciens : Chris debout
 // cadré à mi-corps, dégradé par défaut, ni musique ni image, cadrage automatique. Une scène absente de "shots" garde le cadrage automatique.
 // Résultat écrit à la fin dans render-jobs/{RENDER_ID}.result.json :
 //   { "state": "done", "outputPath", "sizeBytes", "renderSeconds", "finishedAt" }
@@ -113,8 +115,8 @@ function parseJob(raw, renderId) {
     durationSeconds: seconds,
     pose,
     framing,
+    ...parseBackdrop(job, renderId),
     signature: parseSignature(job.signature, renderId),
-    background: parseBackground(job.background, renderId),
     music: parseMusic(job.music, renderId),
     inserts: parseInserts(job.inserts, renderId, seconds),
     shots: parseShots(job.shots, seconds),
@@ -177,6 +179,19 @@ function parseMusic(raw, renderId) {
     throw new StepError("Travail invalide", "music.volume");
   }
   return { path: raw.path, file: `music.${extension}`, volume };
+}
+
+/** Ancien travail sans backdrop : image si un fond est copié, sinon le dégradé Remotion. */
+function parseBackdrop(job, renderId) {
+  const backdrop = job.backdrop ?? (job.background ? "image" : "gradient");
+  if (!["gradient", "image", "solid", "transparent"].includes(backdrop)) throw new StepError("Travail invalide", "backdrop");
+  const solidColor = backdrop === "solid" ? job.solidColor : null;
+  if (backdrop === "solid" && (typeof solidColor !== "string" || !/^#[0-9A-Fa-f]{6}$/.test(solidColor))) {
+    throw new StepError("Travail invalide", "solidColor");
+  }
+  const background = backdrop === "image" ? parseBackground(job.background, renderId) : null;
+  if (backdrop === "image" && !background) throw new StepError("Travail invalide", "background");
+  return { backdrop, solidColor, background };
 }
 
 /** Valide le fond du travail ; null si aucun. L'image ne peut venir que de la copie faite pour ce rendu. */
@@ -250,6 +265,7 @@ async function main() {
   // Dossier de travail dans public/ : Remotion sert ces fichiers via staticFile(). Ignoré par Git.
   const work = join(ROOT, "public", "jobs", renderId);
   const output = join(ROOT, "out", `${renderId}.mp4`);
+  let produced = output;
 
   try {
     log("lecture du travail");
@@ -290,11 +306,25 @@ async function main() {
       "-t", String(job.durationSeconds),
       "-vf", CHROMA_FILTER,
       "-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-b:v", "0", "-crf", "30",
-      "-row-mt", "1", "-deadline", "good", "-cpu-used", "4", "-an",
+      "-auto-alt-ref", "0", "-row-mt", "1", "-deadline", "good", "-cpu-used", "4", "-an",
       join(work, "avatar.webm"),
     ]);
     log(`détourage terminé en ${Math.round((Date.now() - keyStart) / 1000)} s`);
 
+    if (job.backdrop === "transparent") {
+      log("export WebM transparent, sans montage");
+      produced = join(ROOT, "out", `${renderId}.webm`);
+      await run("Mixage", "ffmpeg", [
+        "-v", "error", "-y",
+        "-i", join(work, "avatar.webm"),
+        "-i", join(work, "voice.mp3"),
+        "-t", String(job.durationSeconds),
+        "-map", "0:v:0", "-map", "1:a:0",
+        "-c:v", "copy", "-c:a", "libopus", "-b:a", "128k",
+        "-shortest",
+        produced,
+      ]);
+    } else {
     const props = {
       format: job.format,
       title: job.title,
@@ -304,6 +334,7 @@ async function main() {
       durationSeconds: job.durationSeconds,
       pose: job.pose,
       framing: job.framing,
+      solidColor: job.solidColor,
       background: job.background ? `jobs/${renderId}/${job.background.file}` : null,
       music: job.music ? { src: `jobs/${renderId}/${job.music.file}`, volume: job.music.volume / 100 } : null,
       inserts: job.inserts.map(({ scene, file, start, end }) => ({ scene, src: `jobs/${renderId}/${file}`, start, end })),
@@ -328,13 +359,15 @@ async function main() {
       cli, "render", "src/index.ts", "Short", output, `--props=${propsFile}`, "--log=error",
     ]);
     log(`montage terminé en ${Math.round((Date.now() - renderStart) / 1000)} s`);
+    }
 
     log("envoi de la vidéo");
-    const outputPath = `${base}/render-${slug}.mp4`;
+    const transparent = job.backdrop === "transparent";
+    const outputPath = `${base}/render-${slug}.${transparent ? "webm" : "mp4"}`;
     await storageStep("Envoi de la vidéo", () =>
-      bucket.upload(output, { destination: outputPath, contentType: "video/mp4", metadata: { cacheControl: "private, max-age=0" } }),
+      bucket.upload(produced, { destination: outputPath, contentType: transparent ? "video/webm" : "video/mp4", metadata: { cacheControl: "private, max-age=0" } }),
     );
-    const { size } = await stat(output);
+    const { size } = await stat(produced);
     await storageStep("Écriture du résultat", () =>
       resultFile.save(
         JSON.stringify({
@@ -361,6 +394,7 @@ async function main() {
   } finally {
     await rm(work, { recursive: true, force: true });
     await rm(output, { force: true });
+    await rm(join(ROOT, "out", `${renderId}.webm`), { force: true });
   }
 }
 

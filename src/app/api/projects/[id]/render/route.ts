@@ -1,4 +1,4 @@
-import type { ProjectRenders } from "@/features/projects/render";
+import { solidHex, type BackdropMode, type ProjectRenders } from "@/features/projects/render";
 import { VIDEO_FORMATS, type Project, type VideoFormat } from "@/features/projects/schema";
 import { hasEnv } from "@/server/env";
 import { errorCode } from "@/server/firebase-admin";
@@ -57,6 +57,8 @@ export async function POST(request: Request, { params }: Context) {
     format?: unknown;
     signatureId?: unknown;
     backgroundId?: unknown;
+    backdrop?: unknown;
+    solidColor?: unknown;
     musicId?: unknown;
     musicVolume?: unknown;
   } | null;
@@ -66,6 +68,9 @@ export async function POST(request: Request, { params }: Context) {
   if (signatureId !== null && typeof signatureId !== "string") return Response.json({ error: "invalid_input" }, { status: 400 });
   const backgroundId = body.backgroundId ?? null;
   if (backgroundId !== null && typeof backgroundId !== "string") return Response.json({ error: "invalid_input" }, { status: 400 });
+  const backdrop: BackdropMode = body.backdrop === "solid" || body.backdrop === "transparent" || body.backdrop === "decor" ? body.backdrop : "decor";
+  const solidColor = backdrop === "solid" ? solidHex(typeof body.solidColor === "string" ? body.solidColor : "") : null;
+  if (backdrop === "solid" && !solidColor) return Response.json({ error: "invalid_input" }, { status: 400 });
   const musicId = body.musicId ?? null;
   if (musicId !== null && typeof musicId !== "string") return Response.json({ error: "invalid_input" }, { status: 400 });
   const musicVolume = body.musicVolume === undefined ? MUSIC_VOLUME_DEFAULT : parseMusicVolume(body.musicVolume);
@@ -90,7 +95,7 @@ export async function POST(request: Request, { params }: Context) {
   }
 
   let background: Background | null = null;
-  if (backgroundId !== null) {
+  if (backdrop === "decor" && backgroundId !== null) {
     try {
       // getBackground vérifie le propriétaire : on ne peut pas monter le fond d'un autre compte.
       background = await getBackground(user.uid, backgroundId);
@@ -114,7 +119,9 @@ export async function POST(request: Request, { params }: Context) {
   }
 
   try {
-    const locked = await withRenderLock(id, async () => saveRender(id, await startRender(project, format, signature, background, music ? { music, volume: musicVolume } : null)));
+    const locked = await withRenderLock(id, async () =>
+      saveRender(id, await startRender(project, format, signature, background, music ? { music, volume: musicVolume } : null, { mode: backdrop, color: solidColor ?? undefined })),
+    );
     if (!locked) return Response.json({ error: "in_progress" }, { status: 409 });
     return Response.json({ project: locked.value }, { headers: NO_STORE });
   } catch (error) {
@@ -145,14 +152,20 @@ export async function GET(_request: Request, { params }: Context) {
     if (hasEnv("GITHUB_RENDER_TOKEN")) {
       // Si un autre suivi tourne déjà sur ce projet, on renvoie simplement l'état enregistré.
       await withRenderLock(id, async () => {
-        for (const render of Object.values(project.renders)) {
+        for (const render of [...Object.values(project.renders), ...Object.values(project.transparentRenders)]) {
           const updated = await refreshRender(id, render);
           if (updated) project = await saveRender(id, updated);
         }
       });
     }
     return Response.json(
-      { status: project.status, renders: project.renders, urls: await links(project.renders, project.topic) },
+      {
+        status: project.status,
+        renders: project.renders,
+        transparentRenders: project.transparentRenders,
+        urls: await links(project.renders, project.topic),
+        transparentUrls: await links(project.transparentRenders, project.topic),
+      },
       { headers: NO_STORE },
     );
   } catch (error) {

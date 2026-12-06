@@ -37,6 +37,7 @@ function toProject(snapshot: DocumentSnapshot): Project {
     voice: data.voice ?? null,
     avatars: data.avatars ?? {},
     renders: data.renders ?? {},
+    transparentRenders: data.transparentRenders ?? {},
     // Champs écrits un à un : on complète ceux qui manquent.
     signatureOverride: data.signatureOverride ? { ...EMPTY_OVERRIDE, ...data.signatureOverride } : null,
     inserts: data.inserts ?? {},
@@ -292,8 +293,10 @@ export async function updateAvatar(id: string, video: AvatarVideo): Promise<Avat
  */
 export async function saveRender(id: string, render: ProjectRender): Promise<Project> {
   const ref = projects().doc(id);
-  const extra: unknown[] = render.state === "done" ? ["status", "rendered"] : [];
-  await ref.update(new FieldPath("renders", render.format), render, "updatedAt", FieldValue.serverTimestamp(), ...extra);
+  // Le WebM transparent a son propre champ : il ne remplace pas le MP4 du même format.
+  const field = render.backdrop === "transparent" ? "transparentRenders" : "renders";
+  const extra: unknown[] = field === "renders" && render.state === "done" ? ["status", "rendered"] : [];
+  await ref.update(new FieldPath(field, render.format), render, "updatedAt", FieldValue.serverTimestamp(), ...extra);
   return toProject(await ref.get());
 }
 
@@ -318,7 +321,10 @@ export async function deleteProject(uid: string, id: string, removeFiles: Projec
   const ref = projects().doc(id);
   const snapshot = await ref.get();
   if (!snapshot.exists || snapshot.get("ownerUid") !== uid) return false;
-  const renders = Object.values((snapshot.get("renders") ?? {}) as Record<string, { renderId?: unknown }>);
+  const renders = [
+    ...Object.values((snapshot.get("renders") ?? {}) as Record<string, { renderId?: unknown }>),
+    ...Object.values((snapshot.get("transparentRenders") ?? {}) as Record<string, { renderId?: unknown }>),
+  ];
   const renderIds = renders.flatMap(({ renderId }) => (typeof renderId === "string" ? [renderId] : []));
   // Fichiers d'abord : si la suite échoue, le projet reste visible et la suppression peut être relancée.
   await removeFiles(id, renderIds);
@@ -359,7 +365,7 @@ async function deleteOneProject(uid: string, id: string, removeFiles?: ProjectFi
     if (!snapshot.exists || snapshot.get("ownerUid") !== uid) return { id, ok: false, error: "not_found" };
     const project = toProject(snapshot);
     if (hasActiveAvatar(project.avatars)) return { id, ok: false, error: "video_in_progress" };
-    if (hasActiveRender(project.renders)) return { id, ok: false, error: "render_in_progress" };
+    if (hasActiveRender(project.renders) || hasActiveRender(project.transparentRenders)) return { id, ok: false, error: "render_in_progress" };
     if (isScriptBusy(id) || isVoiceBusy(id) || isVideoBusy(id) || isRenderBusy(id)) return { id, ok: false, error: "in_progress" };
     const locked = await withScriptLock(id, () =>
       withVoiceLock(id, () => withVideoLock(id, () => withRenderLock(id, () => deleteProject(uid, id, removeFiles)))),

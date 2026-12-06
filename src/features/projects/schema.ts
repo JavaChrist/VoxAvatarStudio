@@ -69,6 +69,8 @@ export interface Project extends ProjectInput, ProjectPlacement {
   avatars: AvatarVideos;
   /** Vidéos finales montées, une par format lancé ; vide au départ. */
   renders: ProjectRenders;
+  /** Exports WebM transparents, séparés du MP4. Absent sur les projets d'avant : aucun. */
+  transparentRenders: ProjectRenders;
   /** Accroche, QR code et logo propres à cette vidéo, posés sur la signature choisie ; null : aucun réglage. */
   signatureOverride: SignatureOverride | null;
   /** Images insérées, une au plus par scène du script ; vide au départ. */

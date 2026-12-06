@@ -11,7 +11,7 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "test": "node --test src/features/projects/organization.test.ts src/features/projects/folder-plans.test.ts src/features/projects/project-move.test.ts src/features/projects/library.test.ts src/features/projects/project-flags.test.ts",
+    "test": "node --test src/features/projects/organization.test.ts src/features/projects/folder-plans.test.ts src/features/projects/project-move.test.ts src/features/projects/library.test.ts src/features/projects/project-flags.test.ts src/features/projects/backdrop.test.ts",
     "check:secrets": "node scripts/check-secrets.mjs",
     "check": "npm run lint && npm run typecheck && npm run check:secrets",
     "upload:character": "node --env-file=.env.local scripts/upload-character-refs.mjs",
