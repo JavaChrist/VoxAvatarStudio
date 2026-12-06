@@ -1,7 +1,7 @@
 import "server-only";
 import { FieldPath, FieldValue, Timestamp, type DocumentSnapshot } from "firebase-admin/firestore";
 import { readAppearance, type Appearance } from "@/features/projects/appearance";
-import { readPlacement } from "@/features/projects/organization";
+import { planNewProjectFolder, planProjectMove, readPlacement, type OwnedFolder, type PlacedProject } from "@/features/projects/organization";
 import { VIDEO_FORMATS, type Project, type ProjectInput } from "@/features/projects/schema";
 import { toScene, totals, type Script, type ScriptEdit } from "@/features/projects/script";
 import { isValidRenderId, type ProjectRender } from "@/features/projects/render";
@@ -9,6 +9,7 @@ import { EMPTY_OVERRIDE } from "@/features/projects/signature-override";
 import type { AvatarVideo } from "@/features/projects/video";
 import { voiceText, type Voice } from "@/features/projects/voice";
 import { adminBucket, adminDb } from "./firebase-admin";
+import { FolderActionError } from "./folders";
 import type { SessionUser } from "./session";
 
 // Accès Firestore aux projets, uniquement côté serveur (firebase-admin). Chaque lecture vérifie le propriétaire.
@@ -44,18 +45,87 @@ function toProject(snapshot: DocumentSnapshot): Project {
   };
 }
 
-export async function createProject(user: SessionUser, input: ProjectInput): Promise<Project> {
+export async function createProject(user: SessionUser, input: ProjectInput, rawFolderId?: unknown): Promise<Project> {
   const ref = projects().doc();
-  // Pas de folderId, favorite ni archivedAt : un projet neuf reste non classé, comme les documents déjà en base.
-  await ref.set({
-    ...input,
-    status: "draft",
-    appearance: null,
-    ownerUid: user.uid,
-    createdAt: FieldValue.serverTimestamp(),
-    updatedAt: FieldValue.serverTimestamp(),
+  // Sans dossier : aucun folderId, favorite ni archivedAt. Le document ressemble aux projets d'avant le classement.
+  if (rawFolderId === undefined || rawFolderId === null) {
+    await ref.set({
+      ...input,
+      status: "draft",
+      appearance: null,
+      ownerUid: user.uid,
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    return toProject(await ref.get());
+  }
+
+  const folderRef = adminDb().collection("folders").doc(String(rawFolderId));
+  await adminDb().runTransaction(async (transaction) => {
+    const snapshot = await transaction.get(folderRef);
+    const data = snapshot.data();
+    const known: OwnedFolder[] =
+      snapshot.exists && data && typeof data.ownerUid === "string" && typeof data.name === "string"
+        ? [{
+            id: snapshot.id,
+            ownerUid: data.ownerUid,
+            name: data.name,
+            parentId: data.parentId === null || typeof data.parentId === "string" ? data.parentId : null,
+          }]
+        : [];
+    const plan = planNewProjectFolder(user.uid, rawFolderId, known);
+    if (!plan.ok) throw new FolderActionError(plan.error, plan.message);
+    transaction.set(ref, {
+      ...input,
+      status: "draft",
+      appearance: null,
+      ownerUid: user.uid,
+      ...(plan.folderId ? { folderId: plan.folderId } : {}),
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
   });
   return toProject(await ref.get());
+}
+
+/**
+ * Classe des projets dans un dossier, ou dans Non classés si folderId est null.
+ * Une transaction relit chaque projet et le dossier cible. Seul folderId change, plus updatedAt.
+ * Aucun média, script, voix, avatar ou rendu n'est lu pour être réécrit.
+ */
+export async function moveProjects(uid: string, rawIds: unknown, rawFolderId: unknown): Promise<{ folderId: string | null; projectIds: string[] }> {
+  const ids = Array.isArray(rawIds) ? [...new Set(rawIds.filter((id) => typeof id === "string"))] : [];
+  let moved: { folderId: string | null; projectIds: string[] } = { folderId: null, projectIds: [] };
+  await adminDb().runTransaction(async (transaction) => {
+    const folderRef = typeof rawFolderId === "string" ? adminDb().collection("folders").doc(rawFolderId) : null;
+    const projectSnaps = ids.length === 0 ? [] : await transaction.getAll(...ids.map((id) => projects().doc(id)));
+    const folderSnap = folderRef ? await transaction.get(folderRef) : null;
+    const folders: OwnedFolder[] = [];
+    if (folderSnap?.exists) {
+      const data = folderSnap.data() ?? {};
+      if (typeof data.ownerUid === "string" && typeof data.name === "string") {
+        folders.push({
+          id: folderSnap.id,
+          ownerUid: data.ownerUid,
+          name: data.name,
+          parentId: data.parentId === null || typeof data.parentId === "string" ? data.parentId : null,
+        });
+      }
+    }
+    const placed: PlacedProject[] = projectSnaps.flatMap((snapshot) => {
+      if (!snapshot.exists) return [];
+      const data = snapshot.data() ?? {};
+      if (typeof data.ownerUid !== "string") return [];
+      return [{ id: snapshot.id, ownerUid: data.ownerUid, folderId: typeof data.folderId === "string" ? data.folderId : null }];
+    });
+    const plan = planProjectMove(uid, rawIds, rawFolderId, placed, folders);
+    if (!plan.ok) throw new FolderActionError(plan.error, plan.message);
+    moved = { folderId: plan.folderId, projectIds: plan.projectIds };
+    for (const update of plan.updates) {
+      transaction.update(projects().doc(update.id), { folderId: update.folderId, updatedAt: FieldValue.serverTimestamp() });
+    }
+  });
+  return moved;
 }
 
 /** Projets de l'utilisateur, du plus récent au plus ancien. Tri en mémoire : pas d'index composite à créer. */

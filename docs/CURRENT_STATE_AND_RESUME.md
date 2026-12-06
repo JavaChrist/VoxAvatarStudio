@@ -1,6 +1,6 @@
 # VoxAvatar Studio — état et reprise
 
-Dernière mise à jour : 6 décembre 2026, LOT 00B. Le LOT 00A est commité localement (`236cf1d`). Aucun push.
+Dernière mise à jour : 6 décembre 2026, LOT 00C. Commits locaux : 00A `236cf1d`, 00B `64ca0dd`. Le LOT 00C n’est pas commité. Aucun push.
 
 ## Décisions retenues (LOT 00, validées par Léo, en attente de Christian)
 
@@ -21,8 +21,8 @@ Dernière mise à jour : 6 décembre 2026, LOT 00B. Le LOT 00A est commité loca
 |---|---|---|
 | 00 | Audit validé par Léo | Classement des projets. Pas de code. |
 | 00A | Commit local `236cf1d`, non poussé | Types, lecture rétrocompatible, règles pures, tests. |
-| 00B | Commit local, non poussé | API dossiers. Transactions Firestore non exécutées en test. |
-| 00C | Pas commencé | Déplacement de projets. |
+| 00B | Commit local `64ca0dd`, non poussé | API dossiers. Transactions Firestore reportées au LOT 00G. |
+| 00C | Codé, non commité | Déplacement de projets. Tests unitaires seulement. |
 | 00D | Pas commencé | Interface : rail, vues, liste, grille, recherche. |
 | 00E | Pas commencé | Favoris, archivage, restauration. |
 | 00F | Pas commencé | Glisser-déposer. |
@@ -65,6 +65,29 @@ Les 14 tests (`node --test`) exercent ces plans en mémoire. Ils ne lancent pas 
 - Lint, TypeScript, secrets, build Next.js 16.4.6 : OK.
 - Aucune écriture en production, aucune migration, aucun push.
 
+## LOT 00C — classement des projets
+
+`POST /api/projects/move` avec `projectIds` et `folderId` (`null` pour Non classés). La transaction relit chaque projet et le dossier cible, puis n’écrit que `folderId` et `updatedAt`. Une sélection vide, un projet ou un dossier illisible, ou plus de 500 écritures refuse tout le lot.
+
+`POST /api/projects` accepte un `folderId` optionnel. Sans ce champ, ou avec `null`, le document créé n’a pas de `folderId`, comme avant. L’API machine qui n’envoie pas ce champ reste inchangée.
+
+Les 19 tests sont unitaires. Aucune transaction Firestore n’a été exécutée. La recette Firestore et la concurrence sont prévues au LOT 00G. Le code s’appuie sur le rejeu Firestore : le déplacement lit le document du dossier cible, donc une suppression simultanée de ce dossier entre en conflit avec la transaction et ne peut pas laisser les projets dans un dossier disparu sans relecture.
+
+### Contrôles du LOT 00C
+
+- Tests : 19 passés, 0 échec. Pas de test d’intégration Firestore.
+- Lint, TypeScript, secrets, build Next.js 16.4.6 : OK.
+
+## Studio Avatar Web — décision de fond
+
+Trois modes, sans implémentation dans ce lot :
+
+1. Transparent.
+2. Couleur unie, sélecteur HEX, noir par défaut.
+3. Décor issu de la bibliothèque de fonds.
+
+Le noir n’est pas une option distincte de la couleur unie.
+
 ## Prochaine étape
 
-Attendre Christian et Léo. Ne pas commiter le LOT 00B et ne pas démarrer le LOT 00C avant leur validation.
+Attendre Christian et Léo. Ne pas commiter le LOT 00C et ne pas démarrer le LOT 00D. Les tests Firestore réels restent le LOT 00G.

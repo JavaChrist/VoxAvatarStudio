@@ -177,7 +177,8 @@ export type FolderPlanError =
   | "cycle"
   | "too_deep"
   | "too_many_writes"
-  | "empty_patch";
+  | "empty_patch"
+  | "empty_selection";
 
 export type FolderPlanFailure = { ok: false; error: FolderPlanError; message: string };
 
@@ -345,4 +346,75 @@ export function planFolderDelete(
     return fail("too_many_writes", "Cette suppression touche trop de documents pour rester atomique. Rien n'a été modifié.");
   }
   return { ok: true, ...deletion, writes };
+}
+
+export interface ProjectMovePlan {
+  ok: true;
+  folderId: string | null;
+  projectIds: string[];
+  /** Seul champ de classement écrit. Vide si chaque projet est déjà à destination. */
+  updates: { id: string; folderId: string | null }[];
+  writes: number;
+}
+
+/**
+ * Déplace un ou plusieurs projets. folderId null : Non classés.
+ * Toute la sélection est refusée si un seul projet ou le dossier cible est illisible.
+ * Les identifiants sont dédupliqués. Aucun autre champ de projet n'est prévu dans le plan.
+ */
+export function planProjectMove(
+  actorUid: string,
+  rawIds: unknown,
+  rawFolderId: unknown,
+  projects: readonly PlacedProject[],
+  folders: readonly OwnedFolder[],
+): ProjectMovePlan | FolderPlanFailure {
+  if (!Array.isArray(rawIds)) return fail("empty_selection", "Indique les projets à déplacer.");
+  const ids: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of rawIds) {
+    if (!isStoredId(raw)) return fail("not_found", "Projet introuvable.");
+    if (seen.has(raw)) continue;
+    seen.add(raw);
+    ids.push(raw);
+  }
+  if (ids.length === 0) return fail("empty_selection", "Sélectionne au moins un projet.");
+
+  let folderId: string | null;
+  if (rawFolderId === null) folderId = null;
+  else if (isStoredId(rawFolderId)) {
+    const target = folders.find((folder) => folder.id === rawFolderId);
+    if (!target) return fail("missing_parent", "Le dossier de destination n'existe pas.");
+    if (target.ownerUid !== actorUid) return fail("not_owner", "Dossier introuvable.");
+    folderId = target.id;
+  } else return fail("invalid_parent", "Dossier de destination invalide.");
+
+  const updates: { id: string; folderId: string | null }[] = [];
+  for (const id of ids) {
+    const project = projects.find((item) => item.id === id);
+    if (!project) return fail("not_found", "Projet introuvable.");
+    if (project.ownerUid !== actorUid) return fail("not_owner", "Projet introuvable.");
+    if (project.folderId !== folderId) updates.push({ id, folderId });
+  }
+  if (updates.length > MAX_TRANSACTION_WRITES) {
+    return fail("too_many_writes", "Ce déplacement touche trop de projets pour rester atomique. Rien n'a été modifié.");
+  }
+  return { ok: true, folderId, projectIds: ids, updates, writes: updates.length };
+}
+
+/**
+ * Dossier d'un projet neuf. null : ne pas écrire folderId, le projet reste non classé.
+ * Un identifiant exige un dossier du même compte, relu dans la transaction d'écriture.
+ */
+export function planNewProjectFolder(
+  actorUid: string,
+  rawFolderId: unknown,
+  folders: readonly OwnedFolder[],
+): { ok: true; folderId: string | null } | FolderPlanFailure {
+  if (rawFolderId === undefined || rawFolderId === null) return { ok: true, folderId: null };
+  if (!isStoredId(rawFolderId)) return fail("invalid_parent", "Dossier de destination invalide.");
+  const target = folders.find((folder) => folder.id === rawFolderId);
+  if (!target) return fail("missing_parent", "Le dossier de destination n'existe pas.");
+  if (target.ownerUid !== actorUid) return fail("not_owner", "Dossier introuvable.");
+  return { ok: true, folderId: target.id };
 }
