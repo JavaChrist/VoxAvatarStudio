@@ -1,10 +1,8 @@
-import { hasActiveRender } from "@/features/projects/render";
 import { validateProjectInput } from "@/features/projects/schema";
-import { hasActiveAvatar } from "@/features/projects/video";
 import { errorCode } from "@/server/firebase-admin";
-import { deleteProject, getProject, saveSettings } from "@/server/projects";
+import { deleteProjects, getProject, saveSettings } from "@/server/projects";
 import { targetSecondsOf } from "@/server/script-generation";
-import { withRenderLock, withScriptLock, withVideoLock, withVoiceLock } from "@/server/script-lock";
+import { withScriptLock } from "@/server/script-lock";
 import { getSessionUser } from "@/server/session";
 
 type Context = { params: Promise<{ id: string }> };
@@ -70,19 +68,11 @@ export async function DELETE(_request: Request, { params }: Context) {
   const { id } = await params;
   try {
     // Une vidéo payée est en cours chez fal : on attend qu'elle soit copiée (ou bloquée) avant de tout effacer.
-    const project = await getProject(user.uid, id);
-    if (project && hasActiveAvatar(project.avatars)) return Response.json({ error: "video_in_progress" }, { status: 409 });
-    // Un rendu écrirait encore sa vidéo dans le dossier du projet après la suppression.
-    if (project && hasActiveRender(project.renders)) return Response.json({ error: "render_in_progress" }, { status: 409 });
-    // Tous les verrous : aucune génération ni aucun rendu ne peut démarrer pendant la suppression, ni être en cours.
-    const result = await withScriptLock(id, () =>
-      withVoiceLock(id, () => withVideoLock(id, () => withRenderLock(id, () => deleteProject(user.uid, id)))),
-    );
-    // undefined : l'un des verrous était déjà pris.
-    const deleted = result?.value?.value?.value?.value;
-    if (deleted === undefined) return Response.json({ error: "in_progress" }, { status: 409 });
-    if (!deleted) return Response.json({ error: "not_found" }, { status: 404 });
-    return new Response(null, { status: 204 });
+    const [item] = await deleteProjects(user.uid, [id]);
+    if (item?.ok) return new Response(null, { status: 204 });
+    if (!item || item.error === "not_found") return Response.json({ error: "not_found" }, { status: 404 });
+    if (item.error === "failed") return Response.json({ error: "server_error" }, { status: 500 });
+    return Response.json({ error: item.error }, { status: 409 });
   } catch (error) {
     console.error("[projects] delete failed", errorCode(error));
     return Response.json({ error: "server_error" }, { status: 500 });

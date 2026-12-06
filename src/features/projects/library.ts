@@ -144,6 +144,55 @@ export function folderDropAllowed(dragId: string, parentId: string | null, folde
   return placed.depth + levelsBelow(dragId, nodes) <= MAX_FOLDER_DEPTH;
 }
 
+/** Texte de la modale. Les fichiers Storage et la fiche Firestore ne partent pas ensemble. */
+export function deletionConfirm(topics: readonly string[]): { title: string; body: string } {
+  const count = topics.length;
+  const title = count > 1 ? `Supprimer ${count} projets ?` : "Supprimer ce projet ?";
+  const who = count > 1 ? `Ces ${count} projets seront supprimés définitivement, avec leurs médias` : `« ${topics[0] ?? "Ce projet"} » sera supprimé définitivement, avec ses médias`;
+  return {
+    title,
+    body: [
+      `${who} (script, voix, vidéos et rendus).`,
+      "Le dossier qui les contient reste. Les fonds, musiques et signatures de la bibliothèque ne sont pas touchés.",
+      "Les fichiers et la fiche ne disparaissent pas en une seule opération : si l'un des deux échoue, relance la suppression.",
+      "Cette action est irréversible.",
+    ].join(" "),
+  };
+}
+
+export interface DeletionOutcome {
+  deleted: readonly string[];
+  notFound: readonly string[];
+  inProgress: readonly string[];
+  failed: readonly string[];
+}
+
+/** Message seulement s'il reste des projets. Les identifiants supprimés sortent de la liste tout de suite. */
+export function deletionRemainder(outcome: DeletionOutcome): string | null {
+  const lines: string[] = [];
+  if (outcome.deleted.length > 0) {
+    lines.push(outcome.deleted.length > 1 ? `${outcome.deleted.length} projets ont été supprimés.` : "1 projet a été supprimé.");
+  }
+  if (outcome.inProgress.length > 0) {
+    lines.push(
+      outcome.inProgress.length > 1
+        ? `${outcome.inProgress.length} projets ont une génération ou un rendu en cours. Ils sont conservés.`
+        : "1 projet a une génération ou un rendu en cours. Il est conservé.",
+    );
+  }
+  if (outcome.failed.length > 0) {
+    lines.push(
+      outcome.failed.length > 1
+        ? `${outcome.failed.length} projets n'ont pas pu être supprimés. Réessaie : un fichier peut déjà avoir disparu alors que la fiche est encore là.`
+        : "1 projet n'a pas pu être supprimé. Réessaie : un fichier peut déjà avoir disparu alors que la fiche est encore là.",
+    );
+  }
+  if (outcome.notFound.length > 0) {
+    lines.push(outcome.notFound.length > 1 ? `${outcome.notFound.length} projets étaient déjà absents.` : "1 projet était déjà absent.");
+  }
+  return lines.length > 0 && (outcome.inProgress.length > 0 || outcome.failed.length > 0 || outcome.notFound.length > 0) ? lines.join(" ") : null;
+}
+
 export function childFolders<T extends Pick<Folder, "id" | "parentId" | "name">>(folders: readonly T[], parentId: string | null): T[] {
   return folders
     .filter((folder) => folder.parentId === parentId)

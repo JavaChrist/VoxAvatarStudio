@@ -1,6 +1,6 @@
 # VoxAvatar Studio — état et reprise
 
-Dernière mise à jour : 6 décembre 2026, mise en production du LOT 00I. Retour arrière immédiat : `dpl_4p25sQ7LAFiewFPmuzvvrCJzAp3x` (`881d71c`). Les lots Chris ne sont pas commencés. La recette manuelle de Christian et Léo reste à faire.
+Dernière mise à jour : 6 décembre 2026, LOT 00J en local seulement. Christian a validé le LOT 00I en production (`668f7ae`). Retour arrière immédiat : `dpl_4p25sQ7LAFiewFPmuzvvrCJzAp3x` (`881d71c`). Les lots Chris ne sont pas commencés. Aucun push du 00J avant validation de Christian et Léo.
 
 ## Décisions retenues (LOT 00, validées par Léo, en attente de Christian)
 
@@ -140,6 +140,14 @@ La grille sépare la miniature des informations et ne force plus l’agrandissem
 
 La vue Projets ne montre que les projets non classés. « Tous les projets » retrouve les projets actifs, classés ou non. La recherche globale les retrouve aussi. Le compteur d’un dossier additionne ses projets actifs et ceux de ses descendants, sans compter les archives. Il se met à jour dès le déplacement, l’archivage ou la restauration.
 
+## LOT 00J — suppression depuis le gestionnaire
+
+Christian a validé le LOT 00I en production. La suppression définitive est disponible dans le menu trois points et sur la sélection, en liste et en grille, y compris dans un dossier, les favoris et les archives. La modale nomme le projet ou le nombre, et prévient que les médias partent avec. Le dossier et les ressources de bibliothèque restent. L'archivage et la restauration restent disponibles.
+
+Chaque projet est revérifié : propriétaire, puis absence de génération ou de rendu. Les fichiers Storage sont effacés avant la fiche Firestore. Ce n'est pas une seule opération. Un échec sur un projet d'un groupe n'annule pas ceux déjà supprimés et ne poursuit pas en silence : la modale indique ce qui reste. Les compteurs suivent la liste locale. La vue ouverte ne change pas.
+
+Contrôles locaux sur l'émulateur `demo-voxavatar` : le projet d'un autre compte, un projet avec vidéo en cours, le dossier et une signature restent. Si l'effacement des fichiers échoue, la fiche reste et le projet suivant est quand même traité. Aucun projet réel n'a été supprimé. Pas de push.
+
 ## Suite
 
-Ne pas commencer les lots Chris. Attendre la recette manuelle de Christian et Léo sur la production du LOT 00I.
+Ne pas commencer les lots Chris. Attendre la validation de Christian et Léo avant tout push du LOT 00J.

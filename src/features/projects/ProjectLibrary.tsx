@@ -12,6 +12,8 @@ import {
   VIEW_LABELS,
   breadcrumb,
   childFolders,
+  deletionConfirm,
+  deletionRemainder,
   folderCounts,
   folderDropAllowed,
   selectionWithin,
@@ -21,7 +23,7 @@ import {
   type SortDirection,
   type SortKey,
 } from "@/features/projects/library";
-import { buttonPrimary, buttonSecondary } from "@/ui/buttons";
+import { buttonDanger, buttonPrimary, buttonSecondary } from "@/ui/buttons";
 import { Select } from "@/ui/Select";
 import { useModal } from "@/ui/modal/ModalProvider";
 
@@ -167,6 +169,7 @@ export function ProjectLibrary({ initialProjects, initialFolders }: { initialPro
   const [railOpen, setRailOpen] = useState(false);
   const [moveTarget, setMoveTarget] = useState<string>("");
   const [moving, setMoving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [drag, setDrag] = useState<{ kind: "projects"; ids: string[] } | { kind: "folder"; id: string } | null>(null);
   const [over, setOver] = useState<string | null>(null);
 
@@ -346,6 +349,46 @@ export function ProjectLibrary({ initialProjects, initialFolders }: { initialPro
     setSelected([]);
     setMenu(null);
     refresh();
+  };
+
+  const removeProjects = async (ids: string[]) => {
+    if (ids.length === 0 || deleting) return;
+    const topics = ids.map((id) => projects.find((project) => project.id === id)?.topic ?? "projet");
+    const copy = deletionConfirm(topics);
+    if (!(await modal.destructive({ ...copy, confirmLabel: "Supprimer définitivement", cancelLabel: "Annuler" }))) return;
+    setDeleting(true);
+    setMenu(null);
+    try {
+      const response = await fetch("/api/projects/delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ projectIds: ids }),
+      });
+      if (response.status === 401) {
+        router.replace("/connexion");
+        return;
+      }
+      if (!response.ok) {
+        await modal.error({ title: "Suppression refusée", body: await apiError(response, "Aucun projet n'a été supprimé.") });
+        return;
+      }
+      const data = (await response.json()) as { deleted?: string[]; notFound?: string[]; inProgress?: string[]; failed?: string[] };
+      const deleted = data.deleted ?? [];
+      setProjects((current) => current.filter((project) => !deleted.includes(project.id)));
+      setSelected((current) => current.filter((id) => !deleted.includes(id)));
+      const remainder = deletionRemainder({
+        deleted,
+        notFound: data.notFound ?? [],
+        inProgress: data.inProgress ?? [],
+        failed: data.failed ?? [],
+      });
+      refresh();
+      if (remainder) await modal.error({ title: "Suppression incomplète", body: remainder });
+    } catch {
+      await modal.error({ title: "Suppression impossible", body: "La connexion au serveur a échoué. Vérifie ta connexion et réessaie." });
+    } finally {
+      setDeleting(false);
+    }
   };
 
   const renderTree = (parentId: string | null, depth: number) =>
@@ -549,6 +592,7 @@ export function ProjectLibrary({ initialProjects, initialFolders }: { initialPro
               {view.kind === "archives" ? (
                 <button type="button" className={buttonSecondary} onClick={() => applyFlags(chosen, { archived: false }, { title: "Restaurer la sélection ?", body: "Les projets redeviennent visibles dans leur dossier d'origine." })}>Restaurer</button>
               ) : null}
+              <button type="button" className={buttonDanger} disabled={deleting} onClick={() => removeProjects(chosen)}>{deleting ? "Suppression…" : "Supprimer"}</button>
               <button type="button" className="text-sm text-muted hover:text-ink" onClick={() => setSelected([])}>Annuler</button>
             </div>
           ) : null}
@@ -595,6 +639,7 @@ export function ProjectLibrary({ initialProjects, initialFolders }: { initialPro
                       ) : (
                         <button type="button" className="text-muted hover:text-ink" onClick={() => applyFlags([project.id], { archived: true }, { title: "Archiver ce projet ?", body: "Il quitte les vues actives. Son dossier est conservé." })}>Archiver</button>
                       )}
+                      <button type="button" className="text-danger hover:text-ink" onClick={() => removeProjects([project.id])}>Supprimer</button>
                     </span>
                   ) : null}
                 </li>
@@ -623,6 +668,7 @@ export function ProjectLibrary({ initialProjects, initialFolders }: { initialPro
                         ) : (
                           <button type="button" className="text-muted hover:text-ink" onClick={() => applyFlags([project.id], { archived: true }, { title: "Archiver ce projet ?", body: "Il quitte les vues actives. Son dossier est conservé." })}>Archiver</button>
                         )}
+                        <button type="button" className="text-danger hover:text-ink" onClick={() => removeProjects([project.id])}>Supprimer</button>
                       </div>
                     ) : null}
                     <Link href={`/projets/${project.id}`} className="flex h-36 items-end justify-center bg-surface">

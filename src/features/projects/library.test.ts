@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { breadcrumb, folderCounts, folderDropAllowed, projectsInView, selectionWithin, visibleProjects, type ProjectCard } from "./library.ts";
+import { breadcrumb, deletionConfirm, deletionRemainder, folderCounts, folderDropAllowed, projectsInView, selectionWithin, visibleProjects, type ProjectCard } from "./library.ts";
 
 const card = (patch: Partial<ProjectCard> & Pick<ProjectCard, "id" | "topic">): ProjectCard => ({
   tone: "pedagogique",
@@ -69,6 +69,22 @@ describe("vues, recherche et compteurs", () => {
     assert.equal(folderDropAllowed("racine", "enfant", folders), false);
     assert.equal(folderDropAllowed("racine", "racine", folders), false);
     assert.equal(folderDropAllowed("enfant", null, folders), true);
+  });
+
+  it("nomme le projet ou le nombre, et signale un échec partiel", () => {
+    const one = deletionConfirm(["Été indien"]);
+    assert.match(one.title, /ce projet/i);
+    assert.match(one.body, /Été indien/);
+    assert.match(one.body, /définitivement/);
+    assert.match(one.body, /bibliothèque/);
+    assert.match(one.body, /une seule opération/);
+    const many = deletionConfirm(["A", "B"]);
+    assert.match(many.title, /2 projets/);
+    assert.equal(deletionRemainder({ deleted: ["a"], notFound: [], inProgress: [], failed: [] }), null);
+    const partial = deletionRemainder({ deleted: ["a"], notFound: [], inProgress: ["b"], failed: ["c"] });
+    assert.match(partial ?? "", /1 projet a été supprimé/);
+    assert.match(partial ?? "", /en cours/);
+    assert.match(partial ?? "", /fiche est encore là/);
   });
 
   it("construit le fil d'Ariane de la racine vers le dossier", () => {

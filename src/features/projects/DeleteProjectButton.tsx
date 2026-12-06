@@ -9,7 +9,8 @@ import { useModal } from "@/ui/modal/ModalProvider";
 /** Messages affichés pour chaque code d'erreur renvoyé par l'API. */
 const DELETE_ERRORS: Record<string, string> = {
   in_progress: "Une génération (script ou voix) est en cours sur ce projet. Attends qu'elle se termine, puis réessaie.",
-  video_in_progress: "Une vidéo est en cours de génération chez fal. Attends qu'elle soit terminée, puis réessaie.",
+  video_in_progress: "Une vidéo est en cours de génération. Attends qu'elle soit terminée, puis réessaie.",
+  render_in_progress: "Un rendu est en cours. Attends qu'il soit terminé, puis réessaie.",
   not_found: "Ce projet n'existe plus.",
 };
 
@@ -23,8 +24,8 @@ export function DeleteProjectButton({ projectId, topic, hasScript, hasVoice }: {
     const ok = await modal.destructive({
       title: "Supprimer ce projet ?",
       body: [
-        `« ${topic} » sera supprimé définitivement${content ? `, avec ${content}` : ""}.`,
-        "Cette action est irréversible.",
+        `« ${topic} » sera supprimé définitivement${content ? `, avec ${content}` : ""}, ainsi que ses médias.`,
+        "Les fichiers et la fiche ne partent pas en une seule opération. Cette action est irréversible.",
       ].join(" "),
       confirmLabel: "Supprimer le projet",
       cancelLabel: "Annuler",

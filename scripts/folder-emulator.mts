@@ -13,7 +13,7 @@ process.env.FIREBASE_ADMIN_PROJECT_ID = "demo-voxavatar";
 
 const { FolderActionError, createFolder, deleteFolder, updateFolder } = await import("../src/server/folders.ts");
 const { folderNameLockId } = await import("../src/server/folder-locks.ts");
-const { createProject, moveProjects, setProjectFlags } = await import("../src/server/projects.ts");
+const { createProject, deleteProjects, moveProjects, setProjectFlags } = await import("../src/server/projects.ts");
 const { adminDb } = await import("../src/server/firebase-admin.ts");
 
 const me = "owner-me";
@@ -190,6 +190,49 @@ await check("les écritures de verrous comptent dans la limite", async () => {
   if (error !== "too_many_writes") throw new Error(`code ${error}`);
   if (!(await adminDb().collection("folders").doc(folder.id).get()).exists) throw new Error("dossier effacé malgré le refus");
   if (!(await lockDoc(me, null, "Gros").get()).exists) throw new Error("verrou perdu malgré le refus");
+});
+
+await check("la suppression retire le projet du propriétaire et laisse le dossier", async () => {
+  const folder = await createFolder(me, "Clients", null);
+  const user = { uid: me, email: "me@example.com" };
+  const input = { topic: "A effacer", notes: "", tone: "pedagogique", formats: ["9:16"], duration: "15-30" };
+  const mine = await createProject(user, input, folder.id);
+  const foreign = await createProject({ uid: other, email: "other@example.com" }, { ...input, topic: "Autre compte" });
+  const busy = await createProject(user, { ...input, topic: "Vidéo en cours" });
+  await adminDb().collection("projects").doc(busy.id).update({
+    avatars: { "9:16": { state: "running", format: "9:16", requestId: "req-test", submittedAt: new Date().toISOString() } },
+  });
+  await adminDb().collection("signatures").doc("shared-logo").set({ ownerUid: me, name: "Logo partagé" });
+  const files = [];
+  const items = await deleteProjects(me, [mine.id, foreign.id, busy.id, "inconnu"], async (id) => {
+    files.push(id);
+  });
+  const byId = new Map(items.map((item) => [item.id, item]));
+  if (!byId.get(mine.id)?.ok) throw new Error("projet du compte refusé");
+  if (byId.get(foreign.id)?.error !== "not_found") throw new Error("projet d'un autre compte visible");
+  if (byId.get(busy.id)?.error !== "video_in_progress") throw new Error("vidéo en cours acceptée");
+  if (byId.get("inconnu")?.error !== "not_found") throw new Error("identifiant inconnu accepté");
+  if (files.includes(foreign.id) || files.includes(busy.id)) throw new Error("fichiers effacés pour un projet refusé");
+  if ((await adminDb().collection("projects").doc(mine.id).get()).exists) throw new Error("projet encore là");
+  if (!(await adminDb().collection("projects").doc(foreign.id).get()).exists) throw new Error("projet d'un autre compte effacé");
+  if (!(await adminDb().collection("folders").doc(folder.id).get()).exists) throw new Error("dossier effacé avec le projet");
+  if (!(await adminDb().collection("signatures").doc("shared-logo").get()).exists) throw new Error("ressource de bibliothèque effacée");
+});
+
+await check("un échec de fichiers n'efface pas les projets suivants", async () => {
+  const user = { uid: me, email: "me@example.com" };
+  const input = { topic: "Un", notes: "", tone: "pedagogique", formats: ["9:16"], duration: "15-30" };
+  const first = await createProject(user, input);
+  const second = await createProject(user, { ...input, topic: "Deux" });
+  let calls = 0;
+  const items = await deleteProjects(me, [first.id, second.id], async () => {
+    calls += 1;
+    if (calls === 1) throw new Error("stockage indisponible");
+  });
+  if (items[0]?.error !== "failed") throw new Error("le premier aurait dû échouer");
+  if (!items[1]?.ok) throw new Error("le second aurait dû partir");
+  if (!(await adminDb().collection("projects").doc(first.id).get()).exists) throw new Error("fiche effacée malgré l'échec des fichiers");
+  if ((await adminDb().collection("projects").doc(second.id).get()).exists) throw new Error("second projet encore là");
 });
 
 if (process.exitCode) {

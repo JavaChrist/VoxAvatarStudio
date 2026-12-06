@@ -5,12 +5,14 @@ import type { ProjectCard } from "@/features/projects/library";
 import { planNewProjectFolder, planProjectFlags, planProjectMove, readPlacement, type OwnedFolder, type PlacedProject } from "@/features/projects/organization";
 import { VIDEO_FORMATS, type Project, type ProjectInput } from "@/features/projects/schema";
 import { toScene, totals, type Script, type ScriptEdit } from "@/features/projects/script";
-import { isValidRenderId, type ProjectRender } from "@/features/projects/render";
+import { hasActiveRender, isValidRenderId, type ProjectRender } from "@/features/projects/render";
+import { hasActiveAvatar } from "@/features/projects/video";
 import { EMPTY_OVERRIDE } from "@/features/projects/signature-override";
 import type { AvatarVideo } from "@/features/projects/video";
 import { voiceText, type Voice } from "@/features/projects/voice";
 import { adminBucket, adminDb } from "./firebase-admin";
 import { FolderActionError } from "./folders";
+import { isRenderBusy, isScriptBusy, isVideoBusy, isVoiceBusy, withRenderLock, withScriptLock, withVideoLock, withVoiceLock } from "./script-lock";
 import type { SessionUser } from "./session";
 
 // Accès Firestore aux projets, uniquement côté serveur (firebase-admin). Chaque lecture vérifie le propriétaire.
@@ -295,25 +297,81 @@ export async function saveRender(id: string, render: ProjectRender): Promise<Pro
   return toProject(await ref.get());
 }
 
+/** Efface les fichiers du projet, pas ceux de la bibliothèque partagée. Les deux stockages ne sont pas une transaction. */
+export type ProjectFileRemover = (projectId: string, renderIds: string[]) => Promise<void>;
+
+async function removeStoredProjectFiles(projectId: string, renderIds: string[]): Promise<void> {
+  const bucket = adminBucket();
+  await bucket.deleteFiles({ prefix: `projects/${projectId}/` });
+  for (const renderId of renderIds) {
+    if (isValidRenderId(renderId)) await bucket.deleteFiles({ prefix: `render-jobs/${renderId}.` });
+  }
+}
+
 /**
- * Supprime définitivement le projet : d'abord ses fichiers dans Storage (voix, alignement…), puis le document.
- * Renvoie false si le projet n'existe pas ou n'appartient pas à l'utilisateur.
+ * Supprime définitivement le projet : d'abord ses fichiers (voix, vidéos, rendus), puis le document.
+ * Ce n'est pas atomique. Renvoie false si le projet n'existe pas ou n'appartient pas à l'utilisateur.
+ * Ne touche ni aux dossiers, ni aux fonds, musiques ou signatures.
  */
-export async function deleteProject(uid: string, id: string): Promise<boolean> {
+export async function deleteProject(uid: string, id: string, removeFiles: ProjectFileRemover = removeStoredProjectFiles): Promise<boolean> {
   if (!isValidId(id)) return false;
   const ref = projects().doc(id);
   const snapshot = await ref.get();
   if (!snapshot.exists || snapshot.get("ownerUid") !== uid) return false;
-  // Fichiers d'abord : si la suite échoue, le projet reste visible et la suppression peut être relancée.
-  const bucket = adminBucket();
-  await bucket.deleteFiles({ prefix: `projects/${id}/` });
-  // Fichiers de travail des rendus (render-jobs/{renderId}.json et .result.json) : nommés par rendu, pas par projet.
   const renders = Object.values((snapshot.get("renders") ?? {}) as Record<string, { renderId?: unknown }>);
-  for (const { renderId } of renders) {
-    if (typeof renderId === "string" && isValidRenderId(renderId)) await bucket.deleteFiles({ prefix: `render-jobs/${renderId}.` });
-  }
+  const renderIds = renders.flatMap(({ renderId }) => (typeof renderId === "string" ? [renderId] : []));
+  // Fichiers d'abord : si la suite échoue, le projet reste visible et la suppression peut être relancée.
+  await removeFiles(id, renderIds);
   await adminDb().recursiveDelete(ref);
   return true;
+}
+
+export const PROJECT_DELETE_LIMIT = 100;
+
+export type ProjectDeleteError = "not_found" | "video_in_progress" | "render_in_progress" | "in_progress" | "failed";
+
+export interface ProjectDeleteItem {
+  id: string;
+  ok: boolean;
+  error?: ProjectDeleteError;
+}
+
+/**
+ * Supprime chaque projet l'un après l'autre. Un refus ou un échec n'annule pas ceux déjà partis.
+ * Une génération ou un rendu en cours laisse le projet en place.
+ */
+export async function deleteProjects(uid: string, rawIds: unknown, removeFiles?: ProjectFileRemover): Promise<ProjectDeleteItem[]> {
+  if (!Array.isArray(rawIds)) throw new FolderActionError("empty_selection", "Indique les projets à supprimer.");
+  const ids = [...new Set(rawIds.filter((id): id is string => typeof id === "string"))];
+  if (ids.length === 0) throw new FolderActionError("empty_selection", "Indique les projets à supprimer.");
+  if (ids.length > PROJECT_DELETE_LIMIT) {
+    throw new FolderActionError("too_many_writes", `Au plus ${PROJECT_DELETE_LIMIT} projets à la fois. Rien n'a été supprimé.`);
+  }
+  const items: ProjectDeleteItem[] = [];
+  for (const id of ids) items.push(await deleteOneProject(uid, id, removeFiles));
+  return items;
+}
+
+async function deleteOneProject(uid: string, id: string, removeFiles?: ProjectFileRemover): Promise<ProjectDeleteItem> {
+  if (!isValidId(id)) return { id, ok: false, error: "not_found" };
+  try {
+    const snapshot = await projects().doc(id).get();
+    if (!snapshot.exists || snapshot.get("ownerUid") !== uid) return { id, ok: false, error: "not_found" };
+    const project = toProject(snapshot);
+    if (hasActiveAvatar(project.avatars)) return { id, ok: false, error: "video_in_progress" };
+    if (hasActiveRender(project.renders)) return { id, ok: false, error: "render_in_progress" };
+    if (isScriptBusy(id) || isVoiceBusy(id) || isVideoBusy(id) || isRenderBusy(id)) return { id, ok: false, error: "in_progress" };
+    const locked = await withScriptLock(id, () =>
+      withVoiceLock(id, () => withVideoLock(id, () => withRenderLock(id, () => deleteProject(uid, id, removeFiles)))),
+    );
+    const deleted = locked?.value?.value?.value?.value;
+    if (deleted === undefined) return { id, ok: false, error: "in_progress" };
+    if (!deleted) return { id, ok: false, error: "not_found" };
+    return { id, ok: true };
+  } catch {
+    console.error("[projects] delete one failed");
+    return { id, ok: false, error: "failed" };
+  }
 }
 
 /** Applique une modification manuelle au script existant ; mots et durées sont recalculés ici. */
