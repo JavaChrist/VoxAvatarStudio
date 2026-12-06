@@ -38,6 +38,8 @@ function toProject(snapshot: DocumentSnapshot): Project {
     avatars: data.avatars ?? {},
     renders: data.renders ?? {},
     transparentRenders: data.transparentRenders ?? {},
+    showTitle: data.showTitle !== false,
+    showCaptions: data.showCaptions !== false,
     // Champs écrits un à un : on complète ceux qui manquent.
     signatureOverride: data.signatureOverride ? { ...EMPTY_OVERRIDE, ...data.signatureOverride } : null,
     inserts: data.inserts ?? {},
@@ -207,6 +209,13 @@ export async function getProject(uid: string, id: string): Promise<Project | nul
  * Enregistre les réglages modifiables après la création. targetSeconds, si fourni, déplace la cible du script existant
  * sans toucher à son texte. Le propriétaire doit avoir été vérifié par getProject.
  */
+/** Mémorise le titre et les sous-titres du prochain montage. N'écrit aucune vidéo. */
+export async function saveMontageOptions(id: string, options: { showTitle: boolean; showCaptions: boolean }): Promise<Project> {
+  const ref = projects().doc(id);
+  await ref.update({ showTitle: options.showTitle, showCaptions: options.showCaptions, updatedAt: FieldValue.serverTimestamp() });
+  return toProject(await ref.get());
+}
+
 export async function saveSettings(
   id: string,
   settings: Pick<ProjectInput, "notes" | "tone" | "duration">,

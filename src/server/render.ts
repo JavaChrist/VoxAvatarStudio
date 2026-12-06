@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import {
   isRenderPending,
   isRenderStalled,
+  montageLayers,
   renderContentType,
   renderOutputPath,
   SOLID_BACKDROP_DEFAULT,
@@ -223,6 +224,7 @@ export async function startRender(
   const customized = !transparent && signature !== null && !isEmptyOverride(project.signatureOverride);
   const mounted = !transparent && signature ? applyOverride(signature, project.signatureOverride) : null;
   const image = backdrop.mode === "decor" ? background : null;
+  const layers = montageLayers({ showTitle: project.showTitle, showCaptions: project.showCaptions, backdrop: backdrop.mode });
   try {
     const job = {
       version: 1,
@@ -237,6 +239,8 @@ export async function startRender(
       framing: transparent ? null : avatar.framing ?? null,
       backdrop: transparent ? "transparent" : color ? "solid" : image ? "image" : "gradient",
       solidColor: color,
+      showTitle: layers.showTitle,
+      showCaptions: layers.showCaptions,
       signature: mounted ? await snapshotSignature(renderId, mounted) : null,
       background: image ? await snapshotBackground(renderId, image) : null,
       music: !transparent && music ? await snapshotMusic(renderId, music) : null,
@@ -281,6 +285,8 @@ export async function startRender(
     backgroundName: transparent ? "Transparent" : color ? `Couleur ${color}` : image?.name ?? null,
     backdrop: backdrop.mode,
     solidColor: color,
+    showTitle: layers.showTitle,
+    showCaptions: layers.showCaptions,
     musicId: !transparent ? music?.music.id ?? null : null,
     musicName: !transparent ? music?.music.name ?? null : null,
     musicVolume: !transparent ? music?.volume ?? null : null,

@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { renderContentType, renderOutputPath, solidHex, SOLID_BACKDROP_DEFAULT } from "./backdrop.ts";
+import { montageLayers, renderContentType, renderOutputPath, solidHex, SOLID_BACKDROP_DEFAULT } from "./backdrop.ts";
+
+describe("titre et sous-titres", () => {
+  it("couvre les quatre combinaisons et laisse les anciens montages incrustés", () => {
+    assert.deepEqual(montageLayers({}), { showTitle: true, showCaptions: true });
+    assert.deepEqual(montageLayers({ showTitle: false, backdrop: "decor" }), { showTitle: false, showCaptions: true });
+    assert.deepEqual(montageLayers({ showCaptions: false, backdrop: "solid" }), { showTitle: true, showCaptions: false });
+    assert.deepEqual(montageLayers({ showTitle: false, showCaptions: false, backdrop: "decor" }), { showTitle: false, showCaptions: false });
+    assert.deepEqual(montageLayers({ showTitle: true, showCaptions: true, backdrop: "transparent" }), { showTitle: false, showCaptions: false });
+  });
+});
 
 describe("fond du montage", () => {
   it("accepte un HEX à 6 chiffres et refuse le reste", () => {

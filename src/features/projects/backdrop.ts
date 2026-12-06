@@ -18,6 +18,12 @@ export function renderOutputPath(projectId: string, format: "9:16" | "4:5" | "1:
   return backdrop === "transparent" ? `${base}.webm` : `${base}.mp4`;
 }
 
+/** Absent sur un projet ancien : titre et sous-titres restent affichés. */
+export function montageLayers(input: { showTitle?: boolean | null; showCaptions?: boolean | null; backdrop?: BackdropMode | null }): { showTitle: boolean; showCaptions: boolean } {
+  if (input.backdrop === "transparent") return { showTitle: false, showCaptions: false };
+  return { showTitle: input.showTitle !== false, showCaptions: input.showCaptions !== false };
+}
+
 /** Le WebM transparent n'occupe pas le chemin du MP4. */
 export function renderContentType(path: string): "video/webm" | "video/mp4" {
   return path.endsWith(".webm") ? "video/webm" : "video/mp4";

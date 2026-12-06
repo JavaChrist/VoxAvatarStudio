@@ -185,6 +185,10 @@ export type ShortProps = {
   shots?: ShortShot[];
   /** Carte de fin ; absente ou null : la vidéo s'arrête avec la voix. */
   signature?: EndCardSignature | null;
+  /** Absent ou vrai : le titre d'ouverture est incrusté. */
+  showTitle?: boolean;
+  /** Absent ou vrai : les sous-titres sont incrustés. */
+  showCaptions?: boolean;
   /** Rempli par calculateMetadata. */
   captions?: Caption[];
 };
@@ -438,6 +442,8 @@ export function Short({
   framing = null,
   signature,
   captions = [],
+  showTitle = true,
+  showCaptions = true,
 }: ShortProps) {
   const { fps, durationInFrames } = useVideoConfig();
   const voiceEnd = voiceFrames(durationSeconds);
@@ -513,10 +519,12 @@ export function Short({
           />
         </Sequence>
       ))}
-      <Sequence durationInFrames={TITLE_SECONDS * fps} name="Titre">
-        <Title text={title} size={layout.titleSize} />
-      </Sequence>
-      {pages.map((page, index) => {
+      {showTitle ? (
+        <Sequence durationInFrames={TITLE_SECONDS * fps} name="Titre">
+          <Title text={title} size={layout.titleSize} />
+        </Sequence>
+      ) : null}
+      {showCaptions ? pages.map((page, index) => {
         const from = Math.round((page.startMs / 1000) * fps);
         const next = pages[index + 1];
         // Une page reste affichée jusqu'à la suivante, sans dépasser sa propre durée de plus d'une seconde.
@@ -528,7 +536,7 @@ export function Short({
             <CaptionPage page={page} top={layout.captionTop} size={layout.captionSize} />
           </Sequence>
         );
-      })}
+      }) : null}
       {signature && (
         <Sequence from={voiceEnd} durationInFrames={SIGNATURE_SECONDS * fps} name="Signature">
           <EndCard signature={signature} layout={END_CARD_LAYOUTS[format]} />

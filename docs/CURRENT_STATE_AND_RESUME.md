@@ -1,6 +1,6 @@
 # VoxAvatar Studio — état et reprise
 
-Dernière mise à jour : 6 décembre 2026, LOT CHRIS 02 prêt pour la production. Retour arrière immédiat : `dpl_4RqVDfiGjv4hzEhkh37pLfif2ot4` (`3bf600c`). Aucune migration. Le LOT CHRIS 03 n'est pas commencé.
+Dernière mise à jour : 6 décembre 2026, LOT CHRIS 02B validé par Christian et Léo, mis en production. Retour arrière immédiat : `dpl_CNQTH5j6nmRP92avTjKTMnwm82VD` (`89f5fb5`). Le LOT CHRIS 03 n'est pas commencé. La recette manuelle reste à faire.
 
 ## Décisions retenues (LOT 00, validées par Léo, en attente de Christian)
 
@@ -154,6 +154,14 @@ La section Montage propose trois modes. Décor : bibliothèque actuelle, ou le d
 
 Motion Control et le HEVC alpha pour Safari ne sont pas dans ce lot. Aucune génération Kling. Aucun appel payant. Aucune migration. Le gestionnaire de projets n'est pas modifié. Retour arrière immédiat avant ce lot : `dpl_4RqVDfiGjv4hzEhkh37pLfif2ot4` (`3bf600c`).
 
+## LOT CHRIS 02B — titre et sous-titres indépendants
+
+En mode Décor ou Couleur unie, le titre et les sous-titres se cochent séparément. Les quatre combinaisons sont possibles. Sans ces champs, un projet ancien garde les deux incrustations. Le choix est enregistré sur le projet et ne réécrit pas une vidéo déjà produite. Un nouveau montage réutilise la vidéo Kling et la voix déjà là.
+
+Le mode Transparent reste Chris seul, sans incrustation. Le damier derrière le lecteur est uniquement du CSS.
+
+Validé par Christian et Léo le 6 décembre 2026. Aucune génération payante. Retour arrière immédiat : `dpl_CNQTH5j6nmRP92avTjKTMnwm82VD` (`89f5fb5`).
+
 ## Suite
 
-Attendre la validation de Christian et Léo avant de déployer le LOT CHRIS 02.
+Attendre la recette manuelle de Christian et Léo. Le LOT CHRIS 03 n'est pas commencé.

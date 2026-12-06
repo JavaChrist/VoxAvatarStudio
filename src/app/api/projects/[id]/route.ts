@@ -1,6 +1,6 @@
 import { validateProjectInput } from "@/features/projects/schema";
 import { errorCode } from "@/server/firebase-admin";
-import { deleteProjects, getProject, saveSettings } from "@/server/projects";
+import { deleteProjects, getProject, saveMontageOptions, saveSettings } from "@/server/projects";
 import { targetSecondsOf } from "@/server/script-generation";
 import { withScriptLock } from "@/server/script-lock";
 import { getSessionUser } from "@/server/session";
@@ -30,8 +30,21 @@ export async function PATCH(request: Request, { params }: Context) {
   const user = await getSessionUser();
   if (!user) return Response.json({ error: "unauthorized" }, { status: 401 });
   const { id } = await params;
-  const body = (await request.json().catch(() => null)) as { notes?: unknown; tone?: unknown; duration?: unknown } | null;
+  const body = (await request.json().catch(() => null)) as { notes?: unknown; tone?: unknown; duration?: unknown; showTitle?: unknown; showCaptions?: unknown } | null;
   if (!body || typeof body !== "object") return Response.json({ error: "invalid_json" }, { status: 400 });
+  if (body.showTitle !== undefined || body.showCaptions !== undefined) {
+    if (typeof body.showTitle !== "boolean" || typeof body.showCaptions !== "boolean") {
+      return Response.json({ error: "invalid_input" }, { status: 400 });
+    }
+    try {
+      const project = await getProject(user.uid, id);
+      if (!project) return Response.json({ error: "not_found" }, { status: 404 });
+      return Response.json({ project: await saveMontageOptions(id, { showTitle: body.showTitle, showCaptions: body.showCaptions }) });
+    } catch (error) {
+      console.error("[projects] montage options failed", errorCode(error));
+      return Response.json({ error: "server_error" }, { status: 500 });
+    }
+  }
   // La validation commune lirait une note d'un autre type comme vide, et effacerait donc la note enregistrée.
   if (body.notes != null && typeof body.notes !== "string") {
     return Response.json({ error: "invalid_input", fields: { notes: "Les notes doivent être du texte." } }, { status: 400 });

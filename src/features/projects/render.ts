@@ -22,7 +22,7 @@ export const isValidRenderId = (id: string) => /^[A-Za-z0-9_-]{8,64}$/.test(id);
 export type RenderState = "queued" | "running" | "done" | "failed";
 
 export type { BackdropMode };
-export { SOLID_BACKDROP_DEFAULT, renderContentType, renderOutputPath, solidHex } from "./backdrop";
+export { SOLID_BACKDROP_DEFAULT, montageLayers, renderContentType, renderOutputPath, solidHex } from "./backdrop";
 
 /** Métadonnées enregistrées sur le projet. Le MP4 reste privé dans Storage. */
 export interface ProjectRender {
@@ -62,6 +62,10 @@ export interface ProjectRender {
   backdrop?: BackdropMode | null;
   /** Couleur unie `#rrggbb`. Absent ou null en dehors de ce mode. */
   solidColor?: string | null;
+  /** Absent : le titre a été incrusté. Un fichier déjà produit n'est pas réécrit. */
+  showTitle?: boolean | null;
+  /** Absent : les sous-titres ont été incrustés. Un fichier déjà produit n'est pas réécrit. */
+  showCaptions?: boolean | null;
   /** Musique choisie au lancement (piste copiée dans le fichier de travail), null : aucune. Absent avant l'ajout des musiques. */
   musicId?: string | null;
   /** Nom de la musique au moment du lancement, pour l'affichage. */

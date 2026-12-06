@@ -71,6 +71,10 @@ export interface Project extends ProjectInput, ProjectPlacement {
   renders: ProjectRenders;
   /** Exports WebM transparents, séparés du MP4. Absent sur les projets d'avant : aucun. */
   transparentRenders: ProjectRenders;
+  /** Absent : le titre est incrusté, comme avant cette option. */
+  showTitle: boolean;
+  /** Absent : les sous-titres sont incrustés, comme avant cette option. */
+  showCaptions: boolean;
   /** Accroche, QR code et logo propres à cette vidéo, posés sur la signature choisie ; null : aucun réglage. */
   signatureOverride: SignatureOverride | null;
   /** Images insérées, une au plus par scène du script ; vide au départ. */

@@ -101,6 +101,8 @@ interface Props {
   avatars: AvatarVideos;
   initialRenders: ProjectRenders;
   initialTransparent: ProjectRenders;
+  showTitle: boolean;
+  showCaptions: boolean;
   /** null : la liste n'a pas pu être chargée, le montage reste possible sans signature. */
   signatures: SignatureChoice[] | null;
   /** null : la liste n'a pas pu être chargée, le montage reste possible avec le dégradé. */
@@ -111,7 +113,7 @@ interface Props {
   initialOverride: SignatureOverrideView;
 }
 
-export function RenderPanel({ projectId, formats, voice, appearance, avatars, initialRenders, initialTransparent, signatures: initialSignatures, backgrounds, music, initialOverride }: Props) {
+export function RenderPanel({ projectId, formats, voice, appearance, avatars, initialRenders, initialTransparent, showTitle: initialShowTitle, showCaptions: initialShowCaptions, signatures: initialSignatures, backgrounds, music, initialOverride }: Props) {
   const router = useRouter();
   const modal = useModal();
   const [renders, setRenders] = useState<ProjectRenders>(initialRenders);
@@ -128,6 +130,8 @@ export function RenderPanel({ projectId, formats, voice, appearance, avatars, in
     return last && initialSignatures?.some((s) => s.id === last) ? last : "";
   });
   // Par défaut, le fond du dernier rendu lancé, s'il existe encore ; "" : dégradé par défaut.
+  const [showTitle, setShowTitle] = useState(initialShowTitle);
+  const [showCaptions, setShowCaptions] = useState(initialShowCaptions);
   const [backdrop, setBackdrop] = useState<BackdropMode>("decor");
   const [solidColor, setSolidColor] = useState(SOLID_BACKDROP_DEFAULT);
   const [backgroundId, setBackgroundId] = useState(() => {
@@ -196,6 +200,18 @@ export function RenderPanel({ projectId, formats, voice, appearance, avatars, in
     void poll();
   };
 
+  const rememberLayers = async (title: boolean, captions: boolean) => {
+    setShowTitle(title);
+    setShowCaptions(captions);
+    const response = await fetch(`/api/projects/${projectId}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ showTitle: title, showCaptions: captions }),
+    });
+    if (response.status === 401) router.replace("/connexion");
+    else if (!response.ok) await modal.error({ title: "Réglages non enregistrés", body: "Le titre et les sous-titres n'ont pas pu être mémorisés." });
+  };
+
   const start = async (format: VideoFormat) => {
     const current = backdrop === "transparent" ? transparentRenders[format] : renders[format];
     // Les réglages de la vidéo comptent seulement une fois enregistrés.
@@ -223,6 +239,16 @@ export function RenderPanel({ projectId, formats, voice, appearance, avatars, in
 
     if (backdrop === "solid" && !solidHex(solidColor)) {
       await modal.error({ title: "Couleur illisible", body: "Indique un code HEX à 6 chiffres, par exemple #000000." });
+      return;
+    }
+    const saved = await fetch(`/api/projects/${projectId}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ showTitle, showCaptions }),
+    });
+    if (saved.status === 401) return router.replace("/connexion");
+    if (!saved.ok) {
+      await modal.error({ title: "Réglages non enregistrés", body: "Le titre et les sous-titres n'ont pas pu être mémorisés. Réessaie." });
       return;
     }
     setStarting(format);
@@ -296,6 +322,21 @@ export function RenderPanel({ projectId, formats, voice, appearance, avatars, in
         onChange={setBackgroundId}
         disabled={starting !== null}
       />
+
+      {backdrop === "transparent" ? (
+        <p className="text-xs text-quiet">Chris seul, sans titre ni sous-titres. Le damier du lecteur n&apos;est pas dans le fichier.</p>
+      ) : (
+        <div className="flex flex-wrap gap-4 text-sm">
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={showTitle} disabled={starting !== null} onChange={(event) => rememberLayers(event.target.checked, showCaptions)} />
+            Afficher le titre
+          </label>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={showCaptions} disabled={starting !== null} onChange={(event) => rememberLayers(showTitle, event.target.checked)} />
+            Afficher les sous-titres
+          </label>
+        </div>
+      )}
 
       {backdrop === "transparent" ? null : <MusicPicker
         music={music}

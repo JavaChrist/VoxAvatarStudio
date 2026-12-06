@@ -108,6 +108,9 @@ function parseJob(raw, renderId) {
   if (!POSES.includes(pose)) throw new StepError("Travail invalide", "pose");
   const framing = job.framing ?? null;
   if (framing !== null && !FRAMINGS.includes(framing)) throw new StepError("Travail invalide", "framing");
+  if (job.showTitle !== undefined && typeof job.showTitle !== "boolean") throw new StepError("Travail invalide", "showTitle");
+  if (job.showCaptions !== undefined && typeof job.showCaptions !== "boolean") throw new StepError("Travail invalide", "showCaptions");
+  const transparent = job.backdrop === "transparent";
   return {
     projectId: job.projectId,
     format: job.format,
@@ -116,6 +119,8 @@ function parseJob(raw, renderId) {
     pose,
     framing,
     ...parseBackdrop(job, renderId),
+    showTitle: transparent ? false : job.showTitle !== false,
+    showCaptions: transparent ? false : job.showCaptions !== false,
     signature: parseSignature(job.signature, renderId),
     music: parseMusic(job.music, renderId),
     inserts: parseInserts(job.inserts, renderId, seconds),
@@ -335,6 +340,8 @@ async function main() {
       pose: job.pose,
       framing: job.framing,
       solidColor: job.solidColor,
+      showTitle: job.showTitle,
+      showCaptions: job.showCaptions,
       background: job.background ? `jobs/${renderId}/${job.background.file}` : null,
       music: job.music ? { src: `jobs/${renderId}/${job.music.file}`, volume: job.music.volume / 100 } : null,
       inserts: job.inserts.map(({ scene, file, start, end }) => ({ scene, src: `jobs/${renderId}/${file}`, start, end })),
