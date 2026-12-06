@@ -1,6 +1,6 @@
 # VoxAvatar Studio — état et reprise
 
-Dernière mise à jour : 6 décembre 2026, fin du LOT 00F. Commits : 00A `236cf1d`, 00B `64ca0dd`, 00C `7d48287`, 00D `24e098f`, 00E `5f8c348`. Le LOT 00F est commité dans ce lot. Aucun push. Le développement s’arrête ici.
+Dernière mise à jour : 6 décembre 2026, LOT 00H. Commits locaux, non poussés : 00A `236cf1d`, 00B `64ca0dd`, 00C `7d48287`, 00D `24e098f`, 00E `5f8c348`, 00F `960e2a3`, puis le commit 00G/00H. `origin/main` reste `a367e5f`. Aucun push. Attendre l’autorisation explicite de Christian avant le push et le déploiement.
 
 ## Décisions retenues (LOT 00, validées par Léo, en attente de Christian)
 
@@ -25,16 +25,16 @@ Dernière mise à jour : 6 décembre 2026, fin du LOT 00F. Commits : 00A `236cf1
 | 00C | Commit local `7d48287`, non poussé | Déplacement de projets. Tests unitaires. Firestore réel au 00G. |
 | 00D | Commit local `24e098f`, non poussé | Interface. Pas de vérification visuelle : Firebase Production. |
 | 00E | Commit local `5f8c348`, non poussé | Favoris et archives. Tests unitaires. |
-| 00F | Commit local de ce lot, non poussé | Glisser-déposer natif, sans dépendance nouvelle. Menus conservés. |
-| 00E | Pas commencé | Favoris, archivage, restauration. |
-| 00F | Pas commencé | Glisser-déposer. |
+| 00F | Commit local `960e2a3`, non poussé | Glisser-déposer natif, sans dépendance nouvelle. Menus conservés. |
+| 00G | Inclus dans le commit 00H, non poussé | Verrou de nom et émulateur. |
+| 00H | Commit local, non poussé | Cycle de vie des verrous, recette d’interface simulée, préparation production. |
 | CHRIS 01 | Audit seulement | Avatar web plein pied. Hors de ce chantier. |
 
 ## LOT 00A — ce qui est en place
 
 - `Project` expose `folderId`, `favorite` et `archivedAt`. `toProject` les remplit avec `readPlacement`. Firestore n’est pas réécrit.
-- `createProject` n’écrit aucun de ces champs. La réponse API les ajoute à la lecture (`null`, `false`, `null`).
-- `src/features/projects/organization.ts` porte les types `Folder` et `ProjectPlacement`, la profondeur, les noms, les cycles, le plan de suppression et le plan d’archivage. Aucune route ne les appelle encore.
+- À la fin du 00A, `createProject` n’écrivait pas ces champs. Depuis le 00C, un `folderId` n’est écrit que s’il est envoyé et qu’il appartient au compte. Sans ce champ, le document reste comme avant.
+- `src/features/projects/organization.ts` porte les types `Folder` et `ProjectPlacement`, la profondeur, les noms, les cycles, le plan de suppression et le plan d’archivage. Les routes des lots 00B à 00F appellent ces plans.
 - Tests : `node --test` sur `organization.test.ts`, sans dépendance ajoutée. Node 24.17 du dépôt.
 
 ### Contrôles du 6 décembre 2026
@@ -59,7 +59,7 @@ Routes authentifiées :
 
 Un dossier d’un autre compte répond `404`, comme un dossier absent. Conflit de nom et dépassement de 500 écritures : `409`, sans écriture. Cycle, profondeur, parent absent : `422`.
 
-Les 14 tests (`node --test`) exercent ces plans en mémoire. Ils ne lancent pas Firestore. La protection contre deux créations simultanées du même nom repose sur le rejeu des transactions Firestore quand la requête `ownerUid` change : ce rejeu n’a pas été exécuté ici.
+Les 14 tests (`node --test`) exercent ces plans en mémoire. Ils ne lancent pas Firestore. Le LOT 00G a remplacé la simple requête par un document de verrou, puis a exécuté les créations simultanées sur l’émulateur.
 
 ### Contrôles du LOT 00B
 
@@ -106,8 +106,33 @@ Déplacement natif HTML d’un projet, d’une sélection, ou d’un dossier. Le
 
 `folderDropAllowed` est couvert par un test unitaire. Le geste lui-même n’a pas été rejoué dans un navigateur, pour ne pas écrire dans Firebase Production.
 
-## Arrêt
+## LOT 00G — recette
 
-Les lots 00D, 00E et 00F sont livrés localement. Ne pas pousser, ne pas déployer, ne pas commencer le LOT 00G ni les lots Chris. Attendre Christian et Léo.
+La lecture seule d’une requête dans la transaction ne sérialise pas deux créations de documents neufs. `createFolder`, le renommage et le déplacement prennent donc un document déterministe dans `folderNameLocks` (empreinte du compte, du parent et du nom normalisé) avant d’écrire. Les deux transactions touchent le même chemin ; Firestore rejoue la perdante, qui voit le verrou.
 
-Vérifications reportées au LOT 00G : transactions Firestore réelles, concurrence entre déplacement, création et suppression, et passage visuel de l’interface sur ordinateur et mobile.
+L’émulateur local (`127.0.0.1:8080`, projet `demo-voxavatar`) a exécuté 9 scénarios : créations simultanées, renommages, cycle, création pendant une suppression, déplacement pendant la suppression de la cible, suppression avec archive et sous-dossier, projet d’un autre compte, lecture croisée, et dépassement de 500 écritures. Aucun projet orphelin, aucune écriture partielle. `FIRESTORE_EMULATOR_HOST` hors boucle locale, ou un identifiant qui ne commence pas par `demo-`, fait échouer `adminApp` avant toute connexion. Les fichiers d’environnement de production n’ont pas été modifiés.
+
+Les 28 tests unitaires des lots précédents restent verts. Ils ne lancent pas Firestore.
+
+Passage visuel sur données fictives, page temporaire retirée ensuite : rail, arbre, fil d’Ariane, recherche, archives, liste, panneau mobile. Le glisser-déposer et les confirmations qui appellent l’API n’ont pas été soumis, pour ne pas écrire en production. Un correctif mémorise vraiment l’ouverture des dossiers : le snapshot des préférences est stable entre deux lectures.
+
+## Décisions
+
+Validées par Léo et réalisées : modèle de dossiers, API, interface, favoris, archives, glisser-déposer, verrou de nom, émulateur. Les trois modes de fond du futur Studio Avatar Web restent décidés sans implémentation : transparent, couleur unie (noir par défaut), décor. En attente de Christian : validation du lot et toute mise en production.
+
+## LOT 00H — recette complémentaire
+
+L’émulateur `demo-voxavatar` couvre en plus le cycle de vie des verrous : libération au renommage, libération au déplacement, suppression du verrou, remontée des verrous des sous-dossiers, recréation du même nom, absence de verrou orphelin, et prise en compte des écritures de verrous dans la limite de 500. 13 tests d’intégration, 0 échec.
+
+L’interface a été parcourue dans le navigateur avec une API simulée et des données fictives : création, sous-dossier, renommage, déplacement de dossier, déplacement groupé, glisser-déposer d’un projet et d’un dossier, favori, archivage, restauration, suppression, erreur 409 en modale, panneau mobile. Cette page temporaire a été retirée. Aucun contournement d’authentification ne reste. Ces parcours ne sont pas des tests de bout en bout : seul l’émulateur a écrit dans Firestore, et uniquement en local.
+
+## Production
+
+- `origin/main` : `a367e5f` (29 novembre 2026, 03:33:34). La branche locale est en avance de 6 commits, sans retard. Pas de conflit.
+- Production Vercel : déploiement `dpl_9zCe6attwS8bNoTbeCBWdSBXSwSD`, alias `https://vox-avatar-studio.vercel.app`, créé le 29 novembre 2026 à 03:33:42. L’horodatage coïncide avec `a367e5f`. L’outil ne renvoie pas le SHA dans les métadonnées.
+- Référence de retour arrière : ce déploiement, donc `a367e5f`. `960e2a3` ne contient pas le correctif de concurrence et ne sert pas de référence.
+- `folderNameLocks` apparaît au premier dossier créé après déploiement. Aucune migration. Les projets existants restent lisibles. Un retour au déploiement actuel laisse ces documents inutilisés.
+
+## Suite
+
+Ne pas pousser, ne pas déployer, ne pas commencer les lots Chris, sans l’autorisation explicite de Christian.

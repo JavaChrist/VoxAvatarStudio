@@ -8,6 +8,18 @@ import { requireEnv } from "./env";
 function adminApp(): App {
   const existing = getApps()[0];
   if (existing) return existing;
+  const emulator = process.env.FIRESTORE_EMULATOR_HOST?.trim();
+  if (emulator) {
+    // Jamais de repli vers la production : hôte local, projet fictif demo- uniquement.
+    if (!/^(127\.0\.0\.1|localhost):\d+$/.test(emulator)) {
+      throw new Error("FIRESTORE_EMULATOR_HOST doit viser la machine locale");
+    }
+    const projectId = process.env.FIREBASE_ADMIN_PROJECT_ID?.trim() ?? "";
+    if (!projectId.startsWith("demo-")) {
+      throw new Error("Avec l'émulateur, FIREBASE_ADMIN_PROJECT_ID doit commencer par demo-");
+    }
+    return initializeApp({ projectId });
+  }
   return initializeApp({
     credential: cert({
       projectId: requireEnv("FIREBASE_ADMIN_PROJECT_ID"),

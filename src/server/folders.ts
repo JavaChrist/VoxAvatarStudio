@@ -10,13 +10,18 @@ import {
   type PlacedProject,
 } from "@/features/projects/organization";
 import { adminDb } from "./firebase-admin";
+import { folderNameLockId } from "./folder-locks";
 
 // Gestion des dossiers de l'utilisateur. Les règles viennent de organization.ts.
 // Chaque modification relit les dossiers du compte dans une transaction : Firestore la rejoue si cet ensemble change.
-// Ces transactions ne sont pas couvertes par les tests automatiques, qui n'appellent pas Firestore.
+// Les transactions sont exercées par scripts/folder-emulator.mts, uniquement contre l'émulateur local.
 
 const folders = () => adminDb().collection("folders");
 const projects = () => adminDb().collection("projects");
+const nameLocks = () => adminDb().collection("folderNameLocks");
+
+const lockRef = (ownerUid: string, parentId: string | null, name: string) =>
+  nameLocks().doc(folderNameLockId(ownerUid, parentId, name));
 
 export class FolderActionError extends Error {
   constructor(
@@ -78,6 +83,10 @@ export async function createFolder(uid: string, rawName: unknown, parentId: stri
     });
     const plan = planFolderCreate(uid, rawName, parentId, existing);
     if (!plan.ok) throw new FolderActionError(plan.error, plan.message);
+    // Lecture du verrou avant toute écriture : deux créations du même nom se sérialisent ici.
+    const reserved = lockRef(uid, plan.parentId, plan.name);
+    const held = await transaction.get(reserved);
+    if (held.exists) throw new FolderActionError("duplicate_name", "Un dossier du même niveau porte déjà ce nom.");
     transaction.set(ref, {
       ownerUid: uid,
       name: plan.name,
@@ -85,6 +94,7 @@ export async function createFolder(uid: string, rawName: unknown, parentId: stri
       createdAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
     });
+    transaction.set(reserved, { ownerUid: uid, parentId: plan.parentId, folderId: ref.id });
   });
   const created = toFolder(await ref.get());
   if (!created) throw new FolderActionError("not_found", "Dossier introuvable.");
@@ -111,12 +121,26 @@ export async function updateFolder(
     const foldersForPlan = seen && seen.ownerUid !== uid ? [seen, ...own] : own;
     const plan = planFolderUpdate(uid, id, patch, foldersForPlan);
     if (!plan.ok) throw new FolderActionError(plan.error, plan.message);
-    if (plan.writes === 0) return;
+    if (plan.writes === 0 || !seen) return;
+    const nextName = plan.name ?? seen.name;
+    const nextParent = plan.parentId ?? seen.parentId;
+    const previous = lockRef(uid, seen.parentId, seen.name);
+    const reserved = lockRef(uid, nextParent, nextName);
+    if (previous.id !== reserved.id) {
+      const held = await transaction.get(reserved);
+      if (held.exists && held.get("folderId") !== id) {
+        throw new FolderActionError("duplicate_name", "Un dossier du même niveau porte déjà ce nom.");
+      }
+    }
     transaction.update(ref, {
       ...(plan.name !== undefined ? { name: plan.name } : {}),
       ...(patch.parentId !== undefined ? { parentId: plan.parentId } : {}),
       updatedAt: FieldValue.serverTimestamp(),
     });
+    if (previous.id !== reserved.id) {
+      transaction.delete(previous);
+      transaction.set(reserved, { ownerUid: uid, parentId: nextParent, folderId: id });
+    }
   });
   const saved = toFolder(await ref.get());
   if (!saved || saved.ownerUid !== uid) throw new FolderActionError("not_found", "Dossier introuvable.");
@@ -148,10 +172,30 @@ export async function deleteFolder(uid: string, id: string): Promise<void> {
     });
     const plan = planFolderDelete(uid, id, foldersForPlan, placed);
     if (!plan.ok) throw new FolderActionError(plan.error, plan.message);
+    if (!seen) return;
+    const moving = own.filter((folder) => folder.parentId === id);
+    const reserved = await Promise.all(moving.map(async (folder) => ({ folder, snap: await transaction.get(lockRef(uid, seen.parentId, folder.name)) })));
+    for (const { snap } of reserved) {
+      if (snap.exists && snap.get("folderId") !== id) {
+        throw new FolderActionError(
+          "duplicate_name",
+          "Impossible de supprimer ce dossier : un dossier du niveau de destination porte déjà le même nom qu'un sous-dossier à rattacher.",
+        );
+      }
+    }
+    const lockWrites = 1 + reserved.length * 2;
+    if (plan.writes + lockWrites > 500) {
+      throw new FolderActionError("too_many_writes", "Cette suppression touche trop de documents pour rester atomique. Rien n'a été modifié.");
+    }
     for (const update of plan.updates) {
       const target = (update.collection === "folders" ? folders() : projects()).doc(update.id);
       transaction.update(target, { ...update.fields, updatedAt: FieldValue.serverTimestamp() });
     }
+    for (const { folder } of reserved) {
+      transaction.delete(lockRef(uid, id, folder.name));
+      transaction.set(lockRef(uid, seen.parentId, folder.name), { ownerUid: uid, parentId: seen.parentId, folderId: folder.id });
+    }
+    transaction.delete(lockRef(uid, seen.parentId, seen.name));
     transaction.delete(ref);
   });
 }

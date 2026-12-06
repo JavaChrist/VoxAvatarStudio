@@ -37,21 +37,27 @@ interface LibraryPrefs {
 }
 
 const DEFAULT_PREFS: LibraryPrefs = { layout: "list", sortKey: "createdAt", direction: "desc", openIds: [] };
+let cachedRaw = "";
+let cachedPrefs = DEFAULT_PREFS;
 
 function readPrefs(): LibraryPrefs {
   if (typeof window === "undefined") return DEFAULT_PREFS;
+  const raw = `${localStorage.getItem(PREFS_KEY) ?? ""}\n${localStorage.getItem(OPEN_KEY) ?? ""}`;
+  if (raw === cachedRaw) return cachedPrefs;
+  cachedRaw = raw;
   try {
     const prefs = JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") as Partial<LibraryPrefs>;
     const open = JSON.parse(localStorage.getItem(OPEN_KEY) ?? "[]");
-    return {
+    cachedPrefs = {
       layout: prefs.layout === "grid" ? "grid" : "list",
       sortKey: prefs.sortKey === "topic" || prefs.sortKey === "updatedAt" ? prefs.sortKey : "createdAt",
       direction: prefs.direction === "asc" ? "asc" : "desc",
       openIds: Array.isArray(open) ? open.filter((id) => typeof id === "string") : [],
     };
   } catch {
-    return DEFAULT_PREFS;
+    cachedPrefs = DEFAULT_PREFS;
   }
+  return cachedPrefs;
 }
 
 function writePrefs(patch: Partial<LibraryPrefs>) {
@@ -407,7 +413,7 @@ export function ProjectLibrary({ initialProjects, initialFolders }: { initialPro
           </div>
           <div className="mb-4 flex flex-wrap items-center gap-2">
             <h2 className="mr-auto text-xl">{title}</h2>
-            <p className="text-sm text-muted">{visible.length} projet{visible.length > 1 ? "s" : ""}</p>
+            <p className="text-sm text-muted">{visible.length > 1 ? `${visible.length} projets` : `${visible.length} projet`}</p>
           </div>
           <div className="mb-4 flex flex-col gap-2 sm:flex-row">
             <label className="relative min-w-0 flex-1">
