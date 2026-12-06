@@ -1,6 +1,6 @@
 # VoxAvatar Studio — état et reprise
 
-Dernière mise à jour : 6 décembre 2026, LOT 00H. Commits locaux, non poussés : 00A `236cf1d`, 00B `64ca0dd`, 00C `7d48287`, 00D `24e098f`, 00E `5f8c348`, 00F `960e2a3`, puis le commit 00G/00H. `origin/main` reste `a367e5f`. Aucun push. Attendre l’autorisation explicite de Christian avant le push et le déploiement.
+Dernière mise à jour : 6 décembre 2026, mise en production du gestionnaire de projets. `origin/main` et la production sont sur `881d71c`. Déploiement `dpl_4p25sQ7LAFiewFPmuzvvrCJzAp3x`. Retour arrière : `dpl_9zCe6attwS8bNoTbeCBWdSBXSwSD` (`a367e5f`). Les lots Chris ne sont pas commencés. La recette manuelle de Christian et Léo reste à faire.
 
 ## Décisions retenues (LOT 00, validées par Léo, en attente de Christian)
 
@@ -128,11 +128,10 @@ L’interface a été parcourue dans le navigateur avec une API simulée et des 
 
 ## Production
 
-- `origin/main` : `a367e5f` (29 novembre 2026, 03:33:34). La branche locale est en avance de 6 commits, sans retard. Pas de conflit.
-- Production Vercel : déploiement `dpl_9zCe6attwS8bNoTbeCBWdSBXSwSD`, alias `https://vox-avatar-studio.vercel.app`, créé le 29 novembre 2026 à 03:33:42. L’horodatage coïncide avec `a367e5f`. L’outil ne renvoie pas le SHA dans les métadonnées.
-- Référence de retour arrière : ce déploiement, donc `a367e5f`. `960e2a3` ne contient pas le correctif de concurrence et ne sert pas de référence.
-- `folderNameLocks` apparaît au premier dossier créé après déploiement. Aucune migration. Les projets existants restent lisibles. Un retour au déploiement actuel laisse ces documents inutilisés.
+Déployé le 6 décembre 2026 : commit `881d71c`, déploiement `dpl_4p25sQ7LAFiewFPmuzvvrCJzAp3x`, statut Ready. Alias `https://vox-avatar-studio.vercel.app`. `/version.json` renvoie ce commit. Sans session, `/` renvoie vers `/connexion` (307), la page de connexion répond 200, et `/api/projects` comme `/api/folders` répondent 401. Aucune migration. Aucune variable d’environnement changée.
+
+Retour arrière : redéployer `dpl_9zCe6attwS8bNoTbeCBWdSBXSwSD` (`a367e5f`). Ne pas utiliser `960e2a3`. Les dossiers créés après ce déploiement restent en base. Les documents `folderNameLocks` déjà écrits ne classent aucun projet.
 
 ## Suite
 
-Ne pas pousser, ne pas déployer, ne pas commencer les lots Chris, sans l’autorisation explicite de Christian.
+Ne pas commencer les lots Chris. Attendre la recette manuelle de Christian et Léo : création de dossiers et déplacement de projets sur la production, sans toucher aux projets existants plus que nécessaire.
