@@ -12,7 +12,7 @@ import {
   VIEW_LABELS,
   breadcrumb,
   childFolders,
-  directCounts,
+  folderCounts,
   folderDropAllowed,
   selectionWithin,
   visibleProjects,
@@ -79,6 +79,63 @@ function useLibraryPrefs() {
   );
 }
 
+const SCREEN_KEY = "vox-library-screen";
+const screenListeners = new Set<() => void>();
+
+interface LibraryScreen {
+  view: LibraryView;
+  query: string;
+  status: ProjectStatus | "all";
+}
+
+const DEFAULT_SCREEN: LibraryScreen = { view: { kind: "all" }, query: "", status: "all" };
+let cachedScreenRaw = "";
+let cachedScreen = DEFAULT_SCREEN;
+
+function readScreen(): LibraryScreen {
+  if (typeof window === "undefined") return DEFAULT_SCREEN;
+  const raw = sessionStorage.getItem(SCREEN_KEY) ?? "";
+  if (raw === cachedScreenRaw) return cachedScreen;
+  cachedScreenRaw = raw;
+  try {
+    const parsed = JSON.parse(raw) as { view?: { kind?: string; id?: string }; query?: unknown; status?: unknown };
+    const kind = parsed.view?.kind;
+    const status = PROJECT_STATUSES.includes(parsed.status as ProjectStatus) || parsed.status === "all" ? (parsed.status as ProjectStatus | "all") : "all";
+    const view: LibraryView = kind === "folder" && typeof parsed.view?.id === "string"
+      ? { kind: "folder", id: parsed.view.id }
+      : kind === "catalog" || kind === "favorites" || kind === "archives"
+        ? { kind }
+        : { kind: "all" };
+    cachedScreen = {
+      view,
+      query: typeof parsed.query === "string" ? parsed.query : "",
+      status,
+    };
+  } catch {
+    cachedScreen = DEFAULT_SCREEN;
+  }
+  return cachedScreen;
+}
+
+function writeScreen(patch: Partial<LibraryScreen>) {
+  const next = { ...readScreen(), ...patch };
+  sessionStorage.setItem(SCREEN_KEY, JSON.stringify(next));
+  cachedScreenRaw = "";
+  readScreen();
+  for (const listener of screenListeners) listener();
+}
+
+function useLibraryScreen() {
+  return useSyncExternalStore(
+    (listener) => {
+      screenListeners.add(listener);
+      return () => screenListeners.delete(listener);
+    },
+    readScreen,
+    () => DEFAULT_SCREEN,
+  );
+}
+
 type Menu = { kind: "project" | "folder"; id: string } | null;
 
 async function apiError(response: Response, fallback: string) {
@@ -89,13 +146,22 @@ async function apiError(response: Response, fallback: string) {
 export function ProjectLibrary({ initialProjects, initialFolders }: { initialProjects: ProjectCard[]; initialFolders: ProjectFolder[] }) {
   const router = useRouter();
   const modal = useModal();
-  const projects = initialProjects;
+  const [projects, setProjects] = useState(initialProjects);
+  const [received, setReceived] = useState(initialProjects);
+  if (received !== initialProjects) {
+    setReceived(initialProjects);
+    setProjects(initialProjects);
+  }
   const folders = initialFolders;
   const prefs = useLibraryPrefs();
   const { layout, sortKey, direction, openIds } = prefs;
-  const [view, setView] = useState<LibraryView>({ kind: "all" });
-  const [query, setQuery] = useState("");
-  const [status, setStatus] = useState<ProjectStatus | "all">("all");
+  const screen = useLibraryScreen();
+  const query = screen.query;
+  const status = screen.status;
+  const view = useMemo<LibraryView>(() => {
+    const storedView = screen.view;
+    return storedView.kind === "folder" && !initialFolders.some((folder) => folder.id === storedView.id) ? { kind: "all" } : storedView;
+  }, [screen.view, initialFolders]);
   const [selected, setSelected] = useState<string[]>([]);
   const [menu, setMenu] = useState<Menu>(null);
   const [railOpen, setRailOpen] = useState(false);
@@ -104,7 +170,7 @@ export function ProjectLibrary({ initialProjects, initialFolders }: { initialPro
   const [drag, setDrag] = useState<{ kind: "projects"; ids: string[] } | { kind: "folder"; id: string } | null>(null);
   const [over, setOver] = useState<string | null>(null);
 
-  const counts = useMemo(() => directCounts(projects), [projects]);
+  const counts = useMemo(() => folderCounts(projects, folders), [projects, folders]);
   const visible = useMemo(() => visibleProjects(projects, view, query, status, sortKey, direction), [projects, view, query, status, sortKey, direction]);
   const visibleIds = visible.map((project) => project.id);
   const chosen = selected.filter((id) => visibleIds.includes(id));
@@ -113,7 +179,7 @@ export function ProjectLibrary({ initialProjects, initialFolders }: { initialPro
   const parentById = useMemo(() => new Map(folders.map((folder) => [folder.id, folder.parentId])), [folders]);
 
   const chooseView = (next: LibraryView) => {
-    setView(next);
+    writeScreen({ view: next });
     setMenu(null);
     setRailOpen(false);
   };
@@ -175,7 +241,7 @@ export function ProjectLibrary({ initialProjects, initialFolders }: { initialPro
       await modal.error({ title: "Suppression refusée", body: await apiError(response, "Le dossier n'a pas pu être supprimé.") });
       return;
     }
-    if (view.kind === "folder" && view.id === folder.id) setView({ kind: "all" });
+    if (view.kind === "folder" && view.id === folder.id) writeScreen({ view: { kind: "all" } });
     refresh();
   };
 
@@ -190,6 +256,22 @@ export function ProjectLibrary({ initialProjects, initialFolders }: { initialPro
       return;
     }
     refresh();
+  };
+
+  const askDestination = async (ids: string[]) => {
+    const current = projects.find((project) => project.id === ids[0])?.folderId ?? "";
+    const destination = await modal.ask({
+      title: ids.length > 1 ? "Déplacer la sélection" : "Déplacer le projet",
+      body: "Choisis le dossier de destination. Le contenu de la vidéo ne change pas.",
+      confirmLabel: "Déplacer",
+      choice: {
+        label: "Destination",
+        initialValue: current ?? "",
+        options: [{ value: "", label: "Non classés" }, ...folders.map((folder) => ({ value: folder.id, label: folder.name }))],
+      },
+    });
+    if (destination === null) return;
+    await moveProjects(ids, destination === "" ? null : destination);
   };
 
   const moveProjects = async (ids: string[], folderId = moveTarget === "" ? null : moveTarget) => {
@@ -207,6 +289,7 @@ export function ProjectLibrary({ initialProjects, initialFolders }: { initialPro
       await modal.error({ title: "Classement refusé", body: await apiError(response, "Les projets n'ont pas été déplacés.") });
       return;
     }
+    setProjects((current) => current.map((project) => (ids.includes(project.id) ? { ...project, folderId } : project)));
     setSelected([]);
     setMenu(null);
     setDrag(null);
@@ -252,6 +335,14 @@ export function ProjectLibrary({ initialProjects, initialFolders }: { initialPro
       await modal.error({ title: "Opération refusée", body: await apiError(response, "Les projets n'ont pas été mis à jour.") });
       return;
     }
+    setProjects((current) => current.map((project) => {
+      if (!ids.includes(project.id)) return project;
+      return {
+        ...project,
+        favorite: patch.favorite ?? project.favorite,
+        archivedAt: patch.archived === true ? project.archivedAt ?? new Date().toISOString() : patch.archived === false ? null : project.archivedAt,
+      };
+    }));
     setSelected([]);
     setMenu(null);
     refresh();
@@ -315,8 +406,8 @@ export function ProjectLibrary({ initialProjects, initialFolders }: { initialPro
     <nav aria-label="Classement" className="flex flex-col gap-1">
       {(
         [
-          ["all", "Tous les projets"],
-          ["unsorted", "Non classés"],
+          ["all", "Projets"],
+          ["catalog", "Tous les projets"],
           ["favorites", "Favoris"],
           ["archives", "Archives"],
         ] as const
@@ -327,12 +418,12 @@ export function ProjectLibrary({ initialProjects, initialFolders }: { initialPro
           className={`rounded-md px-3 py-2 text-left text-sm ${over === kind ? "ring-1 ring-accent" : ""} ${view.kind === kind ? "bg-hover text-ink" : "text-muted hover:text-ink"}`}
           onClick={() => chooseView({ kind })}
           onDragOver={(event) => {
-            if (kind !== "unsorted" || !dropAllowed("unsorted")) return;
+            if (kind !== "all" || !dropAllowed("unsorted")) return;
             event.preventDefault();
-            setOver("unsorted");
+            setOver("all");
           }}
           onDrop={(event) => {
-            if (kind !== "unsorted") return;
+            if (kind !== "all") return;
             event.preventDefault();
             void onDropTarget("unsorted");
           }}
@@ -419,9 +510,9 @@ export function ProjectLibrary({ initialProjects, initialFolders }: { initialPro
             <label className="relative min-w-0 flex-1">
               <span className="sr-only">Rechercher</span>
               <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-quiet" aria-hidden />
-              <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Rechercher un sujet" className="h-10 w-full rounded-lg border border-line bg-black pr-3 pl-9 text-sm outline-none focus:border-accent" />
+              <input value={query} onChange={(event) => writeScreen({ query: event.target.value })} placeholder="Rechercher un sujet" className="h-10 w-full rounded-lg border border-line bg-black pr-3 pl-9 text-sm outline-none focus:border-accent" />
             </label>
-            <Select className="sm:w-44" aria-label="Statut" value={status} onChange={(event) => setStatus(event.target.value as ProjectStatus | "all")}>
+            <Select className="sm:w-44" aria-label="Statut" value={status} onChange={(event) => writeScreen({ status: event.target.value as ProjectStatus | "all" })}>
               <option value="all">Tous les statuts</option>
               {PROJECT_STATUSES.map((item) => (
                 <option key={item} value={item}>{STATUS_LABELS[item]}</option>
@@ -498,7 +589,7 @@ export function ProjectLibrary({ initialProjects, initialFolders }: { initialPro
                   </button>
                   {menu?.kind === "project" && menu.id === project.id ? (
                     <span className="flex gap-2 text-sm">
-                      <button type="button" className="text-muted hover:text-ink" onClick={() => moveProjects([project.id])}>Déplacer</button>
+                      <button type="button" className="text-muted hover:text-ink" onClick={() => askDestination([project.id])}>Déplacer</button>
                       {project.archivedAt ? (
                         <button type="button" className="text-muted hover:text-ink" onClick={() => applyFlags([project.id], { archived: false }, { title: "Restaurer ce projet ?", body: "Il réapparaît dans son dossier d'origine." })}>Restaurer</button>
                       ) : (
@@ -510,29 +601,45 @@ export function ProjectLibrary({ initialProjects, initialFolders }: { initialPro
               ))}
             </ul>
           ) : (
-            <ul className="grid grid-cols-2 gap-3 md:grid-cols-3">
-              {visible.map((project) => (
-                <li key={project.id} className="overflow-hidden rounded-lg border border-line">
-                  <div className="flex items-center justify-between px-3 py-2">
-                    <input type="checkbox" aria-label={`Sélectionner ${project.topic}`} checked={chosen.includes(project.id)} onChange={() => setSelected(selectionWithin(selected, visibleIds, project.id))} />
-                    {project.favorite ? <Star className="size-3.5 fill-accent text-accent" aria-label="Favori" /> : <span className="size-3.5" />}
-                  </div>
-                  <Link href={`/projets/${project.id}`} className="block">
-                    <div className="grid h-28 place-items-center bg-surface">
-                      {project.thumbnail ? (
-                        <Image src={project.thumbnail} alt="" width={240} height={112} className="h-full w-full object-contain" />
+            <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+              {visible.map((project) => {
+                const picture = project.thumbnail;
+                return (
+                  <li key={project.id} draggable className="flex flex-col overflow-hidden rounded-lg border border-line bg-black" onDragStart={() => setDrag({ kind: "projects", ids: chosen.includes(project.id) ? chosen : [project.id] })} onDragEnd={endDrag}>
+                    <div className="flex items-center gap-2 px-2 py-1.5">
+                      <input type="checkbox" aria-label={`Sélectionner ${project.topic}`} checked={chosen.includes(project.id)} onChange={() => setSelected(selectionWithin(selected, visibleIds, project.id))} />
+                      <button type="button" className="ml-auto grid size-7 place-items-center rounded-md text-muted hover:text-accent" aria-label={project.favorite ? "Retirer des favoris" : "Ajouter aux favoris"} onClick={() => applyFlags([project.id], { favorite: !project.favorite })}>
+                        <Star className={`size-4 ${project.favorite ? "fill-accent text-accent" : ""}`} aria-hidden />
+                      </button>
+                      <button type="button" className="grid size-7 place-items-center rounded-md text-muted hover:bg-hover hover:text-ink" aria-label={`Actions pour ${project.topic}`} onClick={() => setMenu(menu?.kind === "project" && menu.id === project.id ? null : { kind: "project", id: project.id })}>
+                        <MoreHorizontal className="size-4" aria-hidden />
+                      </button>
+                    </div>
+                    {menu?.kind === "project" && menu.id === project.id ? (
+                      <div className="flex gap-2 px-2 pb-1 text-sm">
+                        <button type="button" className="text-muted hover:text-ink" onClick={() => askDestination([project.id])}>Déplacer</button>
+                        {project.archivedAt ? (
+                          <button type="button" className="text-muted hover:text-ink" onClick={() => applyFlags([project.id], { archived: false }, { title: "Restaurer ce projet ?", body: "Il réapparaît dans son dossier d'origine." })}>Restaurer</button>
+                        ) : (
+                          <button type="button" className="text-muted hover:text-ink" onClick={() => applyFlags([project.id], { archived: true }, { title: "Archiver ce projet ?", body: "Il quitte les vues actives. Son dossier est conservé." })}>Archiver</button>
+                        )}
+                      </div>
+                    ) : null}
+                    <Link href={`/projets/${project.id}`} className="flex h-36 items-end justify-center bg-surface">
+                      {picture ? (
+                        <Image src={picture} alt="" width={480} height={480} className="h-auto max-h-36 w-auto max-w-full object-contain object-bottom" style={{ width: "auto", height: "auto" }} />
                       ) : (
-                        <Clapperboard className="size-6 text-quiet" aria-hidden />
+                        <Clapperboard className="mb-10 size-6 text-quiet" aria-hidden />
                       )}
+                    </Link>
+                    <div className="flex flex-col gap-1 border-t border-line px-2 py-2">
+                      <p className="truncate text-sm font-medium text-ink">{project.topic}</p>
+                      <p className="truncate text-xs text-muted">{formatDate(project.updatedAt)}</p>
+                      <ProjectStatusBadge status={project.status} />
                     </div>
-                    <div className="px-3 py-3">
-                      <p className="truncate text-sm font-medium">{project.topic}</p>
-                      <p className="mt-1 truncate text-xs text-muted">{formatDate(project.updatedAt)}</p>
-                      <div className="mt-2"><ProjectStatusBadge status={project.status} /></div>
-                    </div>
-                  </Link>
-                </li>
-              ))}
+                  </li>
+                );
+              })}
             </ul>
           )}
         </section>

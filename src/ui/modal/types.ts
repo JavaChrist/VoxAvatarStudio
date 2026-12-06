@@ -16,12 +16,19 @@ export interface ModalField {
   placeholder?: string;
 }
 
-export type ModalAskContent = ModalContent & { field: ModalField };
+/** Liste fermée affichée dans la modale, par exemple un dossier de destination. */
+export interface ModalChoice {
+  label: string;
+  initialValue: string;
+  options: { value: string; label: string }[];
+}
+
+export type ModalAskContent = ModalContent & ({ field: ModalField; choice?: undefined } | { choice: ModalChoice; field?: undefined });
 
 export interface ModalRequest {
   id: number;
   variant: ModalVariant;
-  content: ModalContent & { field?: ModalField };
+  content: ModalContent & { field?: ModalField; choice?: ModalChoice };
   /** Affiche un bouton d'annulation. */
   needsChoice: boolean;
   /** `value` : texte saisi, vide sans champ. */

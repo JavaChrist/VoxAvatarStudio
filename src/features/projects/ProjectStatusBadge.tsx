@@ -3,8 +3,8 @@ import { STATUS_LABELS, type ProjectStatus } from "./schema";
 export function ProjectStatusBadge({ status }: { status: ProjectStatus }) {
   const done = status === "rendered";
   return (
-    <span className="inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full border border-line px-2.5 text-xs text-muted">
-      <span className={`size-1.5 rounded-full ${done ? "bg-ready" : "bg-quiet"}`} aria-hidden />
+    <span className="inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full border border-line-strong bg-black px-2.5 text-xs text-ink">
+      <span className={`size-1.5 rounded-full ${done ? "bg-accent" : "bg-ready"}`} aria-hidden />
       {STATUS_LABELS[status]}
     </span>
   );

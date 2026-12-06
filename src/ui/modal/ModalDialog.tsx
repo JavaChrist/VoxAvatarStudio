@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, type MouseEvent } from "react";
 import { CircleAlert, CircleCheck, CircleHelp, Info, Trash2, type LucideIcon } from "lucide-react";
 import { buttonPrimary, buttonSecondary, buttonDanger } from "@/ui/buttons";
 import { textareaClass } from "@/ui/fields";
+import { Select } from "@/ui/Select";
 import type { ModalRequest, ModalVariant } from "./types";
 
 const ICONS: Record<ModalVariant, LucideIcon> = {
@@ -46,8 +47,8 @@ export function ModalDialog({ request, onSettled }: ModalDialogProps) {
   const fieldId = useId();
 
   const { variant, content, needsChoice } = request;
-  const { field } = content;
-  const [value, setValue] = useState(field?.initialValue ?? "");
+  const { field, choice } = content;
+  const [value, setValue] = useState(field?.initialValue ?? choice?.initialValue ?? "");
   const Icon = ICONS[variant];
   const isDangerous = variant === "destructive";
   const incomplete = field ? value.trim().length < field.minLength : false;
@@ -102,6 +103,18 @@ export function ModalDialog({ request, onSettled }: ModalDialogProps) {
               placeholder={field.placeholder}
               className={textareaClass}
             />
+          </div>
+        )}
+        {choice && (
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor={fieldId} className="text-xs text-quiet">
+              {choice.label}
+            </label>
+            <Select id={fieldId} aria-label={choice.label} value={value} onChange={(event) => setValue(event.target.value)}>
+              {choice.options.map((option) => (
+                <option key={option.value} value={option.value}>{option.label}</option>
+              ))}
+            </Select>
           </div>
         )}
         <div className="mt-2 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">

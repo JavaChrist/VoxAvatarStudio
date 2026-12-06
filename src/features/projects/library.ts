@@ -20,7 +20,7 @@ export interface ProjectCard {
 
 export type LibraryView =
   | { kind: "all" }
-  | { kind: "unsorted" }
+  | { kind: "catalog" }
   | { kind: "favorites" }
   | { kind: "archives" }
   | { kind: "folder"; id: string };
@@ -29,31 +29,52 @@ export type SortKey = "topic" | "createdAt" | "updatedAt";
 export type SortDirection = "asc" | "desc";
 
 export const VIEW_LABELS: Record<Exclude<LibraryView["kind"], "folder">, string> = {
-  all: "Tous les projets",
-  unsorted: "Non classés",
+  all: "Projets",
+  catalog: "Tous les projets",
   favorites: "Favoris",
   archives: "Archives",
 };
 
 const active = (project: ProjectCard) => project.archivedAt === null;
 
-/** Projets de la vue, avant recherche et tri. Les archives sortent des vues actives. */
+/** Projets de la vue, avant recherche et tri. « Projets » ne montre que les non classés. Les archives sortent des vues actives. */
 export function projectsInView(projects: readonly ProjectCard[], view: LibraryView): ProjectCard[] {
   if (view.kind === "archives") return projects.filter((project) => project.archivedAt !== null);
   if (view.kind === "favorites") return projects.filter((project) => active(project) && project.favorite);
-  if (view.kind === "unsorted") return projects.filter((project) => active(project) && project.folderId === null);
   if (view.kind === "folder") return projects.filter((project) => active(project) && project.folderId === view.id);
-  return projects.filter(active);
+  if (view.kind === "catalog") return projects.filter(active);
+  return projects.filter((project) => active(project) && project.folderId === null);
 }
 
-/** Projets directs non archivés, pour le compteur d'un dossier. */
-export function directCounts(projects: readonly ProjectCard[]): Map<string, number> {
-  const counts = new Map<string, number>();
+/** Projets actifs du dossier et de ses descendants. Chaque projet compte une fois. */
+export function folderCounts(projects: readonly ProjectCard[], folders: readonly Pick<Folder, "id" | "parentId">[]): Map<string, number> {
+  const direct = new Map<string, number>();
   for (const project of projects) {
     if (!active(project) || !project.folderId) continue;
-    counts.set(project.folderId, (counts.get(project.folderId) ?? 0) + 1);
+    direct.set(project.folderId, (direct.get(project.folderId) ?? 0) + 1);
   }
-  return counts;
+  const children = new Map<string, string[]>();
+  for (const folder of folders) {
+    if (!folder.parentId) continue;
+    const list = children.get(folder.parentId) ?? [];
+    list.push(folder.id);
+    children.set(folder.parentId, list);
+  }
+  const totals = new Map<string, number>();
+  const visiting = new Set<string>();
+  const total = (id: string): number => {
+    const known = totals.get(id);
+    if (known !== undefined) return known;
+    if (visiting.has(id)) return direct.get(id) ?? 0;
+    visiting.add(id);
+    let sum = direct.get(id) ?? 0;
+    for (const child of children.get(id) ?? []) sum += total(child);
+    visiting.delete(id);
+    totals.set(id, sum);
+    return sum;
+  };
+  for (const folder of folders) total(folder.id);
+  return totals;
 }
 
 export function searchProjects(projects: readonly ProjectCard[], query: string): ProjectCard[] {
@@ -84,7 +105,9 @@ export function visibleProjects(
   sortKey: SortKey,
   direction: SortDirection,
 ): ProjectCard[] {
-  return sortProjects(filterByStatus(searchProjects(projectsInView(projects, view), query), status), sortKey, direction);
+  const key = folderNameKey(query);
+  const base = key && view.kind !== "archives" ? projects.filter(active) : projectsInView(projects, view);
+  return sortProjects(filterByStatus(searchProjects(base, query), status), sortKey, direction);
 }
 
 /** Bascule un identifiant dans la sélection. Les identifiants hors de la liste visible sont retirés. */

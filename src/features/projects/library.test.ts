@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { breadcrumb, directCounts, folderDropAllowed, projectsInView, selectionWithin, visibleProjects, type ProjectCard } from "./library.ts";
+import { breadcrumb, folderCounts, folderDropAllowed, projectsInView, selectionWithin, visibleProjects, type ProjectCard } from "./library.ts";
 
 const card = (patch: Partial<ProjectCard> & Pick<ProjectCard, "id" | "topic">): ProjectCard => ({
   tone: "pedagogique",
@@ -23,27 +23,40 @@ const projects = [
 ];
 
 describe("vues, recherche et compteurs", () => {
-  it("range les projets sans dossier dans Non classés et sort les archives des vues actives", () => {
-    assert.deepEqual(projectsInView(projects, { kind: "all" }).map((item) => item.id), ["ete", "libre"]);
-    assert.deepEqual(projectsInView(projects, { kind: "unsorted" }).map((item) => item.id), ["libre"]);
+  it("range les projets sans dossier dans Projets et sort les archives des vues actives", () => {
+    assert.deepEqual(projectsInView(projects, { kind: "all" }).map((item) => item.id), ["libre"]);
+    assert.deepEqual(projectsInView(projects, { kind: "catalog" }).map((item) => item.id), ["ete", "libre"]);
     assert.deepEqual(projectsInView(projects, { kind: "favorites" }).map((item) => item.id), ["ete"]);
     assert.deepEqual(projectsInView(projects, { kind: "archives" }).map((item) => item.id), ["vieux"]);
     assert.deepEqual(projectsInView(projects, { kind: "folder", id: "clients" }).map((item) => item.id), ["ete"]);
   });
 
-  it("trouve un sujet malgré les accents et filtre le statut", () => {
+  it("trouve un sujet classé depuis la vue Projets, malgré les accents", () => {
     const found = visibleProjects(projects, { kind: "all" }, "ete", "all", "topic", "asc");
     assert.deepEqual(found.map((item) => item.id), ["ete"]);
     const ready = visibleProjects(projects, { kind: "all" }, "", "script_ready", "topic", "asc");
     assert.deepEqual(ready.map((item) => item.id), ["libre"]);
   });
 
-  it("compte seulement les projets directs non archivés", () => {
-    assert.equal(directCounts(projects).get("clients"), 1);
+  it("compte le dossier et ses descendants, sans les archives", () => {
+    const tree = [
+      { id: "javachrist", parentId: null },
+      { id: "general", parentId: "javachrist" },
+      { id: "metiers", parentId: "javachrist" },
+    ];
+    const nested = [
+      card({ id: "g", topic: "Général", folderId: "general" }),
+      ...Array.from({ length: 6 }, (_, index) => card({ id: `m${index}`, topic: `Métier ${index}`, folderId: "metiers" })),
+      card({ id: "old", topic: "Ancien", folderId: "metiers", archivedAt: "2026-02-01T00:00:00.000Z" }),
+    ];
+    const counts = folderCounts(nested, tree);
+    assert.equal(counts.get("general"), 1);
+    assert.equal(counts.get("metiers"), 6);
+    assert.equal(counts.get("javachrist"), 7);
   });
 
   it("trie par date et limite la sélection aux lignes visibles", () => {
-    const sorted = visibleProjects(projects, { kind: "all" }, "", "all", "createdAt", "desc");
+    const sorted = visibleProjects(projects, { kind: "catalog" }, "", "all", "createdAt", "desc");
     assert.deepEqual(sorted.map((item) => item.id), ["ete", "libre"]);
     assert.deepEqual(selectionWithin(["ete", "vieux"], ["ete", "libre"], "libre"), ["ete", "libre"]);
   });

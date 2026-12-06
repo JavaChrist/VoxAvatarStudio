@@ -1,6 +1,6 @@
 # VoxAvatar Studio — état et reprise
 
-Dernière mise à jour : 6 décembre 2026, mise en production du gestionnaire de projets. `origin/main` et la production sont sur `881d71c`. Déploiement `dpl_4p25sQ7LAFiewFPmuzvvrCJzAp3x`. Retour arrière : `dpl_9zCe6attwS8bNoTbeCBWdSBXSwSD` (`a367e5f`). Les lots Chris ne sont pas commencés. La recette manuelle de Christian et Léo reste à faire.
+Dernière mise à jour : 6 décembre 2026, mise en production du LOT 00I. Retour arrière immédiat : `dpl_4p25sQ7LAFiewFPmuzvvrCJzAp3x` (`881d71c`). Les lots Chris ne sont pas commencés. La recette manuelle de Christian et Léo reste à faire.
 
 ## Décisions retenues (LOT 00, validées par Léo, en attente de Christian)
 
@@ -132,6 +132,14 @@ Déployé le 6 décembre 2026 : commit `881d71c`, déploiement `dpl_4p25sQ7LAFie
 
 Retour arrière : redéployer `dpl_9zCe6attwS8bNoTbeCBWdSBXSwSD` (`a367e5f`). Ne pas utiliser `960e2a3`. Les dossiers créés après ce déploiement restent en base. Les documents `folderNameLocks` déjà écrits ne classent aucun projet.
 
+## LOT 00I — correctifs après recette
+
+Le menu « Déplacer » appelait le déplacement tout de suite, avec Non classés comme destination par défaut. Un projet déjà non classé ne changeait pas. Depuis un dossier, le rafraîchissement qui suivait réinitialisait la vue. La destination se choisit maintenant dans une modale. La vue, la recherche et le filtre restent dans la session. Le glisser-déposer et la barre de sélection groupée sont inchangés.
+
+La grille sépare la miniature des informations et ne force plus l’agrandissement. Les fichiers pleine définition sont dans `characters/` et ne sont pas publiés : les cartes continuent d’utiliser la miniature déjà servie. Le statut est en texte clair sur fond noir.
+
+La vue Projets ne montre que les projets non classés. « Tous les projets » retrouve les projets actifs, classés ou non. La recherche globale les retrouve aussi. Le compteur d’un dossier additionne ses projets actifs et ceux de ses descendants, sans compter les archives. Il se met à jour dès le déplacement, l’archivage ou la restauration.
+
 ## Suite
 
-Ne pas commencer les lots Chris. Attendre la recette manuelle de Christian et Léo : création de dossiers et déplacement de projets sur la production, sans toucher aux projets existants plus que nécessaire.
+Ne pas commencer les lots Chris. Attendre la recette manuelle de Christian et Léo sur la production du LOT 00I.
