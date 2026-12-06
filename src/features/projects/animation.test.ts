@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { animationConservation, animationPresetText, gestureForPrompt, klingAvatarPrompt, readAnimationPrompt, sameAnimationPrompt, ANIMATION_PROMPT_MAX } from "./animation.ts";
+import { avatarJustFinished } from "./avatar-refresh.ts";
 
 describe("instructions d'animation", () => {
   it("n'envoie aucun prompt quand le champ est vide", () => {
@@ -30,5 +31,7 @@ describe("instructions d'animation", () => {
     assert.equal(sameAnimationPrompt("Un salut.", ""), false);
     assert.equal(sameAnimationPrompt("Un salut.", "Un salut."), true);
     assert.equal(sameAnimationPrompt("Un salut.", "Autre geste."), false);
+    assert.equal(avatarJustFinished({ "9:16": { state: "running" } }, { "9:16": { format: "9:16", state: "done" } }), true);
+    assert.equal(avatarJustFinished({ "9:16": { state: "done" } }, { "9:16": { format: "9:16", state: "done" } }), false);
   });
 });

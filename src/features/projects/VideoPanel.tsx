@@ -13,6 +13,7 @@ import {
   estimateAvatarCostUsd,
   estimateAvatarMinutes,
   isAvatarOtherAppearance,
+  avatarJustFinished,
   isAvatarPending,
   isAvatarStale,
   isAvatarStalled,
@@ -88,14 +89,17 @@ export function VideoPanel({ projectId, formats, script, voice, appearance, anim
   // Un seul renouvellement automatique du lien de lecture par format, pour ne pas boucler si le fichier est absent.
   const retried = useRef(new Set<VideoFormat>());
   const lastStatus = useRef<string | null>(null);
+  const seenAvatars = useRef(initialAvatars);
 
   /** Applique l'état renvoyé par le suivi. */
   const apply = useCallback(
     (data: VideoState) => {
+      const finished = avatarJustFinished(seenAvatars.current, data.avatars);
+      seenAvatars.current = data.avatars;
       setAvatars(data.avatars);
       setUrls(data.urls);
-      // Une vidéo vient de se terminer : la page serveur met à jour le statut du projet.
-      if (lastStatus.current !== null && lastStatus.current !== data.status) router.refresh();
+      // Le statut ne change pas si le projet était déjà « Vidéo prête ». Les autres panneaux restent alors sur l'ancienne génération.
+      if (finished || (lastStatus.current !== null && lastStatus.current !== data.status)) router.refresh();
       lastStatus.current = data.status;
     },
     [router],

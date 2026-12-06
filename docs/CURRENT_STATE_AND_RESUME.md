@@ -1,6 +1,6 @@
 # VoxAvatar Studio — état et reprise
 
-Dernière mise à jour : 6 décembre 2026, LOT CHRIS 04A en production (`1dffa61`, `dpl_CMuEgGjzDKdzfz4wU6jm3F7t8Gjb`). Retour arrière immédiat : `89d9a45`. Motion Control n'est pas commencé. La recette reste à faire.
+Dernière mise à jour : 7 décembre 2026, LOT CHRIS 04B validé par Christian et Léo, en cours de mise en production. Retour arrière : `3633ada`. Motion Control n'est pas commencé.
 
 ## Décisions retenues (LOT 00, validées par Léo, en attente de Christian)
 
@@ -174,6 +174,12 @@ Le paramètre `prompt` de Kling AI Avatar v2 Pro est optionnel (chaîne, défaut
 
 Changer l'instruction ne supprime aucun fichier : la vidéo Kling et les rendus restent lisibles, et sont seulement signalés comme non actualisés. Validé par Léo, poussé par Christian le 6 décembre 2026. Production : `dpl_CMuEgGjzDKdzfz4wU6jm3F7t8Gjb` (`1dffa61`). Aucune génération payante. Retour arrière immédiat : `89d9a45`.
 
+## LOT CHRIS 04B — montage bloqué
+
+Après une vidéo réussie, le panneau Vidéo se mettait à jour tout seul. Personnage et Montage gardaient l'état du chargement de la page, parce que la page n'était relue que si le statut du projet changeait. Un projet déjà « Vidéo prête » restait donc sur « génération en cours », et le montage sans rendu déjà produit cachait ses réglages. L'instruction enregistrée est le texte saisi, pas le prompt allongé des contraintes : ce n'était pas la cause. La page est maintenant relue dès qu'une vidéo passe à terminée. Aucune génération payante.
+
+Validé par Christian et Léo le 7 décembre 2026. Aucune génération payante. Retour arrière : `3633ada`.
+
 ## Suite
 
-Attendre la recette de Christian et Léo. Motion Control n'est pas commencé.
+Attendre la recette utilisateur. Motion Control n'est pas commencé.

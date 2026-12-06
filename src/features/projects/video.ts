@@ -1,5 +1,6 @@
 // Vidéo « Chris qui parle » d'un projet (Kling AI Avatar v2 Pro sur fal.ai), une par format, sur fond vert.
 // Partagé entre le serveur et le navigateur : aucun secret ici.
+import { avatarJustFinished } from "./avatar-refresh";
 import { sameAnimationPrompt } from "./animation";
 import { DEFAULT_APPEARANCE, sameAppearance, type Appearance, type Framing, type Pose } from "./appearance";
 import type { VideoFormat } from "./schema";
@@ -109,3 +110,5 @@ export const avatarStoragePath = (projectId: string, format: VideoFormat) =>
 /** Vrai si une vidéo est en cours chez fal (hors travail bloqué) : la voix et le projet ne doivent pas changer pendant ce temps. */
 export const hasActiveAvatar = (avatars: AvatarVideos, now = Date.now()) =>
   Object.values(avatars).some((video) => isAvatarPending(video) && !isAvatarStalled(video, now));
+
+export { avatarJustFinished };
