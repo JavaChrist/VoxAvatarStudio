@@ -1,6 +1,6 @@
 # VoxAvatar Studio — état et reprise
 
-Dernière mise à jour : 6 décembre 2026, LOT 00D. Commits locaux : 00A `236cf1d`, 00B `64ca0dd`, 00C `7d48287`. Aucun push.
+Dernière mise à jour : 6 décembre 2026, LOT 00E. Commits locaux : 00A `236cf1d`, 00B `64ca0dd`, 00C `7d48287`, 00D `24e098f`. Aucun push.
 
 ## Décisions retenues (LOT 00, validées par Léo, en attente de Christian)
 
@@ -23,7 +23,8 @@ Dernière mise à jour : 6 décembre 2026, LOT 00D. Commits locaux : 00A `236cf1
 | 00A | Commit local `236cf1d`, non poussé | Types, lecture rétrocompatible, règles pures, tests. |
 | 00B | Commit local `64ca0dd`, non poussé | API dossiers. Transactions Firestore reportées au LOT 00G. |
 | 00C | Commit local `7d48287`, non poussé | Déplacement de projets. Tests unitaires. Firestore réel au 00G. |
-| 00D | Commit local de ce lot, non poussé | Interface de la bibliothèque. Vérification visuelle non faite : pas d’environnement Firestore isolé. |
+| 00D | Commit local `24e098f`, non poussé | Interface. Pas de vérification visuelle : Firebase Production. |
+| 00E | Commit local de ce lot, non poussé | Favoris et archives. Tests unitaires. Pas d’écriture Firestore. |
 | 00E | Pas commencé | Favoris, archivage, restauration. |
 | 00F | Pas commencé | Glisser-déposer. |
 | CHRIS 01 | Audit seulement | Avatar web plein pied. Hors de ce chantier. |
@@ -94,6 +95,10 @@ La page Projets charge `listProjectCards` (sans script, voix, avatar ni rendu). 
 
 Contrôles : 24 tests unitaires, lint, TypeScript, secrets, build OK. Aucune vérification visuelle dans le navigateur, pour ne pas écrire dans Firebase Production. Aucun test d’intégration Firestore.
 
+## LOT 00E — favoris et archives
+
+`POST /api/projects/flags` avec `favorite` ou `archived`. La transaction ne touche ni `folderId`, ni les médias, ni la génération. 27 tests unitaires. Lint, TypeScript, secrets, build OK. Aucune transaction Firestore exécutée.
+
 ## Prochaine étape
 
-LOT 00E puis 00F, autorisés sans validation intermédiaire. Toujours aucun push. Les tests Firestore réels restent le LOT 00G.
+LOT 00F. Aucun push. Tests Firestore réels au LOT 00G.

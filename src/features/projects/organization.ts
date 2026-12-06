@@ -164,6 +164,7 @@ export interface PlacedProject {
   id: string;
   folderId: string | null;
   ownerUid: string;
+  favorite?: boolean;
   archivedAt?: string | null;
 }
 
@@ -417,4 +418,52 @@ export function planNewProjectFolder(
   if (!target) return fail("missing_parent", "Le dossier de destination n'existe pas.");
   if (target.ownerUid !== actorUid) return fail("not_owner", "Dossier introuvable.");
   return { ok: true, folderId: target.id };
+}
+
+export interface ProjectFlagPlan {
+  ok: true;
+  updates: { id: string; favorite?: boolean; archived?: boolean }[];
+  writes: number;
+}
+
+/**
+ * Favori ou archive. folderId n'est jamais dans le plan : l'archivage garde le dossier.
+ * archived true pose une date côté serveur ; false la retire. Un seul des deux champs par appel.
+ */
+export function planProjectFlags(
+  actorUid: string,
+  rawIds: unknown,
+  patch: { favorite?: boolean; archived?: boolean },
+  projects: readonly PlacedProject[],
+): ProjectFlagPlan | FolderPlanFailure {
+  const favorite = patch.favorite;
+  const archived = patch.archived;
+  if ((favorite === undefined) === (archived === undefined)) {
+    return fail("empty_patch", "Indique un favori ou un archivage, pas les deux.");
+  }
+  if (favorite !== undefined && typeof favorite !== "boolean") return fail("empty_patch", "Favori invalide.");
+  if (archived !== undefined && typeof archived !== "boolean") return fail("empty_patch", "Archivage invalide.");
+  if (!Array.isArray(rawIds)) return fail("empty_selection", "Sélectionne au moins un projet.");
+  const ids: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of rawIds) {
+    if (!isStoredId(raw)) return fail("not_found", "Projet introuvable.");
+    if (seen.has(raw)) continue;
+    seen.add(raw);
+    ids.push(raw);
+  }
+  if (ids.length === 0) return fail("empty_selection", "Sélectionne au moins un projet.");
+  const updates: ProjectFlagPlan["updates"] = [];
+  for (const id of ids) {
+    const project = projects.find((item) => item.id === id);
+    if (!project) return fail("not_found", "Projet introuvable.");
+    if (project.ownerUid !== actorUid) return fail("not_owner", "Projet introuvable.");
+    if (favorite !== undefined && (project.favorite === true) !== favorite) updates.push({ id, favorite });
+    if (archived === true && !project.archivedAt) updates.push({ id, archived: true });
+    if (archived === false && project.archivedAt) updates.push({ id, archived: false });
+  }
+  if (updates.length > MAX_TRANSACTION_WRITES) {
+    return fail("too_many_writes", "Cette opération touche trop de projets pour rester atomique. Rien n'a été modifié.");
+  }
+  return { ok: true, updates, writes: updates.length };
 }

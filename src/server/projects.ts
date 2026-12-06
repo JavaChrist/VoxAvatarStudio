@@ -2,7 +2,7 @@ import "server-only";
 import { FieldPath, FieldValue, Timestamp, type DocumentSnapshot } from "firebase-admin/firestore";
 import { outfitPose, readAppearance, type Appearance } from "@/features/projects/appearance";
 import type { ProjectCard } from "@/features/projects/library";
-import { planNewProjectFolder, planProjectMove, readPlacement, type OwnedFolder, type PlacedProject } from "@/features/projects/organization";
+import { planNewProjectFolder, planProjectFlags, planProjectMove, readPlacement, type OwnedFolder, type PlacedProject } from "@/features/projects/organization";
 import { VIDEO_FORMATS, type Project, type ProjectInput } from "@/features/projects/schema";
 import { toScene, totals, type Script, type ScriptEdit } from "@/features/projects/script";
 import { isValidRenderId, type ProjectRender } from "@/features/projects/render";
@@ -127,6 +127,40 @@ export async function moveProjects(uid: string, rawIds: unknown, rawFolderId: un
     }
   });
   return moved;
+}
+
+/**
+ * Pose ou retire un favori, ou archive et restaure. N'écrit pas folderId, ni les médias, ni le pipeline.
+ * L'archivage ne fait que poser archivedAt. Une génération en cours n'est ni lue ni annulée.
+ */
+export async function setProjectFlags(
+  uid: string,
+  rawIds: unknown,
+  patch: { favorite?: boolean; archived?: boolean },
+): Promise<{ updated: number }> {
+  const ids = Array.isArray(rawIds) ? [...new Set(rawIds.filter((id) => typeof id === "string"))] : [];
+  let updated = 0;
+  await adminDb().runTransaction(async (transaction) => {
+    const snaps = ids.length === 0 ? [] : await transaction.getAll(...ids.map((id) => projects().doc(id)));
+    const placed: PlacedProject[] = snaps.flatMap((snapshot) => {
+      if (!snapshot.exists) return [];
+      const data = snapshot.data() ?? {};
+      if (typeof data.ownerUid !== "string") return [];
+      const placement = readPlacement(data);
+      return [{ id: snapshot.id, ownerUid: data.ownerUid, folderId: placement.folderId, favorite: placement.favorite, archivedAt: placement.archivedAt }];
+    });
+    const plan = planProjectFlags(uid, rawIds, patch, placed);
+    if (!plan.ok) throw new FolderActionError(plan.error, plan.message);
+    updated = plan.writes;
+    for (const change of plan.updates) {
+      const fields: Record<string, unknown> = { updatedAt: FieldValue.serverTimestamp() };
+      if (change.favorite !== undefined) fields.favorite = change.favorite;
+      if (change.archived === true) fields.archivedAt = FieldValue.serverTimestamp();
+      if (change.archived === false) fields.archivedAt = null;
+      transaction.update(projects().doc(change.id), fields);
+    }
+  });
+  return { updated };
 }
 
 /** Projets de l'utilisateur, du plus récent au plus ancien. Tri en mémoire : pas d'index composite à créer. */

@@ -202,6 +202,23 @@ export function ProjectLibrary({ initialProjects, initialFolders }: { initialPro
     refresh();
   };
 
+  const applyFlags = async (ids: string[], patch: { favorite?: boolean; archived?: boolean }, confirmation?: { title: string; body: string }) => {
+    if (ids.length === 0) return;
+    if (confirmation && !(await modal.confirm({ ...confirmation, confirmLabel: "Confirmer" }))) return;
+    const response = await fetch("/api/projects/flags", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ projectIds: ids, ...patch }),
+    });
+    if (!response.ok) {
+      await modal.error({ title: "Opération refusée", body: await apiError(response, "Les projets n'ont pas été mis à jour.") });
+      return;
+    }
+    setSelected([]);
+    setMenu(null);
+    refresh();
+  };
+
   const renderTree = (parentId: string | null, depth: number) =>
     childFolders(folders, parentId).map((folder) => {
       const children = childFolders(folders, folder.id);
@@ -352,6 +369,11 @@ export function ProjectLibrary({ initialProjects, initialFolders }: { initialPro
                 ))}
               </Select>
               <button type="button" className={buttonSecondary} disabled={moving} onClick={() => moveProjects(chosen)}>Déplacer</button>
+              <button type="button" className={buttonSecondary} onClick={() => applyFlags(chosen, { favorite: true })}>Favori</button>
+              <button type="button" className={buttonSecondary} onClick={() => applyFlags(chosen, { archived: true }, { title: "Archiver la sélection ?", body: "Les projets quittent les vues actives. Leur dossier d'origine est conservé." })}>Archiver</button>
+              {view.kind === "archives" ? (
+                <button type="button" className={buttonSecondary} onClick={() => applyFlags(chosen, { archived: false }, { title: "Restaurer la sélection ?", body: "Les projets redeviennent visibles dans leur dossier d'origine." })}>Restaurer</button>
+              ) : null}
               <button type="button" className="text-sm text-muted hover:text-ink" onClick={() => setSelected([])}>Annuler</button>
             </div>
           ) : null}
@@ -381,8 +403,18 @@ export function ProjectLibrary({ initialProjects, initialFolders }: { initialPro
                   <button type="button" className="grid size-8 place-items-center rounded-md text-muted hover:bg-hover hover:text-ink" aria-label={`Actions pour ${project.topic}`} onClick={() => setMenu(menu?.kind === "project" && menu.id === project.id ? null : { kind: "project", id: project.id })}>
                     <MoreHorizontal className="size-4" aria-hidden />
                   </button>
+                  <button type="button" className="grid size-8 place-items-center rounded-md text-muted hover:bg-hover hover:text-accent" aria-label={project.favorite ? "Retirer des favoris" : "Ajouter aux favoris"} onClick={() => applyFlags([project.id], { favorite: !project.favorite })}>
+                    <Star className={`size-4 ${project.favorite ? "fill-accent text-accent" : ""}`} aria-hidden />
+                  </button>
                   {menu?.kind === "project" && menu.id === project.id ? (
-                    <button type="button" className="text-sm text-muted hover:text-ink" onClick={() => moveProjects([project.id])}>Déplacer</button>
+                    <span className="flex gap-2 text-sm">
+                      <button type="button" className="text-muted hover:text-ink" onClick={() => moveProjects([project.id])}>Déplacer</button>
+                      {project.archivedAt ? (
+                        <button type="button" className="text-muted hover:text-ink" onClick={() => applyFlags([project.id], { archived: false }, { title: "Restaurer ce projet ?", body: "Il réapparaît dans son dossier d'origine." })}>Restaurer</button>
+                      ) : (
+                        <button type="button" className="text-muted hover:text-ink" onClick={() => applyFlags([project.id], { archived: true }, { title: "Archiver ce projet ?", body: "Il quitte les vues actives. Son dossier est conservé." })}>Archiver</button>
+                      )}
+                    </span>
                   ) : null}
                 </li>
               ))}
