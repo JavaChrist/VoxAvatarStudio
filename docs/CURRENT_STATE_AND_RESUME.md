@@ -1,6 +1,6 @@
 # VoxAvatar Studio — état et reprise
 
-Dernière mise à jour : 7 décembre 2026, LOT CHRIS 04B validé par Christian et Léo, en cours de mise en production. Retour arrière : `3633ada`. Motion Control n'est pas commencé.
+Dernière mise à jour : 7 décembre 2026, LOT CHRIS 04B en production (`d68b552`, `dpl_BgraVbsdpBp1gF9vgRgyWeHEf63x`). Retour arrière immédiat : `3633ada`. Motion Control n'est pas commencé. La recette utilisateur reste à faire.
 
 ## Décisions retenues (LOT 00, validées par Léo, en attente de Christian)
 
@@ -178,7 +178,7 @@ Changer l'instruction ne supprime aucun fichier : la vidéo Kling et les rendus 
 
 Après une vidéo réussie, le panneau Vidéo se mettait à jour tout seul. Personnage et Montage gardaient l'état du chargement de la page, parce que la page n'était relue que si le statut du projet changeait. Un projet déjà « Vidéo prête » restait donc sur « génération en cours », et le montage sans rendu déjà produit cachait ses réglages. L'instruction enregistrée est le texte saisi, pas le prompt allongé des contraintes : ce n'était pas la cause. La page est maintenant relue dès qu'une vidéo passe à terminée. Aucune génération payante.
 
-Validé par Christian et Léo le 7 décembre 2026. Aucune génération payante. Retour arrière : `3633ada`.
+Validé par Christian et Léo le 7 décembre 2026. Production : `dpl_BgraVbsdpBp1gF9vgRgyWeHEf63x` (`d68b552`). Aucune génération payante. Retour arrière immédiat : `3633ada`.
 
 ## Suite
 
