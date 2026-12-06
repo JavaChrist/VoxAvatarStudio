@@ -67,8 +67,10 @@ export interface Project extends ProjectInput, ProjectPlacement {
   voice: Voice | null;
   /** Vidéos de Chris sur fond vert, une par format lancé ; vide au départ. */
   avatars: AvatarVideos;
-  /** Vidéos finales montées, une par format lancé ; vide au départ. */
+  /** Vidéos finales montées, une par format lancé ; vide au départ. Les nouveaux rendus sont dans renderLibrary. */
   renders: ProjectRenders;
+  /** Tous les rendus conservés, anciens compris. Vide s'il n'y en a aucun. */
+  renderLibrary: import("./render").ProjectRender[];
   /** Exports WebM transparents, séparés du MP4. Absent sur les projets d'avant : aucun. */
   transparentRenders: ProjectRenders;
   /** Absent : le titre est incrusté, comme avant cette option. */

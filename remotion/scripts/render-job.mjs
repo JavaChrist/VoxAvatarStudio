@@ -121,6 +121,7 @@ function parseJob(raw, renderId) {
     ...parseBackdrop(job, renderId),
     showTitle: transparent ? false : job.showTitle !== false,
     showCaptions: transparent ? false : job.showCaptions !== false,
+    outputPath: parseOutputPath(job, renderId, job.projectId, transparent),
     signature: parseSignature(job.signature, renderId),
     music: parseMusic(job.music, renderId),
     inserts: parseInserts(job.inserts, renderId, seconds),
@@ -184,6 +185,17 @@ function parseMusic(raw, renderId) {
     throw new StepError("Travail invalide", "music.volume");
   }
   return { path: raw.path, file: `music.${extension}`, volume };
+}
+
+/** Ancien travail sans outputPath : le fichier unique du format. Un travail nouveau écrit dans renders/{id}. */
+function parseOutputPath(job, renderId, projectId, transparent) {
+  const ext = transparent ? "webm" : "mp4";
+  const slug = job.format.replace(":", "x");
+  const legacy = `projects/${projectId}/render-${slug}.${ext}`;
+  const archived = `projects/${projectId}/renders/${renderId}.${ext}`;
+  if (job.outputPath === undefined) return legacy;
+  if (job.outputPath !== legacy && job.outputPath !== archived) throw new StepError("Travail invalide", "outputPath");
+  return job.outputPath;
 }
 
 /** Ancien travail sans backdrop : image si un fond est copié, sinon le dégradé Remotion. */
@@ -370,7 +382,7 @@ async function main() {
 
     log("envoi de la vidéo");
     const transparent = job.backdrop === "transparent";
-    const outputPath = `${base}/render-${slug}.${transparent ? "webm" : "mp4"}`;
+    const outputPath = job.outputPath;
     await storageStep("Envoi de la vidéo", () =>
       bucket.upload(produced, { destination: outputPath, contentType: transparent ? "video/webm" : "video/mp4", metadata: { cacheControl: "private, max-age=0" } }),
     );

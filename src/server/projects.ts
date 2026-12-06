@@ -5,7 +5,7 @@ import type { ProjectCard } from "@/features/projects/library";
 import { planNewProjectFolder, planProjectFlags, planProjectMove, readPlacement, type OwnedFolder, type PlacedProject } from "@/features/projects/organization";
 import { VIDEO_FORMATS, type Project, type ProjectInput } from "@/features/projects/schema";
 import { toScene, totals, type Script, type ScriptEdit } from "@/features/projects/script";
-import { hasActiveRender, isValidRenderId, type ProjectRender } from "@/features/projects/render";
+import { collectRenders, hasActiveRenderList, isRenderFilePath, isValidRenderId, type ProjectRender } from "@/features/projects/render";
 import { hasActiveAvatar } from "@/features/projects/video";
 import { EMPTY_OVERRIDE } from "@/features/projects/signature-override";
 import type { AvatarVideo } from "@/features/projects/video";
@@ -38,6 +38,11 @@ function toProject(snapshot: DocumentSnapshot): Project {
     avatars: data.avatars ?? {},
     renders: data.renders ?? {},
     transparentRenders: data.transparentRenders ?? {},
+    renderLibrary: collectRenders({
+      renders: data.renders ?? {},
+      transparentRenders: data.transparentRenders ?? {},
+      renderLibrary: data.renderLibrary ?? {},
+    }),
     showTitle: data.showTitle !== false,
     showCaptions: data.showCaptions !== false,
     // Champs écrits un à un : on complète ceux qui manquent.
@@ -303,10 +308,38 @@ export async function updateAvatar(id: string, video: AvatarVideo): Promise<Avat
 export async function saveRender(id: string, render: ProjectRender): Promise<Project> {
   const ref = projects().doc(id);
   // Le WebM transparent a son propre champ : il ne remplace pas le MP4 du même format.
-  const field = render.backdrop === "transparent" ? "transparentRenders" : "renders";
-  const extra: unknown[] = field === "renders" && render.state === "done" ? ["status", "rendered"] : [];
-  await ref.update(new FieldPath(field, render.format), render, "updatedAt", FieldValue.serverTimestamp(), ...extra);
+  const current = await ref.get();
+  const legacyField = render.backdrop === "transparent" ? "transparentRenders" : "renders";
+  const legacy = current.get(new FieldPath(legacyField, render.format)) as { renderId?: string } | undefined;
+  const sameLegacy = legacy?.renderId === render.renderId;
+  const extra: unknown[] = render.backdrop !== "transparent" && render.state === "done" ? ["status", "rendered"] : [];
+  await ref.update(
+    new FieldPath("renderLibrary", render.renderId),
+    render,
+    ...(sameLegacy ? [new FieldPath(legacyField, render.format), render] : []),
+    "updatedAt",
+    FieldValue.serverTimestamp(),
+    ...extra,
+  );
   return toProject(await ref.get());
+}
+
+/** Retire un rendu et son fichier. Ne touche pas à l'avatar, à la voix, ni aux autres rendus. */
+export async function deleteStoredRender(projectId: string, render: ProjectRender): Promise<void> {
+  const path = render.storagePath;
+  if (path) {
+    if (!isRenderFilePath(projectId, path)) throw new Error("chemin de rendu refusé");
+    await adminBucket().file(path).delete({ ignoreNotFound: true });
+  }
+  const ref = projects().doc(projectId);
+  const current = await ref.get();
+  await ref.update(new FieldPath("renderLibrary", render.renderId), FieldValue.delete(), "updatedAt", FieldValue.serverTimestamp());
+  for (const name of ["renders", "transparentRenders"] as const) {
+    const slot = current.get(new FieldPath(name, render.format)) as { renderId?: string } | undefined;
+    if (slot?.renderId === render.renderId) {
+      await ref.update(new FieldPath(name, render.format), FieldValue.delete());
+    }
+  }
 }
 
 /** Efface les fichiers du projet, pas ceux de la bibliothèque partagée. Les deux stockages ne sont pas une transaction. */
@@ -374,7 +407,7 @@ async function deleteOneProject(uid: string, id: string, removeFiles?: ProjectFi
     if (!snapshot.exists || snapshot.get("ownerUid") !== uid) return { id, ok: false, error: "not_found" };
     const project = toProject(snapshot);
     if (hasActiveAvatar(project.avatars)) return { id, ok: false, error: "video_in_progress" };
-    if (hasActiveRender(project.renders) || hasActiveRender(project.transparentRenders)) return { id, ok: false, error: "render_in_progress" };
+    if (hasActiveRenderList(project.renderLibrary)) return { id, ok: false, error: "render_in_progress" };
     if (isScriptBusy(id) || isVoiceBusy(id) || isVideoBusy(id) || isRenderBusy(id)) return { id, ok: false, error: "in_progress" };
     const locked = await withScriptLock(id, () =>
       withVoiceLock(id, () => withVideoLock(id, () => withRenderLock(id, () => deleteProject(uid, id, removeFiles)))),

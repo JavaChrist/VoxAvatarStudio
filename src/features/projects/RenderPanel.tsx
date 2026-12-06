@@ -14,6 +14,8 @@ import {
   isRenderStalled,
   SOLID_BACKDROP_DEFAULT,
   lastBackgroundId,
+  renderBackdropLabel,
+  renderContainerLabel,
   solidHex,
   type BackdropMode,
   lastMusic,
@@ -67,13 +69,12 @@ const ASPECT: Record<VideoFormat, string> = { "9:16": "aspect-[9/16] max-w-[280p
 
 const formatMegabytes = (bytes: number) => `${(bytes / 1e6).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} Mo`;
 
-type RenderLinks = Partial<Record<VideoFormat, { url: string; downloadUrl: string; expiresAt: string }>>;
+type RenderLinks = Record<string, { url: string; downloadUrl: string; expiresAt: string }>;
 type RenderStateResponse = {
   status: string;
   renders: ProjectRenders;
-  transparentRenders?: ProjectRenders;
+  renderLibrary?: ProjectRender[];
   urls: RenderLinks;
-  transparentUrls?: RenderLinks;
 };
 
 /** Suivi gratuit : le serveur lit le résultat du workflow et renvoie des liens de lecture et de téléchargement. */
@@ -101,6 +102,7 @@ interface Props {
   avatars: AvatarVideos;
   initialRenders: ProjectRenders;
   initialTransparent: ProjectRenders;
+  initialLibrary: ProjectRender[];
   showTitle: boolean;
   showCaptions: boolean;
   /** null : la liste n'a pas pu être chargée, le montage reste possible sans signature. */
@@ -113,13 +115,12 @@ interface Props {
   initialOverride: SignatureOverrideView;
 }
 
-export function RenderPanel({ projectId, formats, voice, appearance, avatars, initialRenders, initialTransparent, showTitle: initialShowTitle, showCaptions: initialShowCaptions, signatures: initialSignatures, backgrounds, music, initialOverride }: Props) {
+export function RenderPanel({ projectId, formats, voice, appearance, avatars, initialRenders, initialLibrary, showTitle: initialShowTitle, showCaptions: initialShowCaptions, signatures: initialSignatures, backgrounds, music, initialOverride }: Props) {
   const router = useRouter();
   const modal = useModal();
   const [renders, setRenders] = useState<ProjectRenders>(initialRenders);
-  const [transparentRenders, setTransparentRenders] = useState<ProjectRenders>(initialTransparent);
+  const [library, setLibrary] = useState<ProjectRender[]>(initialLibrary);
   const [urls, setUrls] = useState<RenderLinks>({});
-  const [transparentUrls, setTransparentUrls] = useState<RenderLinks>({});
   const [starting, setStarting] = useState<VideoFormat | null>(null);
   // Liste locale : une signature créée depuis le montage y apparaît sans recharger la page.
   const [signatures, setSignatures] = useState(initialSignatures);
@@ -154,9 +155,8 @@ export function RenderPanel({ projectId, formats, voice, appearance, avatars, in
   const apply = useCallback(
     (data: RenderStateResponse) => {
       setRenders(data.renders);
-      setTransparentRenders(data.transparentRenders ?? {});
+      setLibrary(data.renderLibrary ?? []);
       setUrls(data.urls);
-      setTransparentUrls(data.transparentUrls ?? {});
       // Un rendu vient de se terminer : la page serveur met à jour le statut du projet.
       if (lastStatus.current !== null && lastStatus.current !== data.status) router.refresh();
       lastStatus.current = data.status;
@@ -173,8 +173,8 @@ export function RenderPanel({ projectId, formats, voice, appearance, avatars, in
     [projectId, router, apply],
   );
 
-  const pending = [...Object.values(renders), ...Object.values(transparentRenders)].some((render) => isRenderPending(render) && !isRenderStalled(render));
-  const hasAny = Object.keys(renders).length > 0 || Object.keys(transparentRenders).length > 0;
+  const pending = library.some((render) => isRenderPending(render) && !isRenderStalled(render));
+  const hasAny = library.length > 0;
 
   // Premier suivi au chargement (liens demandés dans le navigateur, jamais dans le HTML serveur).
   const mounted = useRef(hasAny);
@@ -212,8 +212,31 @@ export function RenderPanel({ projectId, formats, voice, appearance, avatars, in
     else if (!response.ok) await modal.error({ title: "Réglages non enregistrés", body: "Le titre et les sous-titres n'ont pas pu être mémorisés." });
   };
 
+  const removeRender = async (render: ProjectRender) => {
+    const ok = await modal.destructive({
+      title: "Supprimer ce rendu ?",
+      body: "Ce fichier sera supprimé. La vidéo de Chris sur fond vert, la voix et les autres rendus restent.",
+      confirmLabel: "Supprimer le rendu",
+      cancelLabel: "Annuler",
+    });
+    if (!ok) return;
+    const response = await fetch(`/api/projects/${projectId}/render`, {
+      method: "DELETE",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ renderId: render.renderId }),
+    });
+    if (response.status === 401) return router.replace("/connexion");
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data?.project) {
+      await modal.error({ title: "Suppression impossible", body: "Ce rendu n'a pas pu être supprimé." });
+      return;
+    }
+    setLibrary(data.project.renderLibrary ?? []);
+    setRenders(data.project.renders ?? {});
+  };
+
   const start = async (format: VideoFormat) => {
-    const current = backdrop === "transparent" ? transparentRenders[format] : renders[format];
+    const current = library.find((item) => item.format === format && item.state === "done");
     // Les réglages de la vidéo comptent seulement une fois enregistrés.
     if (base && overrideState.dirty) {
       const ok = await modal.confirm({
@@ -227,10 +250,8 @@ export function RenderPanel({ projectId, formats, voice, appearance, avatars, in
     // Le rendu est gratuit : on ne confirme que s'il remplace une vidéo finale existante.
     if (current?.state === "done") {
       const ok = await modal.confirm({
-        title: backdrop === "transparent" ? `Refaire l'export transparent ${format} ?` : `Refaire le montage ${format} ?`,
-        body: backdrop === "transparent"
-          ? "Le WebM transparent de ce format sera remplacé. Le montage MP4 déjà enregistré reste en place."
-          : `La vidéo finale actuelle de ce format sera remplacée. Le rendu tourne sur GitHub Actions (gratuit) et prend environ ${RENDER_ESTIMATED_MINUTES} min.`,
+        title: `Nouveau rendu ${format} ?`,
+        body: `Un rendu sera ajouté. Les vidéos déjà produites restent. Le rendu tourne sur GitHub Actions (gratuit) et prend environ ${RENDER_ESTIMATED_MINUTES} min.`,
         confirmLabel: "Refaire",
         cancelLabel: "Annuler",
       });
@@ -276,7 +297,7 @@ export function RenderPanel({ projectId, formats, voice, appearance, avatars, in
         return;
       }
       setRenders(data.project.renders);
-      setTransparentRenders(data.project.transparentRenders ?? {});
+      setLibrary(data.project.renderLibrary ?? []);
       retried.current.delete(format);
       router.refresh();
     } catch {
@@ -377,9 +398,9 @@ export function RenderPanel({ projectId, formats, voice, appearance, avatars, in
             avatar={avatars[format]}
             voice={voice}
             appearance={appearance}
-            link={urls[format]}
-            transparentLink={transparentUrls[format]}
-            transparent={transparentRenders[format]}
+            items={library.filter((item) => item.format === format)}
+            links={urls}
+            onDelete={removeRender}
             disabled={starting !== null || overrideState.busy}
             starting={starting === format}
             onStart={() => start(format)}
@@ -402,19 +423,20 @@ interface RowProps {
   avatar: AvatarVideo | undefined;
   voice: Voice | null;
   appearance: Appearance | null;
-  link: { url: string; downloadUrl: string } | undefined;
-  transparent: ProjectRender | undefined;
-  transparentLink: { url: string; downloadUrl: string } | undefined;
+  items: ProjectRender[];
+  links: RenderLinks;
+  onDelete: (render: ProjectRender) => void;
   disabled: boolean;
   starting: boolean;
   onStart: () => void;
   onVideoError: () => void;
 }
 
-function RenderRow({ format, render, avatar, voice, appearance, link, transparent, transparentLink, disabled, starting, onStart, onVideoError }: RowProps) {
+function RenderRow({ format, render, avatar, voice, appearance, items, links, onDelete, disabled, starting, onStart, onVideoError }: RowProps) {
   const ready = isAvatarReady(avatar, voice, appearance);
-  const stalled = render ? isRenderStalled(render) : false;
-  const pending = render ? isRenderPending(render) && !stalled : false;
+  const active = items.find((item) => isRenderPending(item) && !isRenderStalled(item));
+  const stalled = items.some((item) => isRenderStalled(item));
+  const pending = active !== undefined;
   const stale = render?.state === "done" && isRenderStale(render, avatar, voice, appearance);
   const canStart = ready && !pending && !disabled;
   const primary = !render || stale || render.state === "failed" || stalled;
@@ -428,7 +450,7 @@ function RenderRow({ format, render, avatar, voice, appearance, link, transparen
       ) : (
         <Scissors className="size-4" aria-hidden />
       )}
-      {starting ? "Lancement…" : render ? "Refaire" : "Monter"}
+      {starting ? "Lancement…" : items.length > 0 ? "Nouveau rendu" : "Monter"}
     </button>
   );
 
@@ -441,60 +463,55 @@ function RenderRow({ format, render, avatar, voice, appearance, link, transparen
         </div>
         {!pending && (
           <div className="flex flex-wrap items-center gap-2">
-            {render?.state === "done" && link && (
-              <a href={link.downloadUrl} className={buttonSecondary}>
-                <Download className="size-4" aria-hidden />
-                Télécharger
-              </a>
-            )}
             {button}
           </div>
         )}
       </div>
 
-      {render?.state === "done" && (
-        <div className="border-t border-line p-4">
-          {link ? (
-            <video
-              key={link.url}
-              ref={quietPlayer}
-              controls
-              playsInline
-              preload="metadata"
-              src={link.url}
-              onError={onVideoError}
-              className={`mx-auto w-full rounded-md ${render.backdrop === "transparent" ? "bg-[repeating-conic-gradient(#3a3a3d_0%_25%,#1a1a1c_0%_50%)] bg-size-[20px_20px]" : "bg-surface"} ${ASPECT[format]}`}
-            >
-              Ton navigateur ne lit pas la vidéo.
-            </video>
-          ) : (
-            <p className="flex items-center gap-2 text-sm text-muted">
-              <LoaderCircle className="size-4 animate-spin" aria-hidden />
-              Chargement du lecteur…
-            </p>
-          )}
-        </div>
-      )}
-      {transparent?.state === "done" && transparentLink ? (
-        <div className="border-t border-line p-4">
-          <p className="mb-2 text-xs text-muted">Export transparent · le montage MP4 n&apos;est pas remplacé</p>
-          <video
-            key={transparentLink.url}
-            ref={quietPlayer}
-            controls
-            playsInline
-            preload="metadata"
-            src={transparentLink.url}
-            className={`mx-auto w-full rounded-md bg-[repeating-conic-gradient(#3a3a3d_0%_25%,#1a1a1c_0%_50%)] bg-size-[20px_20px] ${ASPECT[format]}`}
-          >
-            Ton navigateur ne lit pas la vidéo.
-          </video>
-          <a href={transparentLink.downloadUrl} className="mt-2 inline-flex items-center gap-1 text-sm text-muted hover:text-ink">
-            <Download className="size-4" aria-hidden />
-            Télécharger le WebM
-          </a>
-        </div>
-      ) : null}
+      {items.filter((item) => item.state === "done").map((item) => {
+        const link = links[item.renderId];
+        const transparent = item.backdrop === "transparent" || item.storagePath?.endsWith(".webm");
+        const seconds = item.durationSeconds;
+        return (
+          <div key={item.renderId} className="border-t border-line p-4">
+            <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+              <span>{renderBackdropLabel(item)}</span>
+              <span>{renderContainerLabel(item.storagePath)}</span>
+              <span>{formatDate(item.completedAt ?? item.submittedAt)}</span>
+              {typeof seconds === "number" ? <span>{Math.round(seconds)} s</span> : null}
+              {item.sizeBytes !== null ? <span>{formatMegabytes(item.sizeBytes)}</span> : null}
+            </div>
+            {link ? (
+              <video
+                key={link.url}
+                ref={quietPlayer}
+                controls
+                playsInline
+                preload="metadata"
+                src={link.url}
+                onError={onVideoError}
+                className={`mx-auto w-full rounded-md ${transparent ? "bg-[repeating-conic-gradient(#3a3a3d_0%_25%,#1a1a1c_0%_50%)] bg-size-[20px_20px]" : "bg-surface"} ${ASPECT[format]}`}
+              >
+                Ton navigateur ne lit pas la vidéo.
+              </video>
+            ) : (
+              <p className="flex items-center gap-2 text-sm text-muted">
+                <LoaderCircle className="size-4 animate-spin" aria-hidden />
+                Chargement du lecteur…
+              </p>
+            )}
+            <div className="mt-2 flex gap-3 text-sm">
+              {link ? (
+                <a href={link.downloadUrl} className="inline-flex items-center gap-1 text-muted hover:text-ink">
+                  <Download className="size-4" aria-hidden />
+                  Télécharger
+                </a>
+              ) : null}
+              <button type="button" className="text-danger hover:text-ink" onClick={() => onDelete(item)}>Supprimer</button>
+            </div>
+          </div>
+        );
+      })}
     </li>
   );
 }

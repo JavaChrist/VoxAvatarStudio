@@ -22,7 +22,7 @@ export const isValidRenderId = (id: string) => /^[A-Za-z0-9_-]{8,64}$/.test(id);
 export type RenderState = "queued" | "running" | "done" | "failed";
 
 export type { BackdropMode };
-export { SOLID_BACKDROP_DEFAULT, montageLayers, renderContentType, renderOutputPath, solidHex } from "./backdrop";
+export { SOLID_BACKDROP_DEFAULT, collectRenders, isRenderFilePath, montageLayers, renderArchivePath, renderBackdropLabel, renderContainerLabel, renderContentType, renderOutputPath, solidHex } from "./backdrop";
 
 /** Métadonnées enregistrées sur le projet. Le MP4 reste privé dans Storage. */
 export interface ProjectRender {
@@ -40,6 +40,8 @@ export interface ProjectRender {
   storagePath: string | null;
   sizeBytes: number | null;
   renderSeconds: number | null;
+  /** Durée de la vidéo, en secondes. Absente sur un rendu d'avant la bibliothèque. */
+  durationSeconds?: number | null;
   /** Message d'erreur lisible, sans détail technique sensible. */
   error: string | null;
   /**
@@ -92,6 +94,9 @@ export const renderStoragePath = (projectId: string, format: VideoFormat) => ren
 /** Vrai si un rendu tourne (hors rendu bloqué) : il écrit encore dans les fichiers du projet. */
 export const hasActiveRender = (renders: ProjectRenders, now = Date.now()) =>
   Object.values(renders).some((render) => isRenderPending(render) && !isRenderStalled(render, now));
+
+export const hasActiveRenderList = (renders: readonly ProjectRender[], now = Date.now()) =>
+  renders.some((render) => isRenderPending(render) && !isRenderStalled(render, now));
 
 /** Signature utilisée par le dernier rendu lancé : choix proposé par défaut au prochain montage. */
 export const lastSignatureId = (renders: ProjectRenders): string | null =>

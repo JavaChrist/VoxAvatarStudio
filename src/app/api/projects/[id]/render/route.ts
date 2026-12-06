@@ -1,8 +1,8 @@
-import { solidHex, type BackdropMode, type ProjectRenders } from "@/features/projects/render";
+import { isRenderPending, isRenderStalled, solidHex, type BackdropMode } from "@/features/projects/render";
 import { VIDEO_FORMATS, type Project, type VideoFormat } from "@/features/projects/schema";
 import { hasEnv } from "@/server/env";
 import { errorCode } from "@/server/firebase-admin";
-import { getProject, saveRender } from "@/server/projects";
+import { deleteStoredRender, getProject, saveRender } from "@/server/projects";
 import { RENDER_ERROR_STATUS, RenderError, refreshRender, renderUrls, startRender } from "@/server/render";
 import { isVideoBusy, isVoiceBusy, withRenderLock } from "@/server/script-lock";
 import { getSessionUser } from "@/server/session";
@@ -17,7 +17,7 @@ import { getMusic } from "@/server/music";
 export const maxDuration = 60;
 
 type Context = { params: Promise<{ id: string }> };
-type RenderLinks = Partial<Record<VideoFormat, { url: string; downloadUrl: string; expiresAt: string }>>;
+type RenderLinks = Record<string, { url: string; downloadUrl: string; expiresAt: string }>;
 
 const NO_STORE = { "Cache-Control": "private, no-store" };
 
@@ -30,16 +30,6 @@ async function loadProject(uid: string, id: string, scope: string): Promise<Proj
     console.error(`[render] ${scope} project read failed`, errorCode(error));
     return Response.json({ error: "server_error" }, { status: 500 });
   }
-}
-
-/** Liens temporaires des rendus terminés (gratuit). */
-async function links(renders: ProjectRenders, topic: string): Promise<RenderLinks> {
-  const urls: RenderLinks = {};
-  for (const render of Object.values(renders)) {
-    const link = await renderUrls(render, topic);
-    if (link) urls[render.format] = link;
-  }
-  return urls;
 }
 
 /**
@@ -152,24 +142,51 @@ export async function GET(_request: Request, { params }: Context) {
     if (hasEnv("GITHUB_RENDER_TOKEN")) {
       // Si un autre suivi tourne déjà sur ce projet, on renvoie simplement l'état enregistré.
       await withRenderLock(id, async () => {
-        for (const render of [...Object.values(project.renders), ...Object.values(project.transparentRenders)]) {
+        for (const render of project.renderLibrary) {
           const updated = await refreshRender(id, render);
           if (updated) project = await saveRender(id, updated);
         }
       });
+    }
+    const urls: RenderLinks = {};
+    for (const render of project.renderLibrary) {
+      const link = await renderUrls(render, project.topic);
+      if (link) urls[render.renderId] = link;
     }
     return Response.json(
       {
         status: project.status,
         renders: project.renders,
         transparentRenders: project.transparentRenders,
-        urls: await links(project.renders, project.topic),
-        transparentUrls: await links(project.transparentRenders, project.topic),
+        renderLibrary: project.renderLibrary,
+        urls,
       },
       { headers: NO_STORE },
     );
   } catch (error) {
     console.error("[render] poll failed", errorCode(error));
+    return Response.json({ error: "server_error" }, { status: 500 });
+  }
+}
+
+/** Supprime un rendu et son fichier. L'avatar sur fond vert, la voix et les autres rendus restent. */
+export async function DELETE(request: Request, { params }: Context) {
+  const user = await getSessionUser();
+  if (!user) return Response.json({ error: "unauthorized" }, { status: 401 });
+  const { id } = await params;
+  const body = (await request.json().catch(() => null)) as { renderId?: unknown } | null;
+  if (typeof body?.renderId !== "string") return Response.json({ error: "invalid_input" }, { status: 400 });
+  const project = await loadProject(user.uid, id, "delete");
+  if (project instanceof Response) return project;
+  if (!project) return Response.json({ error: "not_found" }, { status: 404 });
+  const render = project.renderLibrary.find((item) => item.renderId === body.renderId);
+  if (!render) return Response.json({ error: "not_found" }, { status: 404 });
+  if (isRenderPending(render) && !isRenderStalled(render)) return Response.json({ error: "already_running" }, { status: 409 });
+  try {
+    await deleteStoredRender(id, render);
+    return Response.json({ project: await getProject(user.uid, id) }, { headers: NO_STORE });
+  } catch (error) {
+    console.error("[render] delete failed", errorCode(error));
     return Response.json({ error: "server_error" }, { status: 500 });
   }
 }

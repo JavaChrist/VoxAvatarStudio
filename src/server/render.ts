@@ -5,6 +5,7 @@ import {
   isRenderStalled,
   montageLayers,
   renderContentType,
+  renderArchivePath,
   renderOutputPath,
   SOLID_BACKDROP_DEFAULT,
   solidHex,
@@ -212,8 +213,8 @@ export async function startRender(
   }
   if (!(voice.durationSeconds > 0 && voice.durationSeconds <= MAX_SECONDS)) throw new RenderError("too_long", "durée hors limite");
   const transparent = backdrop.mode === "transparent";
-  const current = (transparent ? project.transparentRenders : project.renders)[format];
-  if (current && isRenderPending(current) && !isRenderStalled(current)) {
+  const current = project.renderLibrary.find((item) => item.format === format && isRenderPending(item) && !isRenderStalled(item));
+  if (current) {
     throw new RenderError("already_running", "rendu déjà en cours");
   }
 
@@ -246,6 +247,7 @@ export async function startRender(
       music: !transparent && music ? await snapshotMusic(renderId, music) : null,
       inserts: transparent ? [] : await snapshotInserts(renderId, project, voice),
       shots: transparent ? [] : renderShots(project, voice),
+      outputPath: renderArchivePath(project.id, renderId, backdrop.mode),
     };
     await adminBucket()
       .file(jobPath(renderId))
@@ -274,7 +276,8 @@ export async function startRender(
     avatarCompletedAt: avatar.completedAt,
     submittedAt: new Date().toISOString(),
     completedAt: null,
-    storagePath: null,
+    storagePath: renderArchivePath(project.id, renderId, backdrop.mode),
+    durationSeconds: voice.durationSeconds,
     sizeBytes: null,
     renderSeconds: null,
     error: null,
@@ -395,7 +398,7 @@ export async function refreshRender(projectId: string, render: ProjectRender): P
   const result = await readResult(render.renderId);
 
   if (result?.state === "done") {
-    const expected = renderOutputPath(projectId, render.format, render.backdrop);
+    const expected = render.storagePath ?? renderOutputPath(projectId, render.format, render.backdrop);
     // Le chemin vient d'un fichier écrit par le workflow : on n'accepte que celui attendu pour ce projet et ce format.
     if (result.outputPath !== expected) return failed(render, "Le rendu a renvoyé un fichier inattendu.");
     await cleanupJob(render.renderId);

@@ -1,6 +1,6 @@
 # VoxAvatar Studio — état et reprise
 
-Dernière mise à jour : 6 décembre 2026, LOT CHRIS 02B validé par Christian et Léo, mis en production. Retour arrière immédiat : `dpl_CNQTH5j6nmRP92avTjKTMnwm82VD` (`89f5fb5`). Le LOT CHRIS 03 n'est pas commencé. La recette manuelle reste à faire.
+Dernière mise à jour : 6 décembre 2026, LOT CHRIS 02C validé par Léo, commit isolé, push en attente de Christian. La production et le retour arrière restent `57b7d90`. Le LOT CHRIS 03 n'est pas commencé.
 
 ## Décisions retenues (LOT 00, validées par Léo, en attente de Christian)
 
@@ -162,6 +162,12 @@ Le mode Transparent reste Chris seul, sans incrustation. Le damier derrière le 
 
 Validé par Christian et Léo le 6 décembre 2026. Aucune génération payante. Retour arrière immédiat : `dpl_CNQTH5j6nmRP92avTjKTMnwm82VD` (`89f5fb5`).
 
+## LOT CHRIS 02C — plusieurs rendus
+
+Un nouveau montage réécrivait `projects/{id}/render-9x16.mp4` et remplaçait la fiche du format. Chaque nouveau rendu va dans `projects/{id}/renders/{renderId}.mp4` ou `.webm`. Les montages déjà produits gardent leur chemin. La liste du projet montre le fond, le HEX ou le nom du décor, MP4 ou WebM, la date, la durée et la taille. Lecture, téléchargement et suppression sont individuels. Supprimer un rendu n'efface pas l'avatar sur fond vert, la voix, ni les autres rendus. La vidéo Kling et la voix ne sont pas régénérées.
+
+Validé techniquement par Léo le 6 décembre 2026. Le push attend l'autorisation de Christian. Aucune génération payante, aucune migration. Retour arrière : `57b7d90`.
+
 ## Suite
 
-Attendre la recette manuelle de Christian et Léo. Le LOT CHRIS 03 n'est pas commencé.
+Attendre l'autorisation de Christian pour pousser le LOT CHRIS 02C, puis la recette manuelle de Christian et Léo. Le LOT CHRIS 03 n'est pas commencé.
