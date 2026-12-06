@@ -1,5 +1,5 @@
 // Règles d'affichage de la bibliothèque de projets. Aucun accès réseau.
-import { folderNameKey, type Folder } from "./organization.ts";
+import { MAX_FOLDER_DEPTH, canPlaceFolder, folderNameKey, levelsBelow, type Folder } from "./organization.ts";
 import type { DurationPreset, ProjectStatus, Tone, VideoFormat } from "./schema";
 
 /** Carte légère : pas de script, de voix, d'avatar ni de rendu. */
@@ -111,6 +111,14 @@ export function breadcrumb(folderId: string, folders: readonly Pick<Folder, "id"
     cursor = folder.parentId;
   }
   return chain.reverse();
+}
+
+/** Destination d'un dossier glissé : refuse un cycle, un parent inconnu et une profondeur qui entraîne les descendants. */
+export function folderDropAllowed(dragId: string, parentId: string | null, folders: readonly Pick<Folder, "id" | "parentId">[]): boolean {
+  const placed = canPlaceFolder(dragId, parentId, new Map(folders.map((folder) => [folder.id, folder.parentId])));
+  if (!placed.ok) return false;
+  const nodes = folders.map((folder) => ({ id: folder.id, parentId: folder.parentId, name: "" }));
+  return placed.depth + levelsBelow(dragId, nodes) <= MAX_FOLDER_DEPTH;
 }
 
 export function childFolders<T extends Pick<Folder, "id" | "parentId" | "name">>(folders: readonly T[], parentId: string | null): T[] {

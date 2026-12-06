@@ -1,6 +1,6 @@
 # VoxAvatar Studio — état et reprise
 
-Dernière mise à jour : 6 décembre 2026, LOT 00E. Commits locaux : 00A `236cf1d`, 00B `64ca0dd`, 00C `7d48287`, 00D `24e098f`. Aucun push.
+Dernière mise à jour : 6 décembre 2026, fin du LOT 00F. Commits : 00A `236cf1d`, 00B `64ca0dd`, 00C `7d48287`, 00D `24e098f`, 00E `5f8c348`. Le LOT 00F est commité dans ce lot. Aucun push. Le développement s’arrête ici.
 
 ## Décisions retenues (LOT 00, validées par Léo, en attente de Christian)
 
@@ -24,7 +24,8 @@ Dernière mise à jour : 6 décembre 2026, LOT 00E. Commits locaux : 00A `236cf1
 | 00B | Commit local `64ca0dd`, non poussé | API dossiers. Transactions Firestore reportées au LOT 00G. |
 | 00C | Commit local `7d48287`, non poussé | Déplacement de projets. Tests unitaires. Firestore réel au 00G. |
 | 00D | Commit local `24e098f`, non poussé | Interface. Pas de vérification visuelle : Firebase Production. |
-| 00E | Commit local de ce lot, non poussé | Favoris et archives. Tests unitaires. Pas d’écriture Firestore. |
+| 00E | Commit local `5f8c348`, non poussé | Favoris et archives. Tests unitaires. |
+| 00F | Commit local de ce lot, non poussé | Glisser-déposer natif, sans dépendance nouvelle. Menus conservés. |
 | 00E | Pas commencé | Favoris, archivage, restauration. |
 | 00F | Pas commencé | Glisser-déposer. |
 | CHRIS 01 | Audit seulement | Avatar web plein pied. Hors de ce chantier. |
@@ -99,6 +100,14 @@ Contrôles : 24 tests unitaires, lint, TypeScript, secrets, build OK. Aucune vé
 
 `POST /api/projects/flags` avec `favorite` ou `archived`. La transaction ne touche ni `folderId`, ni les médias, ni la génération. 27 tests unitaires. Lint, TypeScript, secrets, build OK. Aucune transaction Firestore exécutée.
 
-## Prochaine étape
+## LOT 00F — glisser-déposer
 
-LOT 00F. Aucun push. Tests Firestore réels au LOT 00G.
+Déplacement natif HTML d’un projet, d’une sélection, ou d’un dossier. Les destinations interdites ne reçoivent pas le dépôt. Si l’API refuse, la liste n’a pas été modifiée localement : elle reste celle du serveur. Les menus et modales restent utilisables au clavier et au toucher. Aucune dépendance ajoutée.
+
+`folderDropAllowed` est couvert par un test unitaire. Le geste lui-même n’a pas été rejoué dans un navigateur, pour ne pas écrire dans Firebase Production.
+
+## Arrêt
+
+Les lots 00D, 00E et 00F sont livrés localement. Ne pas pousser, ne pas déployer, ne pas commencer le LOT 00G ni les lots Chris. Attendre Christian et Léo.
+
+Vérifications reportées au LOT 00G : transactions Firestore réelles, concurrence entre déplacement, création et suppression, et passage visuel de l’interface sur ordinateur et mobile.

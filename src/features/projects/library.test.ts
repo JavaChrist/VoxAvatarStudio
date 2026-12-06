@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { breadcrumb, directCounts, projectsInView, selectionWithin, visibleProjects, type ProjectCard } from "./library.ts";
+import { breadcrumb, directCounts, folderDropAllowed, projectsInView, selectionWithin, visibleProjects, type ProjectCard } from "./library.ts";
 
 const card = (patch: Partial<ProjectCard> & Pick<ProjectCard, "id" | "topic">): ProjectCard => ({
   tone: "pedagogique",
@@ -46,6 +46,16 @@ describe("vues, recherche et compteurs", () => {
     const sorted = visibleProjects(projects, { kind: "all" }, "", "all", "createdAt", "desc");
     assert.deepEqual(sorted.map((item) => item.id), ["ete", "libre"]);
     assert.deepEqual(selectionWithin(["ete", "vieux"], ["ete", "libre"], "libre"), ["ete", "libre"]);
+  });
+
+  it("refuse de déposer un dossier sur lui-même ou sur son descendant, et accepte la racine", () => {
+    const folders = [
+      { id: "racine", parentId: null },
+      { id: "enfant", parentId: "racine" },
+    ];
+    assert.equal(folderDropAllowed("racine", "enfant", folders), false);
+    assert.equal(folderDropAllowed("racine", "racine", folders), false);
+    assert.equal(folderDropAllowed("enfant", null, folders), true);
   });
 
   it("construit le fil d'Ariane de la racine vers le dossier", () => {

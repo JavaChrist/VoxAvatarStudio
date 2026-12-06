@@ -13,6 +13,7 @@ import {
   breadcrumb,
   childFolders,
   directCounts,
+  folderDropAllowed,
   selectionWithin,
   visibleProjects,
   type LibraryView,
@@ -94,6 +95,8 @@ export function ProjectLibrary({ initialProjects, initialFolders }: { initialPro
   const [railOpen, setRailOpen] = useState(false);
   const [moveTarget, setMoveTarget] = useState<string>("");
   const [moving, setMoving] = useState(false);
+  const [drag, setDrag] = useState<{ kind: "projects"; ids: string[] } | { kind: "folder"; id: string } | null>(null);
+  const [over, setOver] = useState<string | null>(null);
 
   const counts = useMemo(() => directCounts(projects), [projects]);
   const visible = useMemo(() => visibleProjects(projects, view, query, status, sortKey, direction), [projects, view, query, status, sortKey, direction]);
@@ -183,10 +186,9 @@ export function ProjectLibrary({ initialProjects, initialFolders }: { initialPro
     refresh();
   };
 
-  const moveProjects = async (ids: string[]) => {
+  const moveProjects = async (ids: string[], folderId = moveTarget === "" ? null : moveTarget) => {
     if (ids.length === 0 || moving) return;
     setMoving(true);
-    const folderId = moveTarget === "" ? null : moveTarget;
     const response = await fetch("/api/projects/move", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -194,12 +196,42 @@ export function ProjectLibrary({ initialProjects, initialFolders }: { initialPro
     });
     setMoving(false);
     if (!response.ok) {
+      setDrag(null);
+      setOver(null);
       await modal.error({ title: "Classement refusé", body: await apiError(response, "Les projets n'ont pas été déplacés.") });
       return;
     }
     setSelected([]);
     setMenu(null);
+    setDrag(null);
+    setOver(null);
     refresh();
+  };
+
+  const endDrag = () => {
+    setDrag(null);
+    setOver(null);
+  };
+
+  const dropAllowed = (target: string) => {
+    if (!drag) return false;
+    if (drag.kind === "projects") return target === "unsorted" || folders.some((folder) => folder.id === target);
+    return folderDropAllowed(drag.id, target === "root" || target === "unsorted" ? null : target, folders);
+  };
+
+  const onDropTarget = async (target: string) => {
+    if (!drag || !dropAllowed(target)) {
+      endDrag();
+      return;
+    }
+    const current = drag;
+    endDrag();
+    if (current.kind === "projects") {
+      await moveProjects(current.ids, target === "unsorted" ? null : target);
+      return;
+    }
+    const folder = folders.find((item) => item.id === current.id);
+    if (folder) await moveFolder(folder, target === "root" || target === "unsorted" ? null : target);
   };
 
   const applyFlags = async (ids: string[], patch: { favorite?: boolean; archived?: boolean }, confirmation?: { title: string; body: string }) => {
@@ -226,11 +258,29 @@ export function ProjectLibrary({ initialProjects, initialFolders }: { initialPro
       const active = view.kind === "folder" && view.id === folder.id;
       return (
         <div key={folder.id}>
-          <div className={`flex items-center gap-1 rounded-md pr-1 ${active ? "bg-hover text-ink" : "text-muted"}`}>
+          <div
+            className={`flex items-center gap-1 rounded-md pr-1 ${over === folder.id ? "bg-hover ring-1 ring-accent" : ""} ${active ? "text-ink" : "text-muted"}`}
+            onDragOver={(event) => {
+              if (!dropAllowed(folder.id)) return;
+              event.preventDefault();
+              setOver(folder.id);
+            }}
+            onDrop={(event) => {
+              event.preventDefault();
+              void onDropTarget(folder.id);
+            }}
+          >
             <button type="button" className="grid size-7 place-items-center rounded-md hover:text-ink" aria-label={open ? "Replier" : "Déplier"} onClick={() => toggleOpen(folder.id)} disabled={children.length === 0}>
               <ChevronRight className={`size-3.5 transition-transform ${open ? "rotate-90" : ""} ${children.length === 0 ? "opacity-0" : ""}`} aria-hidden />
             </button>
-            <button type="button" className="flex min-w-0 flex-1 items-center gap-2 py-1.5 text-left text-sm hover:text-ink" style={{ paddingLeft: depth ? 0 : undefined }} onClick={() => chooseView({ kind: "folder", id: folder.id })}>
+            <button
+              type="button"
+              draggable
+              className="flex min-w-0 flex-1 items-center gap-2 py-1.5 text-left text-sm hover:text-ink"
+              onClick={() => chooseView({ kind: "folder", id: folder.id })}
+              onDragStart={() => setDrag({ kind: "folder", id: folder.id })}
+              onDragEnd={endDrag}
+            >
               <Folder className="size-4 shrink-0" aria-hidden />
               <span className="truncate">{folder.name}</span>
               <span className="ml-auto text-xs text-quiet">{counts.get(folder.id) ?? 0}</span>
@@ -265,12 +315,40 @@ export function ProjectLibrary({ initialProjects, initialFolders }: { initialPro
           ["archives", "Archives"],
         ] as const
       ).map(([kind, label]) => (
-        <button key={kind} type="button" className={`rounded-md px-3 py-2 text-left text-sm ${view.kind === kind ? "bg-hover text-ink" : "text-muted hover:text-ink"}`} onClick={() => chooseView({ kind })}>
+        <button
+          key={kind}
+          type="button"
+          className={`rounded-md px-3 py-2 text-left text-sm ${over === kind ? "ring-1 ring-accent" : ""} ${view.kind === kind ? "bg-hover text-ink" : "text-muted hover:text-ink"}`}
+          onClick={() => chooseView({ kind })}
+          onDragOver={(event) => {
+            if (kind !== "unsorted" || !dropAllowed("unsorted")) return;
+            event.preventDefault();
+            setOver("unsorted");
+          }}
+          onDrop={(event) => {
+            if (kind !== "unsorted") return;
+            event.preventDefault();
+            void onDropTarget("unsorted");
+          }}
+        >
           {label}
         </button>
       ))}
       <div className="mt-4 flex items-center justify-between px-3">
-        <p className="text-xs tracking-wide text-quiet uppercase">Dossiers</p>
+        <p
+          className={`text-xs tracking-wide text-quiet uppercase ${over === "root" ? "text-accent" : ""}`}
+          onDragOver={(event) => {
+            if (!dropAllowed("root")) return;
+            event.preventDefault();
+            setOver("root");
+          }}
+          onDrop={(event) => {
+            event.preventDefault();
+            void onDropTarget("root");
+          }}
+        >
+          Dossiers
+        </p>
         <button type="button" className="text-muted hover:text-accent" aria-label="Nouveau dossier" onClick={() => createFolder(view.kind === "folder" ? view.id : null)}>
           <FolderPlus className="size-4" aria-hidden />
         </button>
@@ -390,7 +468,13 @@ export function ProjectLibrary({ initialProjects, initialFolders }: { initialPro
                 Affichés
               </li>
               {visible.map((project) => (
-                <li key={project.id} className="flex items-center gap-3 px-4 py-3">
+                <li
+                key={project.id}
+                draggable
+                className="flex items-center gap-3 px-4 py-3"
+                onDragStart={() => setDrag({ kind: "projects", ids: chosen.includes(project.id) ? chosen : [project.id] })}
+                onDragEnd={endDrag}
+              >
                   <input type="checkbox" aria-label={`Sélectionner ${project.topic}`} checked={chosen.includes(project.id)} onChange={() => setSelected(selectionWithin(selected, visibleIds, project.id))} />
                   <Link href={`/projets/${project.id}`} className="min-w-0 flex-1">
                     <p className="flex items-center gap-2 truncate text-sm font-medium">
