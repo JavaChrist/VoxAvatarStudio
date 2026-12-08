@@ -1,0 +1,24 @@
+{
+  "bucket": "voxavatarstudio.firebasestorage.app",
+  "readAt": "2026-12-08T17:50:00.000Z",
+  "before": {
+    "origin": [
+      "https://vox-avatar-studio.vercel.app",
+      "http://localhost:3000"
+    ],
+    "method": ["PUT"],
+    "responseHeader": ["Content-Type"],
+    "maxAgeSeconds": 3600
+  },
+  "after": {
+    "origin": [
+      "https://vox-avatar-studio.vercel.app",
+      "http://localhost:3000",
+      "https://vox-avatar-studio-git-feat-montage-0-c3a0bd-javachrist-projects.vercel.app"
+    ],
+    "method": ["PUT"],
+    "responseHeader": ["Content-Type"],
+    "maxAgeSeconds": 3600
+  },
+  "note": "Ajout unique de l'origine Preview exacte, origines existantes conservées. Aucun joker *, aucune autre règle."
+}

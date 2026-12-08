@@ -1,4 +1,12 @@
-import { announcedImportKind, IMPORT_ERROR_LABELS, maxBytesForKind } from "./imports.ts";
+import {
+  IMPORT_ERROR_LABELS,
+  announcedImportKind,
+  maxBytesForKind,
+  sniffBytesForKind,
+  sniffImportContent,
+  type ImportContentType,
+  type ImportKind,
+} from "./imports.ts";
 
 export interface ImportProgress {
   fileName: string;
@@ -25,6 +33,28 @@ async function fileDuration(file: File, kind: "video" | "audio" | "image"): Prom
   }
 }
 
+async function sniffFile(file: File): Promise<ImportContentType | null> {
+  const kindHint = announcedImportKind(file.type);
+  const bytes = new Uint8Array(await file.slice(0, sniffBytesForKind(kindHint ?? "video")).arrayBuffer());
+  return sniffImportContent(bytes);
+}
+
+function putFile(url: string, file: File, contentType: string, onPercent: (percent: number) => void): Promise<"ok" | "upload_failed" | "upload_blocked"> {
+  return new Promise((resolve) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", url);
+    xhr.setRequestHeader("Content-Type", contentType);
+    xhr.upload.onprogress = (event) => {
+      if (!event.lengthComputable) return;
+      onPercent(Math.round((event.loaded / event.total) * 90));
+    };
+    xhr.onload = () => resolve(xhr.status >= 200 && xhr.status < 300 ? "ok" : "upload_failed");
+    xhr.onerror = () => resolve("upload_blocked");
+    xhr.onabort = () => resolve("upload_blocked");
+    xhr.send(file);
+  });
+}
+
 export async function importLocalFiles(
   projectId: string,
   files: FileList | File[],
@@ -36,42 +66,42 @@ export async function importLocalFiles(
   let imported = 0;
   const errors: string[] = [];
   for (const [index, file] of list.entries()) {
-    const kind = announcedImportKind(file.type);
-    if (!kind) {
+    const sniffed = await sniffFile(file).catch(() => null);
+    const kind: ImportKind | null = sniffed
+      ? sniffed.startsWith("video/")
+        ? "video"
+        : sniffed.startsWith("image/")
+          ? "image"
+          : "audio"
+      : announcedImportKind(file.type);
+    if (!kind || !sniffed) {
       rows[index] = { fileName: file.name, percent: 0, error: IMPORT_ERROR_LABELS.file_invalid };
       onProgress([...rows]);
-      errors.push(`${file.name} : type refusé`);
+      errors.push(`${file.name} : ${IMPORT_ERROR_LABELS.file_invalid}`);
       continue;
     }
     if (file.size > maxBytesForKind(kind)) {
       rows[index] = { fileName: file.name, percent: 0, error: IMPORT_ERROR_LABELS.file_too_large };
       onProgress([...rows]);
-      errors.push(`${file.name} : trop lourd`);
+      errors.push(`${file.name} : ${IMPORT_ERROR_LABELS.file_too_large}`);
       continue;
     }
     try {
       const prepared = await fetch(`/api/projects/${projectId}/imports/uploads`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ contentType: file.type, size: file.size }),
+        body: JSON.stringify({ contentType: sniffed, size: file.size }),
       });
+      if (prepared.status === 401) throw new Error("unauthorized");
       const prep = await prepared.json().catch(() => null);
       if (!prepared.ok || !prep?.url || !prep?.uploadId) {
         throw new Error(typeof prep?.error === "string" ? prep.error : "server_error");
       }
-      await new Promise<void>((resolve, reject) => {
-        const xhr = new XMLHttpRequest();
-        xhr.open("PUT", prep.url);
-        xhr.setRequestHeader("Content-Type", file.type);
-        xhr.upload.onprogress = (event) => {
-          if (!event.lengthComputable) return;
-          rows[index] = { fileName: file.name, percent: Math.round((event.loaded / event.total) * 90) };
-          onProgress([...rows]);
-        };
-        xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error("upload_missing")));
-        xhr.onerror = () => reject(new Error("upload_missing"));
-        xhr.send(file);
+      const put = await putFile(prep.url, file, sniffed, (percent) => {
+        rows[index] = { fileName: file.name, percent };
+        onProgress([...rows]);
       });
+      if (put !== "ok") throw new Error(put);
       const durationSeconds = await fileDuration(file, kind);
       const done = await fetch(`/api/projects/${projectId}/imports`, {
         method: "POST",
@@ -79,13 +109,15 @@ export async function importLocalFiles(
         body: JSON.stringify({
           uploadId: prep.uploadId,
           fileName: file.name,
-          contentType: file.type,
+          contentType: sniffed,
           durationSeconds,
         }),
       });
+      if (done.status === 401) throw new Error("unauthorized");
       if (!done.ok) {
         const body = await done.json().catch(() => null);
-        throw new Error(typeof body?.error === "string" ? body.error : "server_error");
+        const code = typeof body?.error === "string" ? body.error : "finalize_failed";
+        throw new Error(code === "upload_missing" ? "upload_missing" : code);
       }
       imported += 1;
       rows[index] = { fileName: file.name, percent: 100 };

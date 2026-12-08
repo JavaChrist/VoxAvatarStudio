@@ -2,9 +2,9 @@
 
 import type { MediaLibraryItem } from "@/features/projects/media";
 import { BACKGROUND_TRANSITIONS, TIMELINE_FPS, type TimelineItem } from "@/features/projects/timeline";
-import { type MontageDraft } from "@/features/montage/edit";
+import { snapStart, type MontageDraft } from "@/features/montage/edit";
 import { mediaTitle } from "@/features/montage/library-groups";
-import { clock } from "@/features/montage/time";
+import { clock, displaySeconds } from "@/features/montage/time";
 import { buttonSecondary } from "@/ui/buttons";
 import { inputClass } from "@/ui/fields";
 import { Select } from "@/ui/Select";
@@ -124,15 +124,15 @@ function ItemFields({
       </p>
       <label className="text-[11px] text-muted">
         Position (s)
-        <input type="number" min={0} step={1 / TIMELINE_FPS} value={item.start} className={`${inputClass} mt-1`} onChange={(event) => onItem({ ...item, start: Number(event.target.value) })} />
+        <input type="number" min={0} step={0.01} value={displaySeconds(item.start)} className={`${inputClass} mt-1`} onChange={(event) => onItem({ ...item, start: snapStart(Number(event.target.value)) })} />
       </label>
       <label className="text-[11px] text-muted">
         Durée (s)
         <input
           type="number"
           min={1 / TIMELINE_FPS}
-          step={1 / TIMELINE_FPS}
-          value={item.durationSeconds}
+          step={0.01}
+          value={displaySeconds(item.durationSeconds)}
           className={`${inputClass} mt-1`}
           onChange={(event) => {
             const durationSeconds = Number(event.target.value);
@@ -149,8 +149,8 @@ function ItemFields({
             <input
               type="number"
               min={0}
-              step={1 / TIMELINE_FPS}
-              value={item.trim?.start ?? 0}
+              step={0.01}
+              value={displaySeconds(item.trim?.start ?? 0)}
               className={`${inputClass} mt-1`}
               onChange={(event) => {
                 const start = Number(event.target.value);
@@ -163,8 +163,8 @@ function ItemFields({
             <input
               type="number"
               min={0}
-              step={1 / TIMELINE_FPS}
-              value={item.trim?.end ?? item.durationSeconds}
+              step={0.01}
+              value={displaySeconds(item.trim?.end ?? item.durationSeconds)}
               className={`${inputClass} mt-1`}
               onChange={(event) => {
                 const end = Number(event.target.value);

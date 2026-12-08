@@ -66,11 +66,25 @@ export function isImportVideoType(value: unknown): value is ImportVideoType {
   return typeof value === "string" && (IMPORT_VIDEO_TYPES as readonly string[]).includes(value);
 }
 
+/** Normalise le type annoncé par le navigateur (alias Windows, codecs). */
+export function normalizeAnnouncedType(raw: string): string {
+  const value = raw.toLowerCase().split(";")[0]?.trim() ?? "";
+  if (value === "audio/mp3" || value === "audio/x-mp3" || value === "audio/x-mpeg") return "audio/mpeg";
+  if (value === "image/jpg") return "image/jpeg";
+  return value;
+}
+
 export function announcedImportKind(contentType: string): ImportKind | null {
-  if (isImportVideoType(contentType)) return "video";
-  if (contentType === "image/png" || contentType === "image/jpeg" || contentType === "image/webp") return "image";
-  if (contentType === "audio/mpeg" || contentType === "audio/mp4" || contentType === "audio/wav") return "audio";
+  const type = normalizeAnnouncedType(contentType);
+  if (isImportVideoType(type)) return "video";
+  if (type === "image/png" || type === "image/jpeg" || type === "image/webp") return "image";
+  if (type === "audio/mpeg" || type === "audio/mp4" || type === "audio/wav") return "audio";
   return null;
+}
+
+/** Type réel d'après les octets, sans se fier au nom de fichier. */
+export function sniffImportContent(bytes: Uint8Array): ImportContentType | null {
+  return detectInsertType(bytes) ?? detectVideoType(bytes) ?? detectMusicType(bytes);
 }
 
 export function maxBytesForKind(kind: ImportKind): number {
@@ -102,23 +116,25 @@ function detectVideoType(bytes: Uint8Array): ImportVideoType | null {
 }
 
 export function detectImportType(bytes: Uint8Array, announced: string): ImportContentType | null {
+  const sniffed = sniffImportContent(bytes);
+  if (!sniffed) return null;
   const kind = announcedImportKind(announced);
-  if (!kind) return null;
-  if (kind === "image") {
-    const type = detectInsertType(bytes);
-    return type === announced ? type : type;
-  }
+  if (!kind) return sniffed;
+  if (kind === "image") return sniffed.startsWith("image/") ? sniffed : null;
   if (kind === "audio") {
-    const type = detectMusicType(bytes);
-    if (!type) return null;
-    if (announced === "audio/mp4" && type !== "audio/mp4") return null;
-    return type;
+    if (!sniffed.startsWith("audio/")) return null;
+    const normalized = normalizeAnnouncedType(announced);
+    if (normalized === "audio/mp4" && sniffed !== "audio/mp4") return null;
+    return sniffed;
   }
-  const type = detectVideoType(bytes);
-  if (!type) return null;
-  if (announced === "video/webm" && type !== "video/webm") return null;
-  if (announced === "video/mp4" && type !== "video/mp4") return null;
-  return type;
+  if (kind === "video") {
+    if (sniffed !== "video/mp4" && sniffed !== "video/webm") return null;
+    const normalized = normalizeAnnouncedType(announced);
+    if (normalized === "video/webm" && sniffed !== "video/webm") return null;
+    if (normalized === "video/mp4" && sniffed !== "video/mp4") return null;
+    return sniffed;
+  }
+  return null;
 }
 
 export function importStoragePath(projectId: string, importId: string, contentType: ImportContentType): string {
@@ -149,6 +165,10 @@ export const IMPORT_ERROR_LABELS: Record<string, string> = {
   invalid_input: "Fichier refusé.",
   file_invalid: "Ce type de fichier n'est pas accepté. Utilise MP4, WebM, PNG, JPG, WebP, MP3, WAV ou M4A.",
   file_too_large: "Fichier trop lourd. 100 Mo pour une vidéo, 10 Mo pour une image, 20 Mo pour un audio.",
-  upload_missing: "L'envoi n'est pas arrivé. Réessaie.",
+  upload_failed: "Le stockage a refusé l'envoi (réponse HTTP). Réessaie.",
+  upload_blocked: "L'envoi vers le stockage a été interrompu. Vérifie ta connexion et réessaie.",
+  upload_missing: "Le fichier n'est pas arrivé dans la zone d'attente. Réessaie l'import.",
+  finalize_failed: "La déclaration du fichier a échoué. Réessaie.",
+  network: "La connexion au serveur a échoué. Vérifie ta connexion et réessaie.",
   server_error: "Import impossible pour le moment.",
 };

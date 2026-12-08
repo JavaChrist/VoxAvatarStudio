@@ -25,3 +25,8 @@ export function diagnoseResolve(status: ResolveStatus): { title: string; body: s
 export function diagnoseVoiceStale(stale: boolean | undefined): string | null {
   return stale ? "Cette voix est périmée par rapport au script du projet source. Elle n'est pas régénérée." : null;
 }
+
+export function diagnoseLibraryItem(reason: string | undefined): { title: string; body: string } | null {
+  if (!reason) return null;
+  return { title: "Média non utilisable", body: reason };
+}

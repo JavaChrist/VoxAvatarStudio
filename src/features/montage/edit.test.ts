@@ -19,7 +19,10 @@ import type { MediaLibraryItem } from "../projects/media.ts";
 import { diagnoseResolve } from "./diagnostics.ts";
 import {
   applyItem,
+  applyItemDiagnosed,
   clipFromLibraryItem,
+  diagnosePlace,
+  nextVideoStart,
   draftFromProject,
   draftToPayload,
   duplicateItem,
@@ -105,6 +108,10 @@ describe("éléments v2", () => {
     const a = videoEl("a", 5, 0);
     const overlap = applyItem([a], videoEl("b", 5, 2));
     assert.equal(overlap, null);
+    assert.equal(diagnosePlace([a], videoEl("b", 5, 2))?.code, "overlap");
+    assert.equal(nextVideoStart([a]), 5);
+    const placed = applyItemDiagnosed([a], { ...videoEl("b", 5, 2), start: nextVideoStart([a]) });
+    assert.equal(placed.ok, true);
     const img1 = { id: "i1", track: "image" as const, type: "image" as const, start: 0, durationSeconds: 4, volume: 100, media };
     const img2 = { id: "i2", track: "image" as const, type: "image" as const, start: 1, durationSeconds: 4, volume: 100, media };
     assert.ok(applyItem([img1], img2));
@@ -138,6 +145,9 @@ describe("éléments v2", () => {
       media,
     }));
     assert.equal(applyItem(many, { ...many[0]!, id: "x" }), null);
+    const over = applyItemDiagnosed(many, { ...many[0]!, id: "x" });
+    assert.equal(over.ok, false);
+    if (!over.ok) assert.equal(over.issue.code, "item_limit");
     const stretched = setItemDuration(videoEl("a", 2), TIMELINE_MAX_SECONDS + 1);
     assert.ok(stretched);
     assert.equal(updateItem([videoEl("a", 2)], "a", stretched), null);

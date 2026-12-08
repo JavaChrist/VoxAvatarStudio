@@ -71,6 +71,8 @@ export interface MediaLibraryItem {
   signatureId?: string;
   /** Uniquement si le rendu l'a déclaré. */
   transparent?: boolean;
+  /** Présent si le MediaRef ne peut pas être résolu (chemin illisible). L'élément reste listé, non collable. */
+  unusableReason?: string;
 }
 
 export interface MediaLibraryResponse {
@@ -138,8 +140,13 @@ interface DeclaredMedia {
   voiceStale?: boolean;
 }
 
-function mediaRef(projectId: string, storagePath: string): MediaRef {
-  return { kind: "ref", projectId, storagePath };
+function declaredRef(projectId: string, storagePath: string): { media?: MediaRef; unusableReason?: string } {
+  const issues: string[] = [];
+  const media = readMediaRef({ kind: "ref", projectId, storagePath }, issues, "média");
+  if (!media) {
+    return { unusableReason: issues[0] ?? "Ce chemin de fichier n'est pas une référence utilisable." };
+  }
+  return { media };
 }
 
 function nameFr(a: string, b: string) {
@@ -243,11 +250,12 @@ function projectItems(project: Project): MediaLibraryItem[] {
   const items: MediaLibraryItem[] = [];
   const voice = project.voice;
   if (voice) {
+    const ref = declaredRef(project.id, voice.storagePath);
     items.push({
       id: `voice:${project.id}`,
       category: "voice",
       label: `Voix · ${topic}`,
-      clipTypes: ["audio"],
+      clipTypes: ref.media ? ["audio"] : [],
       presence: "declared",
       referenceStability: "replaceable",
       timelineRoles: [],
@@ -257,17 +265,18 @@ function projectItems(project: Project): MediaLibraryItem[] {
       archived,
       voiceStale: isVoiceStale(voice, project.script),
       durationSeconds: voice.durationSeconds,
-      media: mediaRef(project.id, voice.storagePath),
+      ...ref,
     });
   }
   for (const format of VIDEO_FORMATS) {
     const avatar = project.avatars[format];
     if (!avatar || avatar.state !== "done" || !avatar.storagePath) continue;
+    const ref = declaredRef(project.id, avatar.storagePath);
     items.push({
       id: `avatar:${project.id}:${format}`,
       category: "avatar",
       label: `Chris ${format} · ${topic}`,
-      clipTypes: ["video"],
+      clipTypes: ref.media ? ["video"] : [],
       presence: "declared",
       referenceStability: "replaceable",
       timelineRoles: [],
@@ -276,18 +285,19 @@ function projectItems(project: Project): MediaLibraryItem[] {
       sourceProjectTopic: topic,
       archived,
       durationSeconds: avatar.durationSeconds,
-      media: mediaRef(project.id, avatar.storagePath),
+      ...ref,
     });
   }
   const scenes = Object.keys(project.inserts).sort((a, b) => Number(a) - Number(b));
   for (const scene of scenes) {
     const insert = project.inserts[scene];
     if (!insert) continue;
+    const ref = declaredRef(project.id, insert.storagePath);
     items.push({
       id: `insert:${project.id}:${scene}`,
       category: "insert",
       label: `Image scène ${Number(scene) + 1} · ${topic}`,
-      clipTypes: ["image"],
+      clipTypes: ref.media ? ["image"] : [],
       presence: "declared",
       referenceStability: "distinct_path",
       timelineRoles: [],
@@ -295,16 +305,17 @@ function projectItems(project: Project): MediaLibraryItem[] {
       sourceProjectId: project.id,
       sourceProjectTopic: topic,
       archived,
-      media: mediaRef(project.id, insert.storagePath),
+      ...ref,
     });
   }
   const logo = project.signatureOverride?.logo;
   if (logo) {
+    const ref = declaredRef(project.id, logo.storagePath);
     items.push({
       id: `override_logo:${project.id}`,
       category: "override_logo",
       label: `Logo de la vidéo · ${topic}`,
-      clipTypes: ["image"],
+      clipTypes: ref.media ? ["image"] : [],
       presence: "declared",
       referenceStability: "distinct_path",
       timelineRoles: [],
@@ -312,15 +323,16 @@ function projectItems(project: Project): MediaLibraryItem[] {
       sourceProjectId: project.id,
       sourceProjectTopic: topic,
       archived,
-      media: mediaRef(project.id, logo.storagePath),
+      ...ref,
     });
   }
   for (const imported of Object.values(project.imports ?? {})) {
+    const ref = declaredRef(project.id, imported.storagePath);
     items.push({
       id: `import:${project.id}:${imported.id}`,
       category: "import",
       label: imported.fileName,
-      clipTypes: [imported.kind],
+      clipTypes: ref.media ? [imported.kind] : [],
       presence: "declared",
       referenceStability: "distinct_path",
       timelineRoles: [],
@@ -329,7 +341,7 @@ function projectItems(project: Project): MediaLibraryItem[] {
       sourceProjectTopic: topic,
       archived,
       durationSeconds: imported.durationSeconds,
-      media: mediaRef(project.id, imported.storagePath),
+      ...ref,
     });
   }
   const renders = [...project.renderLibrary].filter(
@@ -341,11 +353,12 @@ function projectItems(project: Project): MediaLibraryItem[] {
   for (const render of renders) {
     if (seenRenders.has(render.renderId)) continue;
     seenRenders.add(render.renderId);
+    const ref = declaredRef(project.id, render.storagePath);
     items.push({
       id: `render:${project.id}:${render.renderId}`,
       category: "render",
       label: `Rendu ${render.format} · ${topic}`,
-      clipTypes: ["video"],
+      clipTypes: ref.media ? ["video"] : [],
       presence: "declared",
       referenceStability: renderPathStability(project.id, render.storagePath),
       timelineRoles: [],
@@ -354,7 +367,7 @@ function projectItems(project: Project): MediaLibraryItem[] {
       sourceProjectTopic: topic,
       archived,
       durationSeconds: render.durationSeconds ?? null,
-      media: mediaRef(project.id, render.storagePath),
+      ...ref,
       ...(render.backdrop === "transparent" ? { transparent: true } : {}),
     });
   }

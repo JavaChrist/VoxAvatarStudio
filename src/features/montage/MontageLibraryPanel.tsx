@@ -53,14 +53,14 @@ function MediaRow({
       <KindIcon item={item} />
       <button type="button" className="min-w-0 flex-1 text-left" onClick={() => onInspect(item)}>
         <p className="truncate text-xs font-medium text-ink">{mediaTitle(item)}</p>
-        <p className="truncate text-[11px] text-quiet">{mediaMeta(item)}</p>
+        <p className="truncate text-[11px] text-quiet">{item.unusableReason ?? mediaMeta(item)}</p>
       </button>
       {usable ? (
         <button type="button" className={`${buttonSecondary} min-h-8 px-2 text-xs`} onClick={() => onAdd(item)}>
           Ajouter
         </button>
       ) : (
-        <span className="pt-1 text-[11px] text-quiet">Inutilisable</span>
+        <span className="pt-1 text-[11px] text-quiet">{item.unusableReason ? "Non utilisable" : "Inutilisable"}</span>
       )}
     </li>
   );

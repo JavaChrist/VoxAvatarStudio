@@ -111,11 +111,94 @@ export function derivedCaptions(items: readonly TimelineItem[]): TimelineItem[] 
 }
 
 export function canFitItem(items: readonly TimelineItem[], item: TimelineItem): boolean {
-  if (items.length >= TIMELINE_MAX_ITEMS) return false;
-  if (itemsOnTrack(items, item.track).length >= TIMELINE_MAX_ITEMS_PER_TRACK) return false;
+  return diagnosePlace(items, item) === null;
+}
+
+export type PlaceIssueCode =
+  | "overlap"
+  | "item_limit"
+  | "track_limit"
+  | "duration_limit"
+  | "invalid_position"
+  | "invalid_duration"
+  | "invalid_trim"
+  | "incompatible"
+  | "invalid_timeline";
+
+export interface PlaceIssue {
+  code: PlaceIssueCode;
+  title: string;
+  body: string;
+}
+
+export function nextVideoStart(items: readonly TimelineItem[]): number {
+  const videos = itemsOnTrack(items, "video");
+  if (videos.length === 0) return 0;
+  return Math.max(...videos.map((item) => itemSpan(item).end)) / TIMELINE_FPS;
+}
+
+function issueFromRead(issues: string[]): PlaceIssue {
+  const text = issues.join(" ");
+  if (issues.some((row) => row.includes("chevauchement"))) {
+    return { code: "overlap", title: "Chevauchement", body: "Deux éléments de cette piste se recouvrent. Décale l'un d'eux." };
+  }
+  if (issues.some((row) => row.includes("durée totale"))) {
+    return { code: "duration_limit", title: "Durée trop longue", body: "Le montage dépasse 180 secondes." };
+  }
+  if (issues.some((row) => row.includes("trop d'éléments"))) {
+    return { code: "item_limit", title: "Trop d'éléments", body: "80 éléments au maximum, 30 par piste." };
+  }
+  if (issues.some((row) => row.includes("début"))) {
+    return { code: "invalid_position", title: "Position invalide", body: "Le début doit être une position positive sur la Timeline." };
+  }
+  if (issues.some((row) => row.includes("durée"))) {
+    return { code: "invalid_duration", title: "Durée invalide", body: "La durée doit couvrir au moins une image à 30 fps." };
+  }
+  if (issues.some((row) => row.includes("extrait") || row.includes("réplique") || row.includes("trim"))) {
+    return { code: "invalid_trim", title: "Extrait source invalide", body: "L'extrait dépasse le média source ou n'est pas calé sur une image." };
+  }
+  if (issues.some((row) => row.includes("incompatible") || row.includes("type refusé") || row.includes("piste"))) {
+    return { code: "incompatible", title: "Média incompatible", body: "Ce fichier ne correspond pas à cette piste." };
+  }
+  return { code: "invalid_timeline", title: "Timeline invalide", body: text || "Cet élément ne peut pas être placé." };
+}
+
+export function diagnosePlace(items: readonly TimelineItem[], item: TimelineItem): PlaceIssue | null {
+  if (!Number.isFinite(item.start) || item.start < 0) {
+    return { code: "invalid_position", title: "Position invalide", body: "Le début doit être une position positive sur la Timeline." };
+  }
+  if (!Number.isFinite(item.durationSeconds) || framesOf(item.durationSeconds) < 1) {
+    return { code: "invalid_duration", title: "Durée invalide", body: "La durée doit couvrir au moins une image à 30 fps." };
+  }
+  if (item.sourceSeconds && framesOf(item.durationSeconds) > framesOf(item.sourceSeconds)) {
+    return { code: "invalid_trim", title: "Extrait source invalide", body: "L'extrait est plus long que le média source." };
+  }
+  if (items.length >= TIMELINE_MAX_ITEMS) {
+    return { code: "item_limit", title: "Trop d'éléments", body: "80 éléments au maximum sur un montage." };
+  }
+  if (itemsOnTrack(items, item.track).length >= TIMELINE_MAX_ITEMS_PER_TRACK) {
+    return { code: "track_limit", title: "Piste saturée", body: "30 éléments au maximum sur une piste." };
+  }
   const next = [...items, item];
-  if (compositionFrames(next) > TIMELINE_MAX_SECONDS * TIMELINE_FPS) return false;
-  return overlapsForbidden(next, item.track) === false;
+  if (compositionFrames(next) > TIMELINE_MAX_SECONDS * TIMELINE_FPS) {
+    return { code: "duration_limit", title: "Durée trop longue", body: "Le montage dépasse 180 secondes." };
+  }
+  if (overlapsForbidden(next, item.track)) {
+    const label = item.track === "video" ? "vidéo" : "de fonds";
+    return { code: "overlap", title: "Chevauchement", body: `Cette position est occupée sur la piste ${label}.` };
+  }
+  const read = readDraft({ compositionFormat: DEFAULT_COMPOSITION, items: next });
+  if (read.status === "invalid") return issueFromRead(read.issues);
+  return null;
+}
+
+export function applyItemDiagnosed(
+  items: readonly TimelineItem[],
+  item: TimelineItem,
+): { ok: true; items: TimelineItem[] } | { ok: false; issue: PlaceIssue } {
+  const issue = diagnosePlace(items, item);
+  if (issue) return { ok: false, issue };
+  return { ok: true, items: [...items, item] };
 }
 
 function overlapsForbidden(items: readonly TimelineItem[], track: TrackId): boolean {
@@ -216,6 +299,7 @@ export function setItemTrim(item: TimelineItem, start: number, end: number): Tim
 }
 
 export function clipTypeForItem(item: MediaLibraryItem): ClipType | "soundtrack" | "background" | "music" | null {
+  if (item.unusableReason) return null;
   if (item.timelineRoles.includes("soundtrack")) return "soundtrack";
   if (item.timelineRoles.includes("sequence_background")) return "background";
   if (item.clipTypes.includes("signature") && item.signatureId) return "signature";
@@ -478,9 +562,8 @@ export function planTimelineSave(
 }
 
 export function applyItem(items: readonly TimelineItem[], item: TimelineItem): TimelineItem[] | null {
-  if (!canFitItem(items, item)) return null;
-  const next = [...items, item];
-  return readDraft({ compositionFormat: DEFAULT_COMPOSITION, items: next }).status === "invalid" ? null : next;
+  const result = applyItemDiagnosed(items, item);
+  return result.ok ? result.items : null;
 }
 
 export function applyClip(items: readonly TimelineItem[], item: TimelineItem): TimelineItem[] | null {
