@@ -57,3 +57,15 @@ html:has(dialog[open]) {
     animation: none;
   }
 }
+
+body[data-montage] {
+  overflow: hidden;
+}
+
+body[data-montage] [data-app-header] {
+  z-index: 30;
+}
+
+[data-montage-workspace] input[type="range"] {
+  accent-color: var(--color-accent);
+}

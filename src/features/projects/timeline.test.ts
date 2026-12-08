@@ -10,15 +10,28 @@ import {
   TIMELINE_FPS,
   backgroundAtFrame,
   backgroundFadeFrom,
+  compositionFrames,
+  convertTimelineV1,
   framesOf,
   isCompositionFormat,
+  isTimelineV1,
   readMediaRef,
   readProjectMontage,
   readTimeline,
   timelineFrames,
   timelineShowsCaptions,
   usesClassicShort,
+  type TimelineRead,
+  type TimelineV1,
 } from "./timeline.ts";
+
+function v1(read: TimelineRead): TimelineV1 {
+  assert.equal(read.status, "valid");
+  if (read.status !== "valid") throw new Error("invalid");
+  assert.equal(read.timeline.version, 1);
+  if (!isTimelineV1(read.timeline)) throw new Error("not v1");
+  return read.timeline;
+}
 
 const media = { kind: "upload", projectId: "projet123", storagePath: "projects/projet123/voix.mp3" };
 
@@ -65,10 +78,8 @@ describe("timeline", () => {
     };
     const read = readTimeline(timeline);
     assert.equal(read.status, "valid");
-    if (read.status === "valid") {
-      assert.equal(read.timeline.clips[0]?.volume, CLIP_VOLUME_DEFAULT);
-      assert.equal(read.timeline.clips.length, 5);
-    }
+    assert.equal(v1(read).clips[0]?.volume, CLIP_VOLUME_DEFAULT);
+    assert.equal(v1(read).clips.length, 5);
   });
 
   it("refuse des durées impossibles et compare les extraits en images", () => {
@@ -143,7 +154,7 @@ describe("timeline", () => {
     for (const volume of [0, 100]) {
       const read = readTimeline({ version: 1, fps: 30, clips: [{ ...clip, volume }] });
       assert.equal(read.status, "valid");
-      if (read.status === "valid") assert.equal(read.timeline.clips[0]?.volume, volume);
+      if (read.status === "valid") assert.equal(v1(read).clips[0]?.volume, volume);
     }
     for (const volume of [-1, 101, 50.5, NaN, Infinity]) {
       const read = readTimeline({ version: 1, fps: 30, clips: [{ ...clip, volume }] });
@@ -180,11 +191,12 @@ describe("01C bis extensions Timeline", () => {
     const read = readTimeline({ version: 1, fps: 30, clips: [clip] });
     assert.equal(read.status, "valid");
     if (read.status === "valid") {
-      assert.equal(read.timeline.soundtrack, undefined);
-      assert.equal(read.timeline.compositionFormat, undefined);
-      assert.equal(read.timeline.clips[0]?.backgroundId, undefined);
-      assert.equal(read.timeline.showCaptions, undefined);
-      assert.equal(timelineShowsCaptions(read.timeline), true);
+      const timeline = v1(read);
+      assert.equal(timeline.soundtrack, undefined);
+      assert.equal(timeline.compositionFormat, undefined);
+      assert.equal(timeline.clips[0]?.backgroundId, undefined);
+      assert.equal(timeline.showCaptions, undefined);
+      assert.equal(timelineShowsCaptions(timeline), true);
     }
   });
 
@@ -200,9 +212,9 @@ describe("01C bis extensions Timeline", () => {
     assert.equal(plain.status, "valid");
     assert.equal(withMusic.status, "valid");
     if (plain.status === "valid" && withMusic.status === "valid") {
-      assert.equal(timelineFrames(plain.timeline.clips), timelineFrames(withMusic.timeline.clips));
-      assert.equal(withMusic.timeline.soundtrack?.musicId, "m1");
-      assert.equal(withMusic.timeline.soundtrack?.volume, SOUNDTRACK_VOLUME_DEFAULT);
+      assert.equal(timelineFrames(v1(plain).clips), timelineFrames(v1(withMusic).clips));
+      assert.equal(v1(withMusic).soundtrack?.musicId, "m1");
+      assert.equal(v1(withMusic).soundtrack?.volume, SOUNDTRACK_VOLUME_DEFAULT);
     }
   });
 
@@ -266,17 +278,17 @@ describe("01C bis extensions Timeline", () => {
     });
     assert.equal(read.status, "valid");
     if (read.status !== "valid") return;
-    assert.equal(read.timeline.clips.length, 1);
+    assert.equal(v1(read).clips.length, 1);
     assert.deepEqual(
-      read.timeline.backgroundTrack?.map((cue) => cue.backgroundId),
+      v1(read).backgroundTrack?.map((cue) => cue.backgroundId),
       ["plage", "bureau"],
     );
-    assert.deepEqual(backgroundAtFrame(read.timeline, 0), { backgroundId: "plage", source: "track" });
-    assert.deepEqual(backgroundAtFrame(read.timeline, 30), { backgroundId: "bureau", source: "track" });
-    assert.equal(timelineFrames(read.timeline.clips), framesOf(2));
+    assert.deepEqual(backgroundAtFrame(v1(read), 0), { backgroundId: "plage", source: "track" });
+    assert.deepEqual(backgroundAtFrame(v1(read), 30), { backgroundId: "bureau", source: "track" });
+    assert.equal(timelineFrames(v1(read).clips), framesOf(2));
     assert.equal(BACKGROUND_TRACK_MAX_CUES, 30);
-    assert.deepEqual(backgroundFadeFrom(read.timeline, read.timeline.backgroundTrack![0]!), { kind: "empty" });
-    assert.deepEqual(backgroundFadeFrom(read.timeline, read.timeline.backgroundTrack![1]!), {
+    assert.deepEqual(backgroundFadeFrom(v1(read), v1(read).backgroundTrack![0]!), { kind: "empty" });
+    assert.deepEqual(backgroundFadeFrom(v1(read), v1(read).backgroundTrack![1]!), {
       kind: "track",
       backgroundId: "plage",
     });
@@ -287,8 +299,8 @@ describe("01C bis extensions Timeline", () => {
     const unique = readTimeline({ version: 1, fps: 30, clips: [clip] });
     assert.equal(unique.status, "valid");
     if (unique.status === "valid") {
-      assert.equal(unique.timeline.backgroundTrack, undefined);
-      assert.deepEqual(backgroundAtFrame(unique.timeline, 10), { backgroundId: "defaut", source: "clip" });
+      assert.equal(v1(unique).backgroundTrack, undefined);
+      assert.deepEqual(backgroundAtFrame(v1(unique), 10), { backgroundId: "defaut", source: "clip" });
     }
     const overlap = readTimeline({
       version: 1,
@@ -322,7 +334,7 @@ describe("01C bis extensions Timeline", () => {
     });
     assert.equal(gapped.status, "valid");
     if (gapped.status === "valid") {
-      assert.deepEqual(backgroundFadeFrom(gapped.timeline, gapped.timeline.backgroundTrack![0]!), {
+      assert.deepEqual(backgroundFadeFrom(v1(gapped), v1(gapped).backgroundTrack![0]!), {
         kind: "clip",
         backgroundId: "defaut",
       });
@@ -337,12 +349,58 @@ describe("01C bis extensions Timeline", () => {
     assert.equal(shown.status, "valid");
     assert.equal(bad.status, "invalid");
     if (hidden.status === "valid") {
-      assert.equal(hidden.timeline.showCaptions, false);
-      assert.equal(timelineShowsCaptions(hidden.timeline, true), false);
-      assert.equal(hidden.timeline.clips[0]?.cues?.length, 1);
-      assert.equal(hidden.timeline.clips[0]?.speakers?.length, 1);
+      assert.equal(v1(hidden).showCaptions, false);
+      assert.equal(timelineShowsCaptions(v1(hidden), true), false);
+      assert.equal(v1(hidden).clips[0]?.cues?.length, 1);
+      assert.equal(v1(hidden).clips[0]?.speakers?.length, 1);
     }
-    if (shown.status === "valid") assert.equal(timelineShowsCaptions(shown.timeline, false), true);
+    if (shown.status === "valid") assert.equal(timelineShowsCaptions(v1(shown), false), true);
     assert.equal(timelineShowsCaptions({}, false), false);
+  });
+});
+
+describe("Timeline v2", () => {
+  it("accepte un brouillon vide et calcule la durée par le maximum des fins", () => {
+    const empty = readTimeline({ version: 2, fps: 30, items: [], compositionFormat: "16:9" });
+    assert.equal(empty.status, "valid");
+    const overlay = readTimeline({
+      version: 2,
+      fps: 30,
+      items: [
+        { id: "v", track: "video", type: "video", start: 0, durationSeconds: 10, media },
+        { id: "i", track: "image", type: "image", start: 2, durationSeconds: 3, media: { ...media, storagePath: "projects/projet123/image.png" } },
+      ],
+    });
+    assert.equal(overlay.status, "valid");
+    if (overlay.status === "valid" && overlay.timeline.version === 2) {
+      assert.equal(compositionFrames(overlay.timeline.items), framesOf(10));
+    }
+    const overlap = readTimeline({
+      version: 2,
+      fps: 30,
+      items: [
+        { id: "a", track: "video", type: "video", start: 0, durationSeconds: 5, media },
+        { id: "b", track: "video", type: "video", start: 2, durationSeconds: 5, media },
+      ],
+    });
+    assert.equal(overlap.status, "invalid");
+  });
+
+  it("convertit une v1 sans changer l'ordre de présentation", () => {
+    const sequential = readTimeline({
+      version: 1,
+      fps: 30,
+      clips: [
+        { id: "v", type: "video", durationSeconds: 4, media },
+        { id: "t", type: "title", durationSeconds: 2, title: "Fin" },
+      ],
+    });
+    assert.equal(sequential.status, "valid");
+    if (sequential.status !== "valid" || sequential.timeline.version !== 1) return;
+    const converted = convertTimelineV1(sequential.timeline);
+    assert.equal(converted.items[0]?.start, 0);
+    assert.equal(converted.items[1]?.start, 4);
+    assert.equal(converted.items[1]?.track, "overlay");
+    assert.equal(compositionFrames(converted.items), framesOf(6));
   });
 });

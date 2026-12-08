@@ -1,17 +1,20 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { Image as ImageIcon, Music, Search, Type, Video } from "lucide-react";
+import { useMemo, useRef, useState, type DragEvent } from "react";
+import { ChevronRight, Folder, Image as ImageIcon, Music, Search, Type, Upload, Video } from "lucide-react";
 import type { MediaCategory, MediaLibraryItem } from "@/features/projects/media";
 import { clipTypeForItem } from "@/features/montage/edit";
+import { PROJECT_BUCKETS, filterLibraryItems, groupMediaLibrary, mediaMeta, mediaTitle, type LibraryFolder } from "@/features/montage/library-groups";
+import type { ImportProgress } from "@/features/montage/upload-client";
 import { inputClass } from "@/ui/fields";
 import { Select } from "@/ui/Select";
 import { buttonSecondary } from "@/ui/buttons";
 
 const CATEGORIES: { id: "all" | MediaCategory; label: string }[] = [
   { id: "all", label: "Tous" },
-  { id: "avatar", label: "Avatars" },
+  { id: "import", label: "Importés" },
   { id: "render", label: "Rendus" },
+  { id: "avatar", label: "Avatars" },
   { id: "insert", label: "Images" },
   { id: "voice", label: "Voix" },
   { id: "music", label: "Musiques" },
@@ -19,92 +22,191 @@ const CATEGORIES: { id: "all" | MediaCategory; label: string }[] = [
   { id: "signature", label: "Signatures" },
 ];
 
-function Icon({ item }: { item: MediaLibraryItem }) {
-  if (item.category === "music") return <Music className="size-4 text-muted" aria-hidden />;
-  if (item.category === "voice") return <Music className="size-4 text-muted" aria-hidden />;
-  if (item.clipTypes.includes("video") || item.category === "avatar" || item.category === "render") {
-    return <Video className="size-4 text-muted" aria-hidden />;
+function KindIcon({ item }: { item: MediaLibraryItem }) {
+  if (item.category === "music" || item.category === "voice") return <Music className="size-3.5 shrink-0 text-muted" aria-hidden />;
+  if (item.category === "signature") return <Type className="size-3.5 shrink-0 text-muted" aria-hidden />;
+  if (item.category === "background" || item.category === "insert" || item.category === "override_logo") {
+    return <ImageIcon className="size-3.5 shrink-0 text-muted" aria-hidden />;
   }
-  if (item.clipTypes.includes("signature")) return <Type className="size-4 text-muted" aria-hidden />;
-  return <ImageIcon className="size-4 text-muted" aria-hidden />;
+  return <Video className="size-3.5 shrink-0 text-muted" aria-hidden />;
+}
+
+function MediaRow({
+  item,
+  onAdd,
+  onInspect,
+}: {
+  item: MediaLibraryItem;
+  onAdd: (item: MediaLibraryItem) => void;
+  onInspect: (item: MediaLibraryItem) => void;
+}) {
+  const usable = clipTypeForItem(item) !== null;
+  return (
+    <li
+      className="flex items-start gap-2 rounded-md px-1 py-1.5 hover:bg-hover"
+      draggable={usable}
+      onDragStart={(event) => {
+        event.dataTransfer.setData("text/library-id", item.id);
+        event.dataTransfer.effectAllowed = "copy";
+      }}
+    >
+      <KindIcon item={item} />
+      <button type="button" className="min-w-0 flex-1 text-left" onClick={() => onInspect(item)}>
+        <p className="truncate text-xs font-medium text-ink">{mediaTitle(item)}</p>
+        <p className="truncate text-[11px] text-quiet">{mediaMeta(item)}</p>
+      </button>
+      {usable ? (
+        <button type="button" className={`${buttonSecondary} min-h-8 px-2 text-xs`} onClick={() => onAdd(item)}>
+          Ajouter
+        </button>
+      ) : (
+        <span className="pt-1 text-[11px] text-quiet">Inutilisable</span>
+      )}
+    </li>
+  );
 }
 
 export function MontageLibraryPanel({
   items,
   truncated,
   currentProjectId,
+  importProgress,
   onAdd,
+  onInspect,
+  onImportFiles,
 }: {
   items: MediaLibraryItem[];
   truncated: boolean;
   currentProjectId: string;
+  importProgress: ImportProgress[];
   onAdd: (item: MediaLibraryItem) => void;
+  onInspect: (item: MediaLibraryItem) => void;
+  onImportFiles: (files: FileList | File[]) => void;
 }) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<(typeof CATEGORIES)[number]["id"]>("all");
   const [origin, setOrigin] = useState<"all" | "current" | "others">("all");
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const inputRef = useRef<HTMLInputElement>(null);
 
-  const visible = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    return items.filter((item) => {
-      if (category !== "all" && item.category !== category) return false;
-      if (origin === "current" && item.sourceProjectId !== currentProjectId && item.sourceProjectId) return false;
-      if (origin === "others" && (!item.sourceProjectId || item.sourceProjectId === currentProjectId)) return false;
-      if (needle && !item.label.toLowerCase().includes(needle) && !(item.sourceProjectId ?? "").toLowerCase().includes(needle)) return false;
-      return true;
-    });
-  }, [items, query, category, origin, currentProjectId]);
+  const visible = useMemo(
+    () => filterLibraryItems(items, { query, category, origin, currentProjectId }),
+    [items, query, category, origin, currentProjectId],
+  );
+  const folders = useMemo(() => groupMediaLibrary(visible, currentProjectId), [visible, currentProjectId]);
+
+  const isOpen = (id: string) => open[id] ?? false;
+  const toggle = (id: string) => setOpen((current) => ({ ...current, [id]: !isOpen(id) }));
+
+  const dropFiles = (event: DragEvent) => {
+    event.preventDefault();
+    if (event.dataTransfer.files.length) onImportFiles(event.dataTransfer.files);
+  };
 
   return (
-    <aside className="flex min-h-0 flex-col gap-3 border-b border-line lg:border-r lg:border-b-0">
-      <div className="flex flex-col gap-2 p-3">
-        <p className="text-xs font-medium tracking-wide text-muted uppercase">Médias</p>
-        <label className="relative">
-          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-quiet" aria-hidden />
-          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Rechercher" className={`${inputClass} pl-9`} aria-label="Recherche de médias" />
+    <aside className="flex min-h-0 flex-col border-line bg-black lg:border-r" onDragOver={(event) => event.preventDefault()} onDrop={dropFiles}>
+      <div className="shrink-0 space-y-2 border-b border-line p-3">
+        <p className="text-[11px] font-medium tracking-wide text-muted uppercase">1. Importer</p>
+        <button type="button" className={`${buttonSecondary} min-h-9 w-full text-xs`} onClick={() => inputRef.current?.click()}>
+          <Upload className="size-3.5" aria-hidden />
+          Importer depuis l&apos;ordinateur
+        </button>
+        <input
+          ref={inputRef}
+          type="file"
+          multiple
+          accept="video/mp4,video/webm,image/png,image/jpeg,image/webp,audio/mpeg,audio/mp4,audio/wav,.mp4,.webm,.png,.jpg,.jpeg,.webp,.mp3,.wav,.m4a"
+          className="sr-only"
+          onChange={(event) => {
+            if (event.target.files?.length) onImportFiles(event.target.files);
+            event.target.value = "";
+          }}
+        />
+        <p className="text-[11px] text-quiet">MP4, WebM, PNG, JPG, WebP, MP3, WAV, M4A. Glisse aussi les fichiers ici.</p>
+        {importProgress.length > 0 ? (
+          <ul className="space-y-1">
+            {importProgress.map((row) => (
+              <li key={row.fileName} className="text-[11px] text-muted">
+                {row.fileName}
+                {row.error ? <span className="text-accent"> — {row.error}</span> : <span> — {row.percent} %</span>}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        <label className="relative block">
+          <Search className="pointer-events-none absolute top-2.5 left-2 size-3.5 text-quiet" aria-hidden />
+          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Rechercher" className={`${inputClass} pl-7`} />
         </label>
-        <Select value={category} onChange={(event) => setCategory(event.target.value as typeof category)} aria-label="Catégorie">
-          {CATEGORIES.map((entry) => (
-            <option key={entry.id} value={entry.id}>
-              {entry.label}
-            </option>
-          ))}
-        </Select>
-        <Select value={origin} onChange={(event) => setOrigin(event.target.value as typeof origin)} aria-label="Origine">
-          <option value="all">Tous les projets autorisés</option>
-          <option value="current">Projet courant</option>
-          <option value="others">Autres projets</option>
-        </Select>
-        {truncated ? <p className="text-xs text-accent">Bibliothèque tronquée : certains médias ne sont pas listés.</p> : null}
+        <div className="grid grid-cols-2 gap-2">
+          <Select value={category} aria-label="Catégorie" onChange={(event) => setCategory(event.target.value as (typeof CATEGORIES)[number]["id"])}>
+            {CATEGORIES.map((row) => (
+              <option key={row.id} value={row.id}>
+                {row.label}
+              </option>
+            ))}
+          </Select>
+          <Select value={origin} aria-label="Origine" onChange={(event) => setOrigin(event.target.value as typeof origin)}>
+            <option value="all">Toutes origines</option>
+            <option value="current">Ce montage</option>
+            <option value="others">Autres projets</option>
+          </Select>
+        </div>
+        {truncated ? <p className="text-[11px] text-accent">Liste tronquée : affine la recherche.</p> : null}
       </div>
-      <ul className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-        {visible.map((item) => {
-          const usable = clipTypeForItem(item) !== null;
-          return (
-            <li key={item.id} className="mb-1">
-              <div className="flex items-start gap-2 rounded-lg border border-transparent px-2 py-2 hover:border-line hover:bg-hover">
-                <Icon item={item} />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm">{item.label}</p>
-                  <p className="truncate text-[11px] text-quiet">
-                    {item.category}
-                    {item.archived ? " · archivé" : ""}
-                    {item.voiceStale ? " · voix périmée" : ""}
-                    {item.durationSeconds ? ` · ${item.durationSeconds.toFixed(1)} s` : ""}
-                  </p>
-                </div>
-                {usable ? (
-                  <button type="button" className={`${buttonSecondary} min-h-8 px-2 text-xs`} onClick={() => onAdd(item)}>
-                    Ajouter
-                  </button>
-                ) : (
-                  <span className="text-[11px] text-quiet">Non utilisable</span>
-                )}
-              </div>
-            </li>
-          );
-        })}
-      </ul>
+      <div className="min-h-0 flex-1 overflow-y-auto p-2">
+        {folders.length === 0 ? <p className="px-2 py-6 text-center text-xs text-muted">Aucun média pour l&apos;instant. Importe un fichier ou ouvre un projet source.</p> : null}
+        {folders.map((folder) => (
+          <FolderBlock key={folder.id} folder={folder} open={isOpen(folder.id)} onToggle={() => toggle(folder.id)} onAdd={onAdd} onInspect={onInspect} />
+        ))}
+      </div>
     </aside>
+  );
+}
+
+function FolderBlock({
+  folder,
+  open,
+  onToggle,
+  onAdd,
+  onInspect,
+}: {
+  folder: LibraryFolder;
+  open: boolean;
+  onToggle: () => void;
+  onAdd: (item: MediaLibraryItem) => void;
+  onInspect: (item: MediaLibraryItem) => void;
+}) {
+  return (
+    <section className="mb-2">
+      <button type="button" className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs font-medium hover:bg-hover" onClick={onToggle}>
+        <ChevronRight className={`size-3.5 shrink-0 text-quiet transition-transform ${open ? "rotate-90" : ""}`} aria-hidden />
+        <Folder className="size-3.5 text-muted" aria-hidden />
+        <span className="min-w-0 flex-1 truncate">{folder.name}</span>
+        <span className="text-[10px] text-quiet">{folder.count}</span>
+      </button>
+      {open && folder.kind === "project" ? (
+        <div className="ml-4">
+          {PROJECT_BUCKETS.map((bucket) =>
+            folder.buckets[bucket.id].length ? (
+              <div key={bucket.id} className="mt-1">
+                <p className="px-2 text-[10px] tracking-wide text-quiet uppercase">{bucket.label}</p>
+                <ul>
+                  {folder.buckets[bucket.id].map((item) => (
+                    <MediaRow key={item.id} item={item} onAdd={onAdd} onInspect={onInspect} />
+                  ))}
+                </ul>
+              </div>
+            ) : null,
+          )}
+        </div>
+      ) : null}
+      {open && folder.kind !== "project" ? (
+        <ul className="ml-4">
+          {folder.items.map((item) => (
+            <MediaRow key={item.id} item={item} onAdd={onAdd} onInspect={onInspect} />
+          ))}
+        </ul>
+      ) : null}
+    </section>
   );
 }

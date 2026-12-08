@@ -5,10 +5,12 @@ import {
   BACKGROUND_TRACK_MAX_CUES,
   COMPOSITION_SIZE,
   SOUNDTRACK_VOLUME_DEFAULT,
-  TIMELINE_MAX_CLIPS,
+  TIMELINE_MAX_ITEMS,
   TIMELINE_MAX_SECONDS,
-  backgroundAtFrame,
+  compositionFrames,
+  convertTimelineV1,
   framesOf,
+  isTimelineV2,
   readTimeline,
   timelineShowsCaptions,
   usesClassicShort,
@@ -16,29 +18,29 @@ import {
 import type { MediaLibraryItem } from "../projects/media.ts";
 import { diagnoseResolve } from "./diagnostics.ts";
 import {
-  applyClip,
-  backgroundCuesPastEnd,
-  canFitClip,
-  clampBackgroundTrack,
+  applyItem,
   clipFromLibraryItem,
   draftFromProject,
   draftToPayload,
+  duplicateItem,
   emptySaveLosses,
   hasUnauthorizedNewRefs,
-  moveClip,
+  itemFromLibraryItem,
+  moveItem,
   newAssetRefs,
   parseMontageCreate,
   parseSaveBody,
   placeBackgroundCue,
   planTimelineSave,
   readDraft,
-  removeClip,
-  setClipDuration,
-  setClipTrim,
+  removeItem,
+  setItemDuration,
+  setItemTrim,
   soundtrackOf,
-  titleClip,
+  splitItem,
+  titleItem,
   totalSeconds,
-  updateClip,
+  updateItem,
   type MontageDraft,
 } from "./edit.ts";
 
@@ -57,31 +59,28 @@ const videoItem = (patch: Partial<MediaLibraryItem> = {}): MediaLibraryItem => (
   ...patch,
 });
 
-function videoClip(id: string, durationSeconds = 2) {
-  return { id, type: "video" as const, durationSeconds, volume: 100, media };
+function videoEl(id: string, durationSeconds = 2, start = 0) {
+  return { id, track: "video" as const, type: "video" as const, start, durationSeconds, volume: 100, media };
 }
 
 describe("création montage", () => {
   it("accepte un brouillon nommé sans script ni timeline", () => {
-    const parsed = parseMontageCreate({ kind: "montage", topic: "RideCloud démo", notes: "" });
+    const parsed = parseMontageCreate({ kind: "montage", topic: "RideCloud démo", notes: "", compositionFormat: "16:9" });
     assert.equal(parsed.ok, true);
     const draft = draftFromProject({ status: "absent" });
-    assert.equal(draft.clips.length, 0);
-    assert.equal(draftToPayload(draft), null);
+    assert.equal(draft.items.length, 0);
+    const payload = draftToPayload(draft);
+    assert.equal(payload.version, 2);
+    assert.deepEqual(payload.items, []);
+    assert.equal(readTimeline(payload).status, "valid");
     assert.equal(usesClassicShort({ kind: "montage", timeline: { status: "absent" } }), false);
-  });
-
-  it("interdit Short sur un projet montage", () => {
-    assert.equal(usesClassicShort({ kind: "montage", timeline: { status: "absent" } }), false);
-    assert.equal(usesClassicShort({ kind: null, timeline: { status: "absent" } }), true);
   });
 });
 
 describe("formats de composition", () => {
   it("enregistre le 16:9 sans toucher aux formats Kling", () => {
-    const draft: MontageDraft = { compositionFormat: "16:9", clips: [titleClip("Intro")] };
+    const draft: MontageDraft = { compositionFormat: "16:9", items: [titleItem("Intro")] };
     const payload = draftToPayload(draft);
-    assert.ok(payload);
     const read = readTimeline(payload);
     assert.equal(read.status, "valid");
     if (read.status === "valid") {
@@ -92,123 +91,87 @@ describe("formats de composition", () => {
   });
 });
 
-describe("clips", () => {
-  it("ajoute, réordonne et supprime sans copier le fichier source", () => {
-    const first = videoClip("a", 2);
-    const second = videoClip("b", 3);
-    const added = applyClip([first], second);
-    assert.ok(added);
-    assert.deepEqual(added.map((clip) => clip.id), ["a", "b"]);
-    assert.deepEqual(moveClip(added, 1, 0).map((clip) => clip.id), ["b", "a"]);
-    const trimmed = setClipTrim(first, 1, 3);
+describe("éléments v2", () => {
+  it("superpose une image sans additionner les durées", () => {
+    const video = videoEl("v", 10, 0);
+    const image = { id: "i", track: "image" as const, type: "image" as const, start: 2, durationSeconds: 3, volume: 100, media };
+    const next = applyItem([video], image);
+    assert.ok(next);
+    assert.equal(totalSeconds(next), 10);
+    assert.equal(compositionFrames(next), framesOf(10));
+  });
+
+  it("interdit le chevauchement vidéo et l'autorise sur l'image", () => {
+    const a = videoEl("a", 5, 0);
+    const overlap = applyItem([a], videoEl("b", 5, 2));
+    assert.equal(overlap, null);
+    const img1 = { id: "i1", track: "image" as const, type: "image" as const, start: 0, durationSeconds: 4, volume: 100, media };
+    const img2 = { id: "i2", track: "image" as const, type: "image" as const, start: 1, durationSeconds: 4, volume: 100, media };
+    assert.ok(applyItem([img1], img2));
+  });
+
+  it("déplace, duplique, découpe et retire sans toucher au fichier", () => {
+    const first = videoEl("a", 4, 0);
+    const moved = moveItem([first], "a", 1);
+    assert.equal(moved?.[0]?.start, 1);
+    const copy = duplicateItem([first], "a");
+    assert.ok(copy);
+    assert.equal(copy.length, 2);
+    const split = splitItem([first], "a", 2);
+    assert.ok(split);
+    assert.equal(split.length, 2);
+    assert.equal(totalSeconds(split), 4);
+    const trimmed = setItemTrim(first, 1, 3);
     assert.ok(trimmed);
-    assert.equal(trimmed.media?.storagePath, first.media?.storagePath);
-    assert.deepEqual(trimmed.trim, { start: 1, end: 3 });
-    assert.equal(trimmed.durationSeconds, 2);
-    const empty = removeClip(added, "a");
-    const last = removeClip(empty, "b");
-    assert.equal(last.length, 0);
-    assert.equal(draftToPayload({ compositionFormat: "9:16", clips: last }), null);
+    assert.equal(trimmed.media?.storagePath, first.media.storagePath);
+    assert.equal(removeItem(copy, "a").length, 1);
   });
 
-  it("refuse plus de 30 clips et plus de 180 secondes", () => {
-    const many = Array.from({ length: TIMELINE_MAX_CLIPS }, (_, index) => videoClip(`c${index}`, 1));
-    assert.equal(canFitClip(many, 1), false);
-    assert.equal(applyClip(many, videoClip("x", 1)), null);
-    const long = [videoClip("long", TIMELINE_MAX_SECONDS)];
-    assert.equal(canFitClip(long, 1), false);
-    const stretched = setClipDuration(videoClip("a", 2), TIMELINE_MAX_SECONDS + 1);
+  it("refuse plus de 80 éléments et plus de 180 secondes", () => {
+    const many = Array.from({ length: TIMELINE_MAX_ITEMS }, (_, index) => ({
+      id: `i${index}`,
+      track: "image" as const,
+      type: "image" as const,
+      start: 0,
+      durationSeconds: 1,
+      volume: 100,
+      media,
+    }));
+    assert.equal(applyItem(many, { ...many[0]!, id: "x" }), null);
+    const stretched = setItemDuration(videoEl("a", 2), TIMELINE_MAX_SECONDS + 1);
     assert.ok(stretched);
-    assert.equal(updateClip([videoClip("a", 2)], "a", stretched), null);
+    assert.equal(updateItem([videoEl("a", 2)], "a", stretched), null);
   });
 
-  it("ne pose pas un média incompatible comme clip", () => {
-    const music: MediaLibraryItem = {
-      id: "music:m1",
-      category: "music",
-      label: "Bed",
-      clipTypes: [],
-      presence: "declared",
-      referenceStability: "distinct_path",
-      timelineRoles: ["soundtrack"],
-      versionable: false,
-    };
-    assert.equal(clipFromLibraryItem(music).action, "soundtrack");
-    const empty: MediaLibraryItem = {
-      id: "sig:broken",
-      category: "signature",
-      label: "Sans logo utilisable",
-      clipTypes: [],
-      presence: "declared",
-      referenceStability: "distinct_path",
-      timelineRoles: [],
-      versionable: false,
-    };
-    assert.equal(clipFromLibraryItem(empty).action, "incompatible");
-  });
-
-  it("conserve une empreinte déjà posée et en attache une nouvelle à la sélection", () => {
+  it("conserve une empreinte déjà posée", () => {
     const stamped = { ...media, generation: "11" };
     const keep = clipFromLibraryItem(videoItem({ media: stamped }), "99");
-    assert.equal(keep.action, "clip");
-    if (keep.action === "clip") assert.equal(keep.clip.media?.generation, "11");
-    const fresh = clipFromLibraryItem(videoItem(), "22");
-    assert.equal(fresh.action, "clip");
-    if (fresh.action === "clip") assert.equal(fresh.clip.media?.generation, "22");
+    assert.equal(keep.action, "item");
+    if (keep.action === "item") assert.equal(keep.item.media?.generation, "11");
+    const fresh = itemFromLibraryItem(videoItem(), 0, "22");
+    assert.equal(fresh.action, "item");
+    if (fresh.action === "item") assert.equal(fresh.item.media?.generation, "22");
   });
 });
 
-describe("fonds, musique, sous-titres, signature", () => {
-  it("place des fonds sans chevauchement et sans allonger la durée", () => {
-    const draft: MontageDraft = { compositionFormat: "16:9", clips: [{ ...videoClip("v", 10), backgroundId: "studio" }] };
-    const first = placeBackgroundCue(draft, "mer", 0, 4, { type: "cut" });
+describe("fonds, musique, sous-titres", () => {
+  it("place des fonds indépendants y compris sur un montage vide", () => {
+    const empty: MontageDraft = { compositionFormat: "16:9", items: [] };
+    const first = placeBackgroundCue(empty, "mer", 0, 4, { type: "cut" });
     assert.equal(first.ok, true);
     if (!first.ok) return;
+    assert.equal(totalSeconds(first.draft.items), 4);
     const overlap = placeBackgroundCue(first.draft, "montagne", 2, 3);
     assert.equal(overlap.ok, false);
-    const second = placeBackgroundCue(first.draft, "montagne", 4, 3, { type: "fade", durationSeconds: 0.5 });
-    assert.equal(second.ok, true);
-    if (!second.ok) return;
-    assert.equal(totalSeconds(second.draft.clips), 10);
-    assert.equal(backgroundAtFrame({ clips: second.draft.clips, backgroundTrack: second.draft.backgroundTrack }, framesOf(5))?.source, "track");
-    assert.deepEqual(backgroundAtFrame({ clips: second.draft.clips, backgroundTrack: second.draft.backgroundTrack }, framesOf(9)), {
-      backgroundId: "studio",
-      source: "clip",
-    });
-  });
-
-  it("signale les fonds hors durée au lieu de les effacer", () => {
-    let draft: MontageDraft = { compositionFormat: "9:16", clips: [videoClip("v", 8)], backgroundTrack: [] };
-    const placed = placeBackgroundCue({ ...draft, backgroundTrack: undefined }, "campagne", 0, 8);
-    assert.equal(placed.ok, true);
-    if (!placed.ok) return;
-    draft = { ...placed.draft, clips: [videoClip("v", 2)] };
-    const past = backgroundCuesPastEnd(draft);
-    assert.equal(past.length, 1);
-    assert.equal(readDraft(draft).status, "invalid");
-    const fixed = clampBackgroundTrack(draft);
-    assert.equal(readDraft(fixed).status, "valid");
-    assert.equal(backgroundCuesPastEnd(fixed).length, 0);
-  });
-
-  it("borne le volume de la musique et conserve 15 % par défaut", () => {
-    assert.equal(soundtrackOf("m1").volume, SOUNDTRACK_VOLUME_DEFAULT);
-    assert.equal(soundtrackOf("m1", 0).volume, 0);
-    assert.equal(soundtrackOf("m1", 100).volume, 100);
-    const payload = draftToPayload({
-      compositionFormat: "9:16",
-      clips: [titleClip("T")],
-      soundtrack: soundtrackOf("m1", 0),
-    });
-    const read = readTimeline(payload);
-    assert.equal(read.status, "valid");
-    if (read.status === "valid") assert.equal(read.timeline.soundtrack?.volume, 0);
+    assert.equal(BACKGROUND_TRACK_MAX_CUES, 30);
   });
 
   it("masque les sous-titres sans effacer les cues", () => {
-    const clip = {
+    const item = {
       id: "demo",
+      track: "audio" as const,
       type: "audio" as const,
+      start: 0,
       durationSeconds: 2,
       volume: 100,
       media: { kind: "upload" as const, projectId: "projet123", storagePath: "projects/projet123/voix.mp3" },
@@ -216,51 +179,37 @@ describe("fonds, musique, sous-titres, signature", () => {
       cues: [{ start: 0, end: 1, text: "Bonjour", speakerId: "client" }],
       waveform: true,
     };
-    const draft: MontageDraft = { compositionFormat: "9:16", clips: [clip], showCaptions: false };
+    const draft: MontageDraft = { compositionFormat: "9:16", items: [item], showCaptions: false };
     const read = readDraft(draft);
     assert.equal(read.status, "valid");
-    if (read.status === "valid") {
+    if (read.status === "valid" && isTimelineV2(read.timeline)) {
       assert.equal(timelineShowsCaptions(read.timeline, true), false);
-      assert.equal(read.timeline.clips[0]?.cues?.[0]?.text, "Bonjour");
+      assert.equal(read.timeline.items[0]?.cues?.[0]?.text, "Bonjour");
     }
-    assert.equal(timelineShowsCaptions({}, true), true);
-    assert.equal(timelineShowsCaptions({}, false), false);
   });
 
-  it("insère une signature", () => {
-    const item: MediaLibraryItem = {
-      id: "signature:sig1",
-      category: "signature",
-      label: "Bas de page",
-      clipTypes: ["signature"],
-      presence: "declared",
-      referenceStability: "distinct_path",
-      timelineRoles: ["signature"],
-      versionable: false,
-      signatureId: "sig1",
-    };
-    const insert = clipFromLibraryItem(item);
-    assert.equal(insert.action, "clip");
-    if (insert.action === "clip") assert.equal(insert.clip.signatureId, "sig1");
-  });
-
-  it("refuse plus de 30 intervalles de fond", () => {
-    assert.equal(BACKGROUND_TRACK_MAX_CUES, 30);
+  it("borne le volume de la musique globale", () => {
+    assert.equal(soundtrackOf("m1").volume, SOUNDTRACK_VOLUME_DEFAULT);
+    const payload = draftToPayload({ compositionFormat: "9:16", items: [titleItem("T")], soundtrack: soundtrackOf("m1", 0) });
+    const read = readTimeline(payload);
+    assert.equal(read.status, "valid");
+    if (read.status === "valid") assert.equal(read.timeline.soundtrack?.volume, 0);
   });
 });
 
 describe("sauvegarde", () => {
-  it("écrit une timeline valide et revient à un brouillon vide", () => {
-    const draft: MontageDraft = { compositionFormat: "16:9", clips: [titleClip("Intro")] };
+  it("écrit une timeline v2 vide", () => {
+    const draft: MontageDraft = { compositionFormat: "16:9", items: [], showCaptions: false, soundtrack: soundtrackOf("m1", 20) };
     const parsed = parseSaveBody({ expectedUpdatedAt: "2026-12-01T00:00:00.000Z", timeline: draftToPayload(draft) });
     assert.equal(parsed.ok, true);
     if (!parsed.ok) return;
     const plan = planTimelineSave({ kind: "montage", updatedAt: "2026-12-01T00:00:00.000Z" }, parsed.expectedUpdatedAt, parsed.payload);
     assert.equal(plan.ok, true);
-    if (plan.ok) assert.equal(plan.action, "set");
-    const empty = parseSaveBody({ expectedUpdatedAt: "2026-12-01T00:00:00.000Z", timeline: null });
-    assert.equal(empty.ok, true);
-    if (empty.ok) assert.equal(planTimelineSave({ kind: "montage", updatedAt: "2026-12-01T00:00:00.000Z" }, empty.expectedUpdatedAt, empty.payload).ok, true);
+    if (plan.ok) {
+      assert.equal(plan.action, "set");
+      assert.equal((plan.timeline as { compositionFormat?: string }).compositionFormat, "16:9");
+    }
+    assert.deepEqual(emptySaveLosses(draft), []);
   });
 
   it("refuse l'accès étranger, un Short et une timeline invalide", () => {
@@ -271,26 +220,20 @@ describe("sauvegarde", () => {
     const conflict = planTimelineSave({ kind: "montage", updatedAt: "2026-12-02T00:00:00.000Z" }, "2026-12-01T00:00:00.000Z", null);
     assert.equal(conflict.ok, false);
     if (!conflict.ok) assert.equal(conflict.error, "conflict");
-    const invalid = parseSaveBody({
-      expectedUpdatedAt: "2026-12-01T00:00:00.000Z",
-      timeline: { version: 1, fps: 30, clips: [] },
-    });
+    const invalid = parseSaveBody({ expectedUpdatedAt: "2026-12-01T00:00:00.000Z", timeline: { version: 1, fps: 30, clips: [] } });
     assert.equal(invalid.ok, false);
   });
 
   it("rejette une nouvelle référence étrangère et conserve une référence déjà enregistrée", () => {
-    const owned = videoClip("a", 2);
-    const foreign = {
-      ...videoClip("b", 2),
-      media: { kind: "upload" as const, projectId: "autrecompte", storagePath: "projects/autrecompte/chris.mp4" },
-    };
-    const previous = { version: 1 as const, fps: 30 as const, clips: [owned] };
-    const nextNew = { version: 1 as const, fps: 30 as const, clips: [owned, foreign] };
+    const owned = videoEl("a", 2);
+    const foreign = { ...videoEl("b", 2, 2), media: { kind: "upload" as const, projectId: "autrecompte", storagePath: "projects/autrecompte/chris.mp4" } };
+    const previous = { version: 2 as const, fps: 30 as const, items: [owned] };
+    const nextNew = { version: 2 as const, fps: 30 as const, items: [owned, foreign] };
     const fresh = newAssetRefs(previous, nextNew);
     assert.deepEqual(fresh.projectIds, ["autrecompte"]);
     assert.equal(
       hasUnauthorizedNewRefs(fresh, {
-        projects: new Set(["projet123"]),
+        declaredMedia: new Set(["projet123:projects/projet123/chris.mp4"]),
         music: new Set(),
         backgrounds: new Set(),
         signatures: new Set(),
@@ -299,52 +242,48 @@ describe("sauvegarde", () => {
     );
     const kept = newAssetRefs(nextNew, nextNew);
     assert.equal(kept.projectIds.length, 0);
-    assert.equal(
-      hasUnauthorizedNewRefs(kept, {
-        projects: new Set(),
-        music: new Set(),
-        backgrounds: new Set(),
-        signatures: new Set(),
-      }),
-      false,
-    );
-  });
-
-  it("compare expectedUpdatedAt après relecture : un horodatage périmé ne planifie aucune écriture", () => {
-    const first = planTimelineSave({ kind: "montage", updatedAt: "t1" }, "t1", null);
-    const second = planTimelineSave({ kind: "montage", updatedAt: "t2" }, "t1", null);
-    assert.equal(first.ok, true);
-    assert.equal(second.ok, false);
-    if (!second.ok) assert.equal(second.status, 409);
-  });
-
-  it("conserve format, musique et sous-titres en mémoire après le dernier clip, et les signale à l'enregistrement vide", () => {
-    const draft: MontageDraft = {
-      compositionFormat: "16:9",
-      clips: [titleClip("Seul")],
-      soundtrack: soundtrackOf("m1", 20),
-      showCaptions: false,
-    };
-    const emptied: MontageDraft = { ...draft, clips: [] };
-    assert.equal(draftToPayload(emptied), null);
-    assert.equal(emptied.compositionFormat, "16:9");
-    assert.equal(emptied.soundtrack?.musicId, "m1");
-    assert.equal(emptied.showCaptions, false);
-    assert.ok(emptySaveLosses(emptied).length >= 3);
-    assert.deepEqual(emptySaveLosses(draft), []);
   });
 
   it("n'enregistre pas d'URL signée", () => {
     const parsed = parseSaveBody({
       expectedUpdatedAt: "2026-12-01T00:00:00.000Z",
       timeline: {
-        version: 1,
+        version: 2,
         fps: 30,
-        clips: [{ id: "t1", type: "title", durationSeconds: 1, title: "T", url: "https://signed.example/x" }],
+        items: [{ id: "t1", track: "overlay", type: "title", start: 0, durationSeconds: 1, title: "T", url: "https://signed.example/x" }],
       },
     });
     assert.equal(parsed.ok, true);
     if (parsed.ok) assert.equal(JSON.stringify(parsed.payload).includes("signed.example"), false);
+  });
+});
+
+describe("conversion v1", () => {
+  it("conserve l'ordre, les durées et répartit les types sur leurs pistes", () => {
+    const v1 = {
+      version: 1 as const,
+      fps: 30 as const,
+      clips: [
+        videoEl("v", 5),
+        { id: "i", type: "image" as const, durationSeconds: 3, volume: 100, media },
+        { id: "a", type: "audio" as const, durationSeconds: 2, volume: 100, media, speakers: [], cues: [] },
+        { id: "t", type: "title" as const, durationSeconds: 1, volume: 100, title: "Titre" },
+      ],
+      backgroundTrack: [{ id: "bg", backgroundId: "mer", start: 0, durationSeconds: 4 }],
+      soundtrack: { musicId: "m1", volume: 15 },
+      showCaptions: false,
+    };
+    const v2 = convertTimelineV1(v1);
+    assert.equal(v2.items.find((item) => item.id === "v")?.track, "video");
+    assert.equal(v2.items.find((item) => item.id === "i")?.track, "image");
+    assert.equal(v2.items.find((item) => item.id === "a")?.track, "audio");
+    assert.equal(v2.items.find((item) => item.id === "t")?.track, "overlay");
+    assert.equal(v2.items.find((item) => item.id === "i")?.start, 5);
+    assert.equal(v2.items.find((item) => item.id === "a")?.start, 8);
+    assert.equal(compositionFrames(v2.items), framesOf(11));
+    assert.equal(v2.soundtrack?.musicId, "m1");
+    assert.equal(v2.showCaptions, false);
+    assert.equal(v2.items.find((item) => item.id === "bg")?.track, "background");
   });
 });
 

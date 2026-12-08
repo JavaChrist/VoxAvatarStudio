@@ -172,9 +172,21 @@ export function ProjectLibrary({ initialProjects, initialFolders }: { initialPro
   const [deleting, setDeleting] = useState(false);
   const [drag, setDrag] = useState<{ kind: "projects"; ids: string[] } | { kind: "folder"; id: string } | null>(null);
   const [over, setOver] = useState<string | null>(null);
+  const [space, setSpace] = useState<"creation" | "studio">("creation");
 
   const counts = useMemo(() => folderCounts(projects, folders), [projects, folders]);
-  const visible = useMemo(() => visibleProjects(projects, view, query, status, sortKey, direction), [projects, view, query, status, sortKey, direction]);
+  const visible = useMemo(
+    () =>
+      visibleProjects(
+        projects.filter((project) => (space === "studio" ? project.kind === "montage" : project.kind !== "montage")),
+        view,
+        query,
+        status,
+        sortKey,
+        direction,
+      ),
+    [projects, space, view, query, status, sortKey, direction],
+  );
   const visibleIds = visible.map((project) => project.id);
   const chosen = selected.filter((id) => visibleIds.includes(id));
   const crumbs = view.kind === "folder" ? breadcrumb(view.id, folders) : [];
@@ -497,22 +509,38 @@ export function ProjectLibrary({ initialProjects, initialFolders }: { initialPro
     </nav>
   );
 
-  const newHref = view.kind === "folder" ? `/projets/nouveau?dossier=${view.id}&nom=${encodeURIComponent(title)}` : "/projets/nouveau";
+  const newHref =
+    space === "studio"
+      ? view.kind === "folder"
+        ? `/montages/nouveau?dossier=${view.id}&nom=${encodeURIComponent(title)}`
+        : "/montages/nouveau"
+      : view.kind === "folder"
+        ? `/projets/nouveau?dossier=${view.id}&nom=${encodeURIComponent(title)}`
+        : "/projets/nouveau";
 
   return (
     <div>
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-4xl font-normal tracking-[-0.04em] md:text-5xl">Projets</h1>
-          <p className="mt-2 text-sm text-muted">Classe les vidéos de Chris sans toucher à leur contenu.</p>
+          <h1 className="text-4xl font-normal tracking-[-0.04em] md:text-5xl">{space === "studio" ? "Studio de montage" : "Création vidéo"}</h1>
+          <p className="mt-2 text-sm text-muted">
+            {space === "studio"
+              ? "Assemble des médias importés ou existants, sans génération IA."
+              : "Script, voix, avatar et rendu classique."}
+          </p>
+          <div className="mt-3 flex gap-2">
+            <button type="button" className={`${space === "creation" ? buttonPrimary : buttonSecondary} min-h-8 px-3 text-xs`} onClick={() => setSpace("creation")}>
+              Création vidéo
+            </button>
+            <button type="button" className={`${space === "studio" ? buttonPrimary : buttonSecondary} min-h-8 px-3 text-xs`} onClick={() => setSpace("studio")}>
+              Studio de montage
+            </button>
+          </div>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Link href={newHref} className={buttonPrimary}>
+          <Link href={space === "studio" ? (view.kind === "folder" ? `/montages/nouveau?dossier=${view.id}&nom=${encodeURIComponent(title)}` : "/montages/nouveau") : newHref} className={buttonPrimary}>
             <Plus className="size-4" aria-hidden />
-            Nouveau projet
-          </Link>
-          <Link href={newHref.includes("?") ? `${newHref}&type=montage` : `${newHref}?type=montage`} className={buttonSecondary}>
-            Nouveau montage
+            {space === "studio" ? "Nouveau montage" : "Nouveau projet"}
           </Link>
         </div>
       </div>

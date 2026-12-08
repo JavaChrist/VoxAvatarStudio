@@ -44,7 +44,6 @@ export function NewProjectForm() {
   const params = useSearchParams();
   const folderId = params.get("dossier");
   const folderName = params.get("nom");
-  const [kind, setKind] = useState<"short" | "montage">(params.get("type") === "montage" ? "montage" : "short");
   const [topic, setTopic] = useState("");
   const [notes, setNotes] = useState("");
   const [tone, setTone] = useState<Tone>("pedagogique");
@@ -70,16 +69,7 @@ export function NewProjectForm() {
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const input = { topic, notes, tone, duration, formats };
-    const local = kind === "montage"
-      ? (() => {
-          const errors: Errors = {};
-          const trimmed = topic.trim().replace(/\s+/g, " ");
-          if (trimmed.length < LIMITS.topicMin) errors.topic = `Le sujet doit faire au moins ${LIMITS.topicMin} caractères.`;
-          else if (trimmed.length > LIMITS.topicMax) errors.topic = `Le sujet ne doit pas dépasser ${LIMITS.topicMax} caractères.`;
-          if (notes.trim().length > LIMITS.notesMax) errors.notes = `Les notes ne doivent pas dépasser ${LIMITS.notesMax} caractères.`;
-          return Object.keys(errors).length ? { ok: false as const, errors } : { ok: true as const, value: { topic: trimmed, notes: notes.trim() } };
-        })()
-      : validateProjectInput(input);
+    const local = validateProjectInput(input);
     if (!local.ok) {
       showErrors(local.errors, setErrors);
       return;
@@ -87,7 +77,7 @@ export function NewProjectForm() {
     setErrors({});
     setBusy(true);
     try {
-      const payload = kind === "montage" ? { ...local.value, kind: "montage" } : local.value;
+      const payload = local.value;
       const response = await fetch("/api/projects", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -117,27 +107,6 @@ export function NewProjectForm() {
       {folderId ? (
         <p className="text-sm text-muted">Ce projet sera créé dans {folderName ? `« ${folderName} »` : "le dossier ouvert"}.</p>
       ) : null}
-      <fieldset className="flex flex-col gap-3">
-        <legend className="mb-1 text-sm font-medium">Type de projet</legend>
-        <div className="grid gap-2 sm:grid-cols-2">
-          <label className={choiceClass}>
-            <input type="radio" name="project-kind" checked={kind === "short"} onChange={() => setKind("short")} className="sr-only" />
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span className="font-medium">Short</span>
-              <span className="text-xs text-muted">Script, voix, avatar Kling, montage classique</span>
-            </span>
-            {kind === "short" && <Check className="size-4 shrink-0" aria-hidden />}
-          </label>
-          <label className={choiceClass}>
-            <input type="radio" name="project-kind" checked={kind === "montage"} onChange={() => setKind("montage")} className="sr-only" />
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span className="font-medium">Montage</span>
-              <span className="text-xs text-muted">Timeline, médias existants, sans génération</span>
-            </span>
-            {kind === "montage" && <Check className="size-4 shrink-0" aria-hidden />}
-          </label>
-        </div>
-      </fieldset>
       <div className="flex flex-col gap-2">
         <label htmlFor="field-topic" className="text-sm font-medium">
           Sujet
@@ -167,7 +136,6 @@ export function NewProjectForm() {
         error={errors.notes}
       />
 
-      {kind === "short" ? (
       <ToneField
         value={tone}
         onChange={(value) => {
@@ -176,11 +144,7 @@ export function NewProjectForm() {
         }}
         error={errors.tone}
       />
-      ) : (
-        <p className="text-sm text-muted">Le format de composition (16:9 compris) se choisit dans l&apos;éditeur. Aucun script, voix ni avatar n&apos;est généré.</p>
-      )}
 
-      {kind === "short" ? (
       <DurationField
         value={duration}
         onChange={(value) => {
@@ -189,9 +153,7 @@ export function NewProjectForm() {
         }}
         error={errors.duration}
       />
-      ) : null}
 
-      {kind === "short" ? (
       <fieldset id="field-formats" className="flex scroll-mt-24 flex-col gap-3">
         <legend className="mb-3 text-sm font-medium">Formats</legend>
         <div className="grid gap-2 sm:grid-cols-3">
@@ -217,7 +179,6 @@ export function NewProjectForm() {
         </div>
         <FieldError id="formats-error" message={errors.formats} />
       </fieldset>
-      ) : null}
 
       <div className="flex flex-col-reverse gap-2 border-t border-line pt-6 sm:flex-row sm:justify-end">
         <button type="button" onClick={() => router.back()} className={buttonSecondary} disabled={busy}>

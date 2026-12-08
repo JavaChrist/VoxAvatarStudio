@@ -6,7 +6,8 @@ import { planNewProjectFolder, planProjectFlags, planProjectMove, readPlacement,
 import { VIDEO_FORMATS, type Project, type ProjectInput } from "@/features/projects/schema";
 import { toScene, totals, type Script, type ScriptEdit } from "@/features/projects/script";
 import { collectRenders, hasActiveRenderList, isRenderFilePath, isValidRenderId, type ProjectRender } from "@/features/projects/render";
-import { hasUnauthorizedNewRefs, newAssetRefs, planTimelineSave } from "@/features/montage/edit";
+import { hasUnauthorizedNewRefs, newAssetRefs, planTimelineSave, splitMediaKey } from "@/features/montage/edit";
+import { declaredMedia } from "@/features/projects/media";
 import { readProjectMontage, readTimeline, type Timeline } from "@/features/projects/timeline";
 import { getBackground } from "@/server/backgrounds";
 import { getMusic } from "@/server/music";
@@ -53,6 +54,7 @@ function toProject(snapshot: DocumentSnapshot): Project {
     // Champs écrits un à un : on complète ceux qui manquent.
     signatureOverride: data.signatureOverride ? { ...EMPTY_OVERRIDE, ...data.signatureOverride } : null,
     inserts: data.inserts ?? {},
+    imports: data.imports && typeof data.imports === "object" ? data.imports : {},
     appearance: readAppearance(data.appearance),
     animationPrompt: typeof data.animationPrompt === "string" ? data.animationPrompt : "",
     ...readProjectMontage(data),
@@ -67,10 +69,13 @@ export async function createProject(
   user: SessionUser,
   input: ProjectInput,
   rawFolderId?: unknown,
-  extra?: { kind?: "montage" },
+  extra?: { kind?: "montage"; timeline?: Record<string, unknown> },
 ): Promise<Project> {
   const ref = projects().doc();
-  const montage = extra?.kind === "montage" ? { kind: "montage" as const } : {};
+  const montage =
+    extra?.kind === "montage"
+      ? { kind: "montage" as const, ...(extra.timeline ? { timeline: extra.timeline } : {}) }
+      : {};
   // Sans dossier : aucun folderId, favorite ni archivedAt. Le document ressemble aux projets d'avant le classement.
   if (rawFolderId === undefined || rawFolderId === null) {
     await ref.set({
@@ -246,14 +251,22 @@ export async function saveMontageOptions(id: string, options: { showTitle: boole
 
 async function ownedNewTimelineRefs(uid: string, previous: Timeline | null, next: Timeline): Promise<boolean> {
   const fresh = newAssetRefs(previous, next);
-  const [projectFlags, musicFlags, backgroundFlags, signatureFlags] = await Promise.all([
-    Promise.all(fresh.projectIds.map(async (projectId) => ((await getProject(uid, projectId)) ? projectId : null))),
+  const [declaredKeys, musicFlags, backgroundFlags, signatureFlags] = await Promise.all([
+    Promise.all(
+      fresh.mediaKeys.map(async (key) => {
+        const parts = splitMediaKey(key);
+        if (!parts) return null;
+        const source = await getProject(uid, parts.projectId);
+        if (!source || !declaredMedia(source, parts.storagePath)) return null;
+        return key;
+      }),
+    ),
     Promise.all(fresh.musicIds.map(async (musicId) => ((await getMusic(uid, musicId)) ? musicId : null))),
     Promise.all(fresh.backgroundIds.map(async (backgroundId) => ((await getBackground(uid, backgroundId)) ? backgroundId : null))),
     Promise.all(fresh.signatureIds.map(async (signatureId) => ((await getSignature(uid, signatureId)) ? signatureId : null))),
   ]);
   return !hasUnauthorizedNewRefs(fresh, {
-    projects: new Set(projectFlags.filter((id): id is string => id !== null)),
+    declaredMedia: new Set(declaredKeys.filter((key): key is string => key !== null)),
     music: new Set(musicFlags.filter((id): id is string => id !== null)),
     backgrounds: new Set(backgroundFlags.filter((id): id is string => id !== null)),
     signatures: new Set(signatureFlags.filter((id): id is string => id !== null)),

@@ -14,7 +14,19 @@ const DELETE_ERRORS: Record<string, string> = {
   not_found: "Ce projet n'existe plus.",
 };
 
-export function DeleteProjectButton({ projectId, topic, hasScript, hasVoice }: { projectId: string; topic: string; hasScript: boolean; hasVoice: boolean }) {
+export function DeleteProjectButton({
+  projectId,
+  topic,
+  hasScript,
+  hasVoice,
+  variant = "panel",
+}: {
+  projectId: string;
+  topic: string;
+  hasScript: boolean;
+  hasVoice: boolean;
+  variant?: "panel" | "menu";
+}) {
   const router = useRouter();
   const modal = useModal();
   const [busy, setBusy] = useState(false);
@@ -54,16 +66,20 @@ export function DeleteProjectButton({ projectId, topic, hasScript, hasVoice }: {
     }
   };
 
+  const trigger = (
+    <button type="button" onClick={remove} disabled={busy} className={variant === "menu" ? "w-full rounded-md px-3 py-2 text-left text-sm text-danger hover:bg-hover" : buttonDanger}>
+      {busy ? <LoaderCircle className="mr-2 inline size-4 animate-spin" aria-hidden /> : variant === "menu" ? null : <Trash2 className="size-4" aria-hidden />}
+      {busy ? "Suppression…" : "Supprimer le projet"}
+    </button>
+  );
+  if (variant === "menu") return trigger;
   return (
     <section className="mt-16 flex flex-wrap items-center justify-between gap-4 rounded-lg border border-danger/40 px-4 py-4">
       <div>
         <h2 className="text-sm font-medium">Supprimer le projet</h2>
         <p className="mt-1 text-sm text-muted">Efface le projet et tous ses fichiers. Irréversible.</p>
       </div>
-      <button type="button" onClick={remove} disabled={busy} className={buttonDanger}>
-        {busy ? <LoaderCircle className="size-4 animate-spin" aria-hidden /> : <Trash2 className="size-4" aria-hidden />}
-        {busy ? "Suppression…" : "Supprimer"}
-      </button>
+      {trigger}
     </section>
   );
 }

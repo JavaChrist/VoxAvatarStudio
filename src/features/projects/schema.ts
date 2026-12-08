@@ -7,6 +7,7 @@ import type { Script } from "./script";
 import type { SignatureOverride } from "./signature-override";
 import type { AvatarVideos } from "./video";
 import type { ProjectMontageFields } from "./timeline";
+import type { MontageImports } from "../montage/imports";
 import type { Voice } from "./voice";
 
 export const VIDEO_FORMATS = ["9:16", "4:5", "1:1"] as const;
@@ -82,6 +83,8 @@ export interface Project extends ProjectInput, ProjectPlacement {
   signatureOverride: SignatureOverride | null;
   /** Images insérées, une au plus par scène du script ; vide au départ. */
   inserts: ProjectInserts;
+  /** Fichiers importés dans un montage, sous projects/{id}/imports/. Absent : aucun. */
+  imports: MontageImports;
   /** Tenue et pose de Chris ; null : projet neuf sans tenue choisie, sa vidéo de Chris est alors refusée. */
   appearance: Appearance | null;
   /** Instruction d'animation Kling. Vide ou absente : aucun prompt, comme avant. */

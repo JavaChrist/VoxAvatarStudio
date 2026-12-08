@@ -64,6 +64,7 @@ const project = (id: string, patch: Partial<Project> = {}): Project => ({
   showCaptions: true,
   signatureOverride: null,
   inserts: {},
+  imports: {},
   appearance: null,
   animationPrompt: "",
   kind: null,
