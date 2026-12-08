@@ -16,6 +16,7 @@ import type { Project, VideoFormat } from "@/features/projects/schema";
 import type { Shot } from "@/features/projects/script";
 import { applyOverride, isEmptyOverride } from "@/features/projects/signature-override";
 import { INSERT_EXTENSIONS } from "@/features/projects/inserts";
+import { usesClassicShort } from "@/features/projects/timeline";
 import { avatarAppearance, isAvatarStale } from "@/features/projects/video";
 import { isVoiceStale, type Voice } from "@/features/projects/voice";
 import type { Background } from "@/features/backgrounds/schema";
@@ -50,7 +51,7 @@ export const RENDER_URL_TTL_SECONDS = 15 * 60;
 /** Erreur métier : `code` est renvoyé au navigateur, jamais le détail du fournisseur. */
 export class RenderError extends Error {
   constructor(
-    readonly code: "format_invalid" | "avatar_missing" | "avatar_stale" | "voice_stale" | "too_long" | "already_running" | "provider_error",
+    readonly code: "format_invalid" | "avatar_missing" | "avatar_stale" | "voice_stale" | "too_long" | "already_running" | "provider_error" | "montage_blocked",
     detail: string,
   ) {
     super(detail);
@@ -65,6 +66,7 @@ export const RENDER_ERROR_STATUS: Record<RenderError["code"], number> = {
   voice_stale: 409,
   too_long: 422,
   already_running: 409,
+  montage_blocked: 422,
   provider_error: 502,
 };
 
@@ -201,6 +203,7 @@ export async function startRender(
   music: RenderMusic | null = null,
   backdrop: { mode: BackdropMode; color?: string } = { mode: "decor" },
 ): Promise<ProjectRender> {
+  if (!usesClassicShort(project)) throw new RenderError("montage_blocked", "Short n'est pas lancé pour un projet montage");
   if (!project.formats.includes(format)) throw new RenderError("format_invalid", `format ${format} non choisi`);
   const avatar = project.avatars[format];
   const voice = project.voice;

@@ -6,6 +6,7 @@ import type { ProjectRenders } from "./render";
 import type { Script } from "./script";
 import type { SignatureOverride } from "./signature-override";
 import type { AvatarVideos } from "./video";
+import type { ProjectMontageFields } from "./timeline";
 import type { Voice } from "./voice";
 
 export const VIDEO_FORMATS = ["9:16", "4:5", "1:1"] as const;
@@ -85,6 +86,10 @@ export interface Project extends ProjectInput, ProjectPlacement {
   appearance: Appearance | null;
   /** Instruction d'animation Kling. Vide ou absente : aucun prompt, comme avant. */
   animationPrompt: string;
+  /** Absent ou null : montage simple. « montage » : timeline, Short n'est pas lancé. */
+  kind: ProjectMontageFields["kind"];
+  /** Absent, invalide ou valide. Une timeline invalide n'est pas réécrite. */
+  timeline: ProjectMontageFields["timeline"];
   createdAt: string;
   updatedAt: string;
 }
