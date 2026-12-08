@@ -22,6 +22,7 @@ import { listBackgrounds, toBackgroundView } from "@/server/backgrounds";
 import { listMusic, toMusicView } from "@/server/music";
 import { toOverrideView } from "@/server/signature-override";
 import { toInsertViews } from "@/server/inserts";
+import { TimelineEditor } from "@/features/montage/TimelineEditor";
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -95,6 +96,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function ProjectPage({ params }: Props) {
   const project = await loadProject((await params).id);
   if (!project) notFound();
+  if (project.kind === "montage") {
+    return <TimelineEditor project={project} />;
+  }
   const [signatures, backgrounds, music, initialOverride, inserts] = await Promise.all([
     loadSignatureChoices(),
     loadBackgroundChoices(),

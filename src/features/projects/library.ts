@@ -16,6 +16,8 @@ export interface ProjectCard {
   favorite: boolean;
   archivedAt: string | null;
   thumbnail: string | null;
+  /** Null : projet Short historique. */
+  kind: "montage" | null;
 }
 
 export type LibraryView =

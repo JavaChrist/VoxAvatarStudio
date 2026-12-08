@@ -6,7 +6,11 @@ import { planNewProjectFolder, planProjectFlags, planProjectMove, readPlacement,
 import { VIDEO_FORMATS, type Project, type ProjectInput } from "@/features/projects/schema";
 import { toScene, totals, type Script, type ScriptEdit } from "@/features/projects/script";
 import { collectRenders, hasActiveRenderList, isRenderFilePath, isValidRenderId, type ProjectRender } from "@/features/projects/render";
-import { readProjectMontage } from "@/features/projects/timeline";
+import { hasUnauthorizedNewRefs, newAssetRefs, planTimelineSave } from "@/features/montage/edit";
+import { readProjectMontage, readTimeline, type Timeline } from "@/features/projects/timeline";
+import { getBackground } from "@/server/backgrounds";
+import { getMusic } from "@/server/music";
+import { getSignature } from "@/server/signatures";
 import { hasActiveAvatar } from "@/features/projects/video";
 import { EMPTY_OVERRIDE } from "@/features/projects/signature-override";
 import type { AvatarVideo } from "@/features/projects/video";
@@ -59,12 +63,19 @@ function toProject(snapshot: DocumentSnapshot): Project {
   };
 }
 
-export async function createProject(user: SessionUser, input: ProjectInput, rawFolderId?: unknown): Promise<Project> {
+export async function createProject(
+  user: SessionUser,
+  input: ProjectInput,
+  rawFolderId?: unknown,
+  extra?: { kind?: "montage" },
+): Promise<Project> {
   const ref = projects().doc();
+  const montage = extra?.kind === "montage" ? { kind: "montage" as const } : {};
   // Sans dossier : aucun folderId, favorite ni archivedAt. Le document ressemble aux projets d'avant le classement.
   if (rawFolderId === undefined || rawFolderId === null) {
     await ref.set({
       ...input,
+      ...montage,
       status: "draft",
       appearance: null,
       ownerUid: user.uid,
@@ -91,6 +102,7 @@ export async function createProject(user: SessionUser, input: ProjectInput, rawF
     if (!plan.ok) throw new FolderActionError(plan.error, plan.message);
     transaction.set(ref, {
       ...input,
+      ...montage,
       status: "draft",
       appearance: null,
       ownerUid: user.uid,
@@ -195,6 +207,7 @@ function toCard(snapshot: DocumentSnapshot): ProjectCard {
     createdAt: toIso(data.createdAt),
     updatedAt: toIso(data.updatedAt),
     thumbnail: (appearance && outfitPose(appearance)?.thumbnail) ?? null,
+    kind: data.kind === "montage" ? "montage" : null,
     ...readPlacement(data),
   };
 }
@@ -229,6 +242,64 @@ export async function saveMontageOptions(id: string, options: { showTitle: boole
   const ref = projects().doc(id);
   await ref.update({ showTitle: options.showTitle, showCaptions: options.showCaptions, updatedAt: FieldValue.serverTimestamp() });
   return toProject(await ref.get());
+}
+
+async function ownedNewTimelineRefs(uid: string, previous: Timeline | null, next: Timeline): Promise<boolean> {
+  const fresh = newAssetRefs(previous, next);
+  const [projectFlags, musicFlags, backgroundFlags, signatureFlags] = await Promise.all([
+    Promise.all(fresh.projectIds.map(async (projectId) => ((await getProject(uid, projectId)) ? projectId : null))),
+    Promise.all(fresh.musicIds.map(async (musicId) => ((await getMusic(uid, musicId)) ? musicId : null))),
+    Promise.all(fresh.backgroundIds.map(async (backgroundId) => ((await getBackground(uid, backgroundId)) ? backgroundId : null))),
+    Promise.all(fresh.signatureIds.map(async (signatureId) => ((await getSignature(uid, signatureId)) ? signatureId : null))),
+  ]);
+  return !hasUnauthorizedNewRefs(fresh, {
+    projects: new Set(projectFlags.filter((id): id is string => id !== null)),
+    music: new Set(musicFlags.filter((id): id is string => id !== null)),
+    backgrounds: new Set(backgroundFlags.filter((id): id is string => id !== null)),
+    signatures: new Set(signatureFlags.filter((id): id is string => id !== null)),
+  });
+}
+
+/** Enregistre ou retire la Timeline d'un projet montage. UID et propriétaire uniquement côté serveur. */
+export async function saveTimeline(
+  uid: string,
+  id: string,
+  expectedUpdatedAt: string,
+  payload: Record<string, unknown> | null,
+): Promise<{ ok: true; project: Project } | { ok: false; error: string; status: number }> {
+  if (!isValidId(id)) return { ok: false, error: "not_found", status: 404 };
+  const current = await getProject(uid, id);
+  if (payload) {
+    const next = readTimeline(payload);
+    if (next.status !== "valid") return { ok: false, error: "invalid_timeline", status: 400 };
+    const previous = current?.timeline.status === "valid" ? current.timeline.timeline : null;
+    if (!(await ownedNewTimelineRefs(uid, previous, next.timeline))) {
+      return { ok: false, error: "invalid_ref", status: 400 };
+    }
+  }
+
+  const ref = projects().doc(id);
+  let outcome: { ok: true } | { ok: false; error: string; status: number } = { ok: false, error: "server_error", status: 500 };
+  await adminDb().runTransaction(async (transaction) => {
+    const snapshot = await transaction.get(ref);
+    if (!snapshot.exists || snapshot.get("ownerUid") !== uid) {
+      outcome = { ok: false, error: "not_found", status: 404 };
+      return;
+    }
+    const plan = planTimelineSave(toProject(snapshot), expectedUpdatedAt, payload);
+    if (!plan.ok) {
+      outcome = plan;
+      return;
+    }
+    if (plan.action === "delete") {
+      transaction.update(ref, { timeline: FieldValue.delete(), updatedAt: FieldValue.serverTimestamp() });
+    } else {
+      transaction.update(ref, { timeline: plan.timeline, updatedAt: FieldValue.serverTimestamp() });
+    }
+    outcome = { ok: true };
+  });
+  if (!outcome.ok) return outcome;
+  return { ok: true, project: toProject(await ref.get()) };
 }
 
 export async function saveSettings(
