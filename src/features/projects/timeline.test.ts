@@ -97,4 +97,60 @@ describe("timeline", () => {
     const read = readTimeline({ version: 2, fps: 30, clips: [] });
     assert.equal(read.status, "invalid");
   });
+
+  it("interdit Short sur un projet montage dont la timeline est valide", () => {
+    const montage = readProjectMontage({
+      kind: "montage",
+      timeline: { version: 1, fps: 30, clips: [{ id: "t", type: "title", durationSeconds: 1, title: "Titre" }] },
+    });
+    assert.equal(montage.kind, "montage");
+    assert.equal(montage.timeline.status, "valid");
+    assert.equal(usesClassicShort(montage), false);
+  });
+
+  it("refuse deux clips du même identifiant", () => {
+    const read = readTimeline({
+      version: 1,
+      fps: 30,
+      clips: [
+        { id: "meme", type: "title", durationSeconds: 1, title: "Un" },
+        { id: "meme", type: "title", durationSeconds: 1, title: "Deux" },
+      ],
+    });
+    assert.equal(read.status, "invalid");
+  });
+
+  it("accepte un volume de 0 ou 100 et refuse le reste", () => {
+    const clip = { id: "t", type: "title", durationSeconds: 1, title: "Titre" };
+    for (const volume of [0, 100]) {
+      const read = readTimeline({ version: 1, fps: 30, clips: [{ ...clip, volume }] });
+      assert.equal(read.status, "valid");
+      if (read.status === "valid") assert.equal(read.timeline.clips[0]?.volume, volume);
+    }
+    for (const volume of [-1, 101, 50.5, NaN, Infinity]) {
+      const read = readTimeline({ version: 1, fps: 30, clips: [{ ...clip, volume }] });
+      assert.equal(read.status, "invalid");
+    }
+  });
+
+  it("refuse une traversée de répertoire et un chemin mal formé", () => {
+    const reject = (storagePath: string, projectId = "projet123") => {
+      const issues: string[] = [];
+      assert.equal(readMediaRef({ kind: "ref", projectId, storagePath }, issues, "clip"), null);
+      assert.ok(issues.length > 0);
+    };
+    reject("projects/projet123/../secret.mp3");
+    reject("/projects/projet123/voix.mp3");
+    reject("projects\\projet123\\voix.mp3");
+    reject("projects/projet123/%2e%2e/voix.mp3");
+    reject("projects/autre/voix.mp3", "projet123");
+  });
+
+  it("accepte 5400 images et refuse 5401", () => {
+    const title = (durationSeconds: number) => ({ id: "t", type: "title", durationSeconds, title: "Titre" });
+    assert.equal(readTimeline({ version: 1, fps: 30, clips: [title(180)] }).status, "valid");
+    assert.equal(framesOf(180), 5400);
+    assert.equal(readTimeline({ version: 1, fps: 30, clips: [title(180 + 1 / 30)] }).status, "invalid");
+    assert.equal(framesOf(180 + 1 / 30), 5401);
+  });
 });
