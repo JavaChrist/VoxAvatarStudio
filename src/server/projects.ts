@@ -6,6 +6,7 @@ import { planNewProjectFolder, planProjectFlags, planProjectMove, readPlacement,
 import { VIDEO_FORMATS, type Project, type ProjectInput } from "@/features/projects/schema";
 import { toScene, totals, type Script, type ScriptEdit } from "@/features/projects/script";
 import { collectRenders, hasActiveRenderList, isRenderFilePath, isValidRenderId, type ProjectRender } from "@/features/projects/render";
+import { readProjectMontage } from "@/features/projects/timeline";
 import { hasActiveAvatar } from "@/features/projects/video";
 import { EMPTY_OVERRIDE } from "@/features/projects/signature-override";
 import type { AvatarVideo } from "@/features/projects/video";
@@ -50,6 +51,7 @@ function toProject(snapshot: DocumentSnapshot): Project {
     inserts: data.inserts ?? {},
     appearance: readAppearance(data.appearance),
     animationPrompt: typeof data.animationPrompt === "string" ? data.animationPrompt : "",
+    ...readProjectMontage(data),
     createdAt: toIso(data.createdAt),
     updatedAt: toIso(data.updatedAt),
     // Absent sur les projets d'avant les dossiers : non classé, pas favori, pas archivé. Aucune écriture ici.
