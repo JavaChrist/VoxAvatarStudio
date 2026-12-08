@@ -35,3 +35,8 @@ export function volumeRatio(volume: number): number {
 export function playheadX(seconds: number, pixelsPerSecond: number): number {
   return Math.max(0, seconds) * pixelsPerSecond;
 }
+
+/** Studio : le bed historique ne joue que s'il n'existe aucun bloc musical positionné. */
+export function usesLegacySoundtrack(items: readonly TimelineItem[]): boolean {
+  return !items.some((item) => item.type === "music");
+}

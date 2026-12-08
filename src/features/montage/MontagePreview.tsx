@@ -3,9 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 import { Pause, Play, SkipBack } from "lucide-react";
 import type { TimelineItem } from "@/features/projects/timeline";
-import { COMPOSITION_SIZE, type CompositionFormat } from "@/features/projects/timeline";
-import { itemsAtSeconds, muteBakedVoice, sourceTime, volumeRatio } from "@/features/montage/playback";
+import { COMPOSITION_SIZE, DEFAULT_TITLE_STYLE, type CompositionFormat } from "@/features/projects/timeline";
+import { itemsAtSeconds, muteBakedVoice, sourceTime, usesLegacySoundtrack, volumeRatio } from "@/features/montage/playback";
 import { clock } from "@/features/montage/time";
+import { SignatureCard, type PreviewContent } from "@/features/signatures/SignaturePreview";
 import { buttonSecondary } from "@/ui/buttons";
 
 export interface PreviewAsset {
@@ -23,6 +24,7 @@ export function MontagePreview({
   captionsOn,
   soundtrackUrl,
   soundtrackVolume,
+  signatures,
   assets,
   assetErrors,
   cutoutNote,
@@ -37,6 +39,7 @@ export function MontagePreview({
   captionsOn: boolean;
   soundtrackUrl?: string;
   soundtrackVolume: number;
+  signatures: Record<string, PreviewContent>;
   assets: Record<string, PreviewAsset>;
   assetErrors: string[];
   cutoutNote: string | null;
@@ -51,6 +54,7 @@ export function MontagePreview({
   const titles = active.filter((item) => item.type === "title" && item.track === "overlay");
   const signature = active.find((item) => item.type === "signature");
   const audios = items.filter((item) => item.type === "audio" || item.type === "music");
+  const playLegacyBed = Boolean(soundtrackUrl) && usesLegacySoundtrack(items);
   const caption = captionsOn
     ? items
         .filter((item) => item.type === "audio")
@@ -125,7 +129,7 @@ export function MontagePreview({
     const bed = audioRefs.current.soundtrack;
     if (bed) {
       bed.volume = volumeRatio(soundtrackVolume);
-      if (shouldPlay) void bed.play().catch((error: unknown) => errors.push(error instanceof Error ? error.message : "Musique globale refusée."));
+      if (shouldPlay && playLegacyBed) void bed.play().catch((error: unknown) => errors.push(error instanceof Error ? error.message : "Musique globale refusée."));
       else bed.pause();
     }
     if (errors.length) setPlayError(errors[0] ?? null);
@@ -169,7 +173,7 @@ export function MontagePreview({
       }
     }
     const bed = audioRefs.current.soundtrack;
-    if (bed) {
+    if (bed && playLegacyBed) {
       try {
         await bed.play();
       } catch (error) {
@@ -190,10 +194,10 @@ export function MontagePreview({
   };
 
   return (
-    <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+    <section className="flex min-w-0 flex-col">
       <p className="shrink-0 px-3 py-1 text-[11px] text-quiet">4. Prévisualiser — lecture du montage, pas l&apos;export final.</p>
-      <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden p-3">
-        <div className="relative max-h-full max-w-full bg-black" style={{ aspectRatio: `${size.width} / ${size.height}`, height: "100%", width: "auto" }}>
+      <div className="flex min-h-[22rem] items-center justify-center p-3">
+        <div className="relative w-full max-w-full bg-black" style={{ aspectRatio: `${size.width} / ${size.height}`, maxHeight: "28rem" }}>
           {background?.solidColor ? <div className="absolute inset-0" style={{ background: background.solidColor }} /> : null}
           {background && !background.solidColor && assets[background.id]?.url ? (
             // eslint-disable-next-line @next/next/no-img-element
@@ -219,13 +223,39 @@ export function MontagePreview({
               <img key={item.id} src={assets[item.id]!.url} alt="" className="absolute inset-0 h-full w-full object-contain" />
             ) : null,
           )}
-          {titles.map((item) => (
-            <p key={item.id} className="absolute inset-x-4 top-6 text-center text-lg font-semibold text-white drop-shadow">
-              {item.title}
-            </p>
-          ))}
-          {signature ? (
-            <p className="absolute inset-x-4 bottom-16 rounded bg-black/70 px-2 py-1 text-center text-xs">Signature</p>
+          {titles.map((item) => {
+            const style = item.titleStyle ?? DEFAULT_TITLE_STYLE;
+            const vertical = style.position === "top" ? "flex-start" : style.position === "bottom" ? "flex-end" : "center";
+            const horizontal = style.align === "left" ? "flex-start" : style.align === "right" ? "flex-end" : "center";
+            return (
+              <div
+                key={item.id}
+                className="pointer-events-none absolute inset-0 flex px-[6%] py-[8%]"
+                style={{ alignItems: vertical, justifyContent: horizontal }}
+              >
+                <p
+                  className="max-w-[88%] font-semibold drop-shadow"
+                  style={{
+                    fontSize: `${style.fontSize}px`,
+                    color: style.color,
+                    textAlign: style.align,
+                    lineHeight: 1.15,
+                  }}
+                >
+                  {item.title}
+                </p>
+              </div>
+            );
+          })}
+          {signature?.signatureId && signatures[signature.signatureId] ? (
+            <div className="absolute inset-0 overflow-hidden">
+              <SignatureCard
+                content={{
+                  ...signatures[signature.signatureId]!,
+                  logoUrl: assets[signature.id]?.url ?? signatures[signature.signatureId]!.logoUrl,
+                }}
+              />
+            </div>
           ) : null}
           {caption ? <p className="absolute inset-x-4 bottom-4 rounded bg-black/70 px-2 py-1 text-center text-sm">{caption}</p> : null}
           {duration === 0 ? <p className="absolute inset-0 grid place-items-center px-4 text-center text-xs text-muted">Ajoute un média pour prévisualiser le montage.</p> : null}
@@ -266,7 +296,7 @@ export function MontagePreview({
           />
         ) : null,
       )}
-      {soundtrackUrl ? (
+      {playLegacyBed ? (
         <audio
           ref={(node) => {
             audioRefs.current.soundtrack = node;

@@ -3,6 +3,7 @@ import type { MediaLibraryItem } from "../projects/media.ts";
 import {
   CLIP_VOLUME_DEFAULT,
   COMPOSITION_FORMATS,
+  DEFAULT_TITLE_STYLE,
   SOUNDTRACK_VOLUME_DEFAULT,
   TIMELINE_FPS,
   TIMELINE_MAX_ITEMS,
@@ -22,11 +23,14 @@ import {
   type CompositionFormat,
   type MediaRef,
   type Timeline,
+  type TimelineCue,
   type TimelineItem,
   type TimelineRead,
   type TimelineSoundtrack,
   type TrackId,
 } from "../projects/timeline.ts";
+import { SIGNATURE_SECONDS } from "../signatures/schema.ts";
+import { isUsableDuration, snapTimelineSeconds } from "./media-duration.ts";
 
 export interface MontageDraft {
   compositionFormat: CompositionFormat;
@@ -43,9 +47,9 @@ export const TRACK_GUIDE: { id: TrackId; label: string; hint: string }[] = [
   { id: "image", label: "Images superposées", hint: "Une image peut accompagner une vidéo sans la couper." },
   { id: "background", label: "Fonds", hint: "Décors, images ou couleur. Les trous restent vides." },
   { id: "audio", label: "Audios et voix", hint: "Positionne un dialogue n'importe où sur la durée." },
-  { id: "music", label: "Musiques", hint: "Pistes musicales dans le temps, en plus du raccourci global." },
+  { id: "music", label: "Musiques", hint: "Début, fin, extrait et volume du bloc. Rien ne joue hors de cet intervalle." },
   { id: "overlay", label: "Titres et signatures", hint: "Textes et signatures par-dessus l'image." },
-  { id: "captions", label: "Sous-titres", hint: "Répliques synchronisées. Ils ne s'effacent pas si tu les masques." },
+  { id: "captions", label: "Sous-titres", hint: "Répliques et alignement vocal. Les masquer ne les efface pas. Les incrustés dans une vidéo restent dans l'image." },
 ];
 
 export function newMontageId(prefix: string): string {
@@ -89,6 +93,35 @@ export function totalSeconds(items: readonly TimelineItem[]): number {
 
 export function itemsOnTrack(items: readonly TimelineItem[], track: TrackId): TimelineItem[] {
   return items.filter((item) => item.track === track);
+}
+
+export function hasEditableCaptions(items: readonly TimelineItem[]): boolean {
+  return items.some((item) => item.type === "audio" && (item.cues?.length ?? 0) > 0);
+}
+
+export function hasBakedCaptionVideo(items: readonly TimelineItem[]): boolean {
+  return items.some((item) => {
+    if (item.type !== "video" || !item.media) return false;
+    const path = item.media.storagePath;
+    return path.includes("/avatar-") || path.includes("/renders/") || /\/render-/.test(path);
+  });
+}
+
+function splitCues(cues: readonly TimelineCue[] | undefined, leftDuration: number): { left: TimelineCue[]; right: TimelineCue[] } {
+  const left: TimelineCue[] = [];
+  const right: TimelineCue[] = [];
+  for (const cue of cues ?? []) {
+    if (cue.start < leftDuration && cue.end > 0) {
+      const end = Math.min(cue.end, leftDuration);
+      if (end > cue.start) left.push({ ...cue, end });
+    }
+    if (cue.end > leftDuration) {
+      const start = Math.max(0, cue.start - leftDuration);
+      const end = cue.end - leftDuration;
+      if (end > start) right.push({ ...cue, start, end });
+    }
+  }
+  return { left, right };
 }
 
 export function derivedCaptions(items: readonly TimelineItem[]): TimelineItem[] {
@@ -143,7 +176,11 @@ function issueFromRead(issues: string[]): PlaceIssue {
     return { code: "overlap", title: "Chevauchement", body: "Deux éléments de cette piste se recouvrent. Décale l'un d'eux." };
   }
   if (issues.some((row) => row.includes("durée totale"))) {
-    return { code: "duration_limit", title: "Durée trop longue", body: "Le montage dépasse 180 secondes." };
+    return {
+      code: "duration_limit",
+      title: "Durée trop longue",
+      body: "Posé en entier, ce média ferait dépasser 180 secondes. Rien n'a été raccourci. Décale, retire un autre élément, ou choisis ensuite un extrait plus court.",
+    };
   }
   if (issues.some((row) => row.includes("trop d'éléments"))) {
     return { code: "item_limit", title: "Trop d'éléments", body: "80 éléments au maximum, 30 par piste." };
@@ -181,7 +218,11 @@ export function diagnosePlace(items: readonly TimelineItem[], item: TimelineItem
   }
   const next = [...items, item];
   if (compositionFrames(next) > TIMELINE_MAX_SECONDS * TIMELINE_FPS) {
-    return { code: "duration_limit", title: "Durée trop longue", body: "Le montage dépasse 180 secondes." };
+    return {
+      code: "duration_limit",
+      title: "Durée trop longue",
+      body: "Posé en entier, ce média ferait dépasser 180 secondes. Rien n'a été raccourci. Décale, retire un autre élément, ou choisis ensuite un extrait plus court.",
+    };
   }
   if (overlapsForbidden(next, item.track)) {
     const label = item.track === "video" ? "vidéo" : "de fonds";
@@ -269,13 +310,15 @@ export function splitItem(items: readonly TimelineItem[], id: string, atSeconds:
   const leftDuration = (at - span.start) / TIMELINE_FPS;
   const rightDuration = (span.end - at) / TIMELINE_FPS;
   if (framesOf(leftDuration) < 1 || framesOf(rightDuration) < 1) return null;
-  const left: TimelineItem = { ...current, durationSeconds: leftDuration };
+  const cues = splitCues(current.cues, leftDuration);
+  const left: TimelineItem = { ...current, durationSeconds: leftDuration, cues: cues.left };
   if (current.trim) left.trim = { start: current.trim.start, end: current.trim.start + leftDuration };
   const right: TimelineItem = {
     ...current,
     id: newMontageId("c"),
     start: at / TIMELINE_FPS,
     durationSeconds: rightDuration,
+    cues: cues.right,
   };
   if (current.trim) right.trim = { start: current.trim.start + leftDuration, end: current.trim.end };
   const without = items.filter((item) => item.id !== id);
@@ -323,9 +366,26 @@ export type LibraryInsert =
   | { action: "background"; backgroundId: string }
   | { action: "incompatible" };
 
-export function itemFromLibraryItem(item: MediaLibraryItem, start: number, generation?: string): LibraryInsert {
+export function musicItem(musicId: string, start: number, durationSeconds: number, volume = SOUNDTRACK_VOLUME_DEFAULT): TimelineItem {
+  return {
+    id: newMontageId("m"),
+    track: "music",
+    type: "music",
+    start: snapStart(start),
+    durationSeconds: snapTimelineSeconds(Math.max(1 / TIMELINE_FPS, durationSeconds)),
+    volume,
+    musicId,
+    sourceSeconds: snapTimelineSeconds(Math.max(1 / TIMELINE_FPS, durationSeconds)),
+  };
+}
+
+export function itemFromLibraryItem(item: MediaLibraryItem, start: number, generation?: string, measuredSeconds?: number): LibraryInsert {
   const role = clipTypeForItem(item);
-  if (role === "soundtrack") return { action: "soundtrack", musicId: item.id.replace(/^music:/, "") };
+  if (role === "soundtrack") {
+    const durationSeconds = isUsableDuration(measuredSeconds) ? measuredSeconds : item.durationSeconds;
+    if (!isUsableDuration(durationSeconds)) return { action: "incompatible" };
+    return { action: "item", item: musicItem(item.id.replace(/^music:/, ""), start, durationSeconds) };
+  }
   if (role === "background") return { action: "background", backgroundId: item.id.replace(/^background:/, "") };
   if (role === "signature" && item.signatureId) {
     return {
@@ -335,7 +395,7 @@ export function itemFromLibraryItem(item: MediaLibraryItem, start: number, gener
         track: "overlay",
         type: "signature",
         start: snapStart(start),
-        durationSeconds: 3,
+        durationSeconds: SIGNATURE_SECONDS,
         volume: CLIP_VOLUME_DEFAULT,
         signatureId: item.signatureId,
       },
@@ -344,7 +404,9 @@ export function itemFromLibraryItem(item: MediaLibraryItem, start: number, gener
   if (!item.media || (role !== "video" && role !== "image" && role !== "audio")) return { action: "incompatible" };
   const media: MediaRef =
     generation && item.media.generation === undefined ? { ...item.media, generation } : { ...item.media };
-  const durationSeconds = item.durationSeconds && item.durationSeconds > 0 ? item.durationSeconds : role === "image" ? 3 : 5;
+  const rawDuration = isUsableDuration(measuredSeconds) ? measuredSeconds : item.durationSeconds;
+  const durationSeconds = role === "image" ? (isUsableDuration(rawDuration) ? snapTimelineSeconds(rawDuration) : 3) : isUsableDuration(rawDuration) ? snapTimelineSeconds(rawDuration) : NaN;
+  if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) return { action: "incompatible" };
   const next: TimelineItem = {
     id: newMontageId("c"),
     track: trackForClipType(role),
@@ -353,12 +415,18 @@ export function itemFromLibraryItem(item: MediaLibraryItem, start: number, gener
     durationSeconds,
     volume: CLIP_VOLUME_DEFAULT,
     media,
-    ...(item.durationSeconds && item.durationSeconds > 0 ? { sourceSeconds: item.durationSeconds } : {}),
+    sourceSeconds: durationSeconds,
+    trim: role === "image" ? undefined : { start: 0, end: durationSeconds },
   };
   if (role === "audio") {
-    next.speakers = [];
-    next.cues = [];
     next.waveform = true;
+    if (item.captionCues?.length) {
+      next.speakers = [{ id: "voix", name: "Voix", color: "#ff7a1a" }];
+      next.cues = item.captionCues.map((cue) => ({ ...cue, speakerId: "voix" }));
+    } else {
+      next.speakers = [];
+      next.cues = [];
+    }
   }
   return { action: "item", item: next };
 }
@@ -377,6 +445,7 @@ export function titleItem(title: string, start = 0): TimelineItem {
     durationSeconds: 3,
     volume: CLIP_VOLUME_DEFAULT,
     title: title.trim().slice(0, 200),
+    titleStyle: DEFAULT_TITLE_STYLE,
   };
 }
 

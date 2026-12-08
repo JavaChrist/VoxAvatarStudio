@@ -15,6 +15,16 @@ export const demoDrafts: Record<"classic" | "promo" | "audio" | "slides", Timeli
     items: [
       { id: "v1", track: "video", type: "video", start: 0, durationSeconds: 8, volume: 100, media: videoA },
       { id: "v2", track: "video", type: "video", start: 8, durationSeconds: 6, volume: 100, media: videoB },
+      {
+        id: "ttl",
+        track: "overlay",
+        type: "title",
+        start: 1,
+        durationSeconds: 3,
+        volume: 100,
+        title: "Titre de démo",
+        titleStyle: { fontSize: 40, color: "#ffffff", align: "center", position: "top" },
+      },
     ],
   },
   promo: {
@@ -28,7 +38,8 @@ export const demoDrafts: Record<"classic" | "promo" | "audio" | "slides", Timeli
       { id: "bg2", track: "background", type: "background", start: 4, durationSeconds: 4, volume: 100, backgroundId: "b1", transition: { type: "fade", durationSeconds: 0.4 } },
       { id: "bg3", track: "background", type: "background", start: 8, durationSeconds: 4, volume: 100, solidColor: "#142033" },
       { id: "img", track: "image", type: "image", start: 2, durationSeconds: 3, volume: 100, media: image },
-      { id: "sig", track: "overlay", type: "signature", start: 9, durationSeconds: 3, volume: 100, signatureId: "s0" },
+      { id: "ttl", track: "overlay", type: "title", start: 0, durationSeconds: 3, volume: 100, title: "Promo", titleStyle: { fontSize: 36, color: "#ff7a1a", align: "center", position: "top" } },
+      { id: "sig", track: "overlay", type: "signature", start: 9, durationSeconds: 4, volume: 100, signatureId: "s0" },
     ],
   },
   audio: {

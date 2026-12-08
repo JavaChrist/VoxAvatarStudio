@@ -123,7 +123,7 @@ export function MontageLibraryPanel({
   };
 
   return (
-    <aside className="flex h-full min-h-0 flex-col overflow-hidden border-line bg-black lg:border-r" onDragOver={(event) => event.preventDefault()} onDrop={dropFiles}>
+    <aside className="flex flex-col border-line bg-black lg:border-r" onDragOver={(event) => event.preventDefault()} onDrop={dropFiles}>
       <div className="shrink-0 space-y-2 border-b border-line p-3">
         <p className="text-[11px] font-medium tracking-wide text-muted uppercase">1. Importer</p>
         <button type="button" className={`${buttonSecondary} min-h-9 w-full text-xs`} onClick={() => inputRef.current?.click()}>
@@ -172,7 +172,7 @@ export function MontageLibraryPanel({
         </div>
         {truncated ? <p className="text-[11px] text-accent">Liste tronquée : affine la recherche.</p> : null}
       </div>
-      <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto p-2">
+      <div ref={listRef} className="p-2">
         {folders.length === 0 ? <p className="px-2 py-6 text-center text-xs text-muted">Aucun média pour l&apos;instant. Importe un fichier ou ouvre un projet source.</p> : null}
         {origin === "others" ? (
           <p className="mb-2 px-2 text-[11px] text-quiet">Le filtre « Autres projets » masque les médias importés de ce montage.</p>

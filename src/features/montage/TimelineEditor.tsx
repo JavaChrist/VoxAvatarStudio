@@ -16,11 +16,13 @@ import {
   applyItemDiagnosed,
   clipTypeForItem,
   compositionLabel,
-  newMontageId,
+  hasBakedCaptionVideo,
+  hasEditableCaptions,
   draftFromProject,
   draftToPayload,
   duplicateItem,
   itemFromLibraryItem,
+  musicItem,
   newBackgroundItem,
   nextVideoStart,
   readDraft,
@@ -29,7 +31,6 @@ import {
   moveItem,
   snapStart,
   solidBackgroundItem,
-  soundtrackOf,
   splitItem,
   titleItem,
   totalSeconds,
@@ -37,7 +38,10 @@ import {
   type MontageDraft,
 } from "@/features/montage/edit";
 import { mediaTitle } from "@/features/montage/library-groups";
+import { isUsableDuration, probeMediaDuration } from "@/features/montage/media-duration";
+import { usesLegacySoundtrack } from "@/features/montage/playback";
 import { displaySeconds } from "@/features/montage/time";
+import type { PreviewContent } from "@/features/signatures/SignaturePreview";
 import { importLocalBlobs, importLocalFiles, type ImportProgress } from "@/features/montage/upload-client";
 import { buttonPrimary, buttonSecondary } from "@/ui/buttons";
 import { Select } from "@/ui/Select";
@@ -47,9 +51,6 @@ import { DeleteProjectButton } from "@/features/projects/DeleteProjectButton";
 type SaveState = "saved" | "dirty" | "saving" | "error";
 
 const STEPS = ["1 Importer", "2 Assembler", "3 Personnaliser", "4 Prévisualiser", "5 Exporter"];
-const TIMELINE_MIN = 180;
-const TIMELINE_MAX = 480;
-const TIMELINE_DEFAULT = 240;
 const SIDE_MIN = 200;
 const SIDE_MAX = 420;
 
@@ -106,10 +107,8 @@ export function TimelineEditor({
   const [soundtrackUrl, setSoundtrackUrl] = useState<string | undefined>();
   const [inspected, setInspected] = useState<MediaLibraryItem | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [propertiesOpen, setPropertiesOpen] = useState(false);
   const [pixelsPerSecond, setPixelsPerSecond] = useState(48);
   const [importProgress, setImportProgress] = useState<ImportProgress[]>([]);
-  const [timelineHeight, setTimelineHeight] = useState(TIMELINE_DEFAULT);
   const [libraryWidth, setLibraryWidth] = useState(280);
   const [inspectorWidth, setInspectorWidth] = useState(300);
   const [assetErrors, setAssetErrors] = useState<string[]>([]);
@@ -118,16 +117,25 @@ export function TimelineEditor({
   const [blobUrls, setBlobUrls] = useState<Record<string, string>>({});
   const timelineFit = useRef<HTMLDivElement>(null);
   const workspaceRef = useRef<HTMLDivElement>(null);
+  const inspectorRef = useRef<HTMLDivElement>(null);
   const originRef = useRef<MontageDraft | null>(null);
 
   const selected = draft.items.find((item) => item.id === selectedId) ?? null;
   const duration = totalSeconds(draft.items);
   const read = readDraft(draft);
-  const captionsOn = timelineShowsCaptions({ showCaptions: draft.showCaptions }, project.showCaptions);
+  const editableCaptions = hasEditableCaptions(draft.items);
+  const bakedCaptions = hasBakedCaptionVideo(draft.items);
+  const captionsOn = editableCaptions && timelineShowsCaptions({ showCaptions: draft.showCaptions }, project.showCaptions);
   const items = useMemo(() => library?.items ?? [], [library]);
-  const soundtrackLabel = draft.soundtrack
-    ? items.find((item) => item.id === `music:${draft.soundtrack?.musicId}`)?.label ?? "Musique"
-    : null;
+  const signatures = useMemo(() => {
+    const next: Record<string, PreviewContent> = {};
+    for (const row of items) {
+      if (!row.signatureId || !row.signatureContent) continue;
+      next[row.signatureId] = { ...row.signatureContent, logoUrl: null };
+    }
+    return next;
+  }, [items]);
+  const legacyBed = usesLegacySoundtrack(draft.items);
   const labels = useMemo(() => {
     const map: Record<string, string> = {};
     for (const item of draft.items) map[item.id] = itemLabel(item, items);
@@ -185,6 +193,11 @@ export function TimelineEditor({
     }
     return null;
   }, [project.id, disableNetwork]);
+
+  useEffect(() => {
+    document.body.setAttribute("data-montage", "");
+    return () => document.body.removeAttribute("data-montage");
+  }, []);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -285,6 +298,47 @@ export function TimelineEditor({
     return () => window.clearTimeout(timer);
   }, [refreshAssets]);
 
+  const openProperties = () => {
+    inspectorRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  };
+
+  const durationForLibrary = async (libraryItem: MediaLibraryItem, role: "video" | "audio" | "soundtrack"): Promise<number | null> => {
+    const kind = role === "video" ? "video" : "audio";
+    let url: string | undefined;
+    if (libraryItem.media) {
+      url = blobUrls[`${libraryItem.media.projectId}:${libraryItem.media.storagePath}`] ?? blobUrls[libraryItem.id];
+    } else {
+      url = blobUrls[libraryItem.id];
+    }
+    if (!url && libraryItem.media && !disableNetwork) {
+      const resolved = await resolveMedia({
+        wantUrl: true,
+        items: [{ clipType: role === "soundtrack" ? "audio" : role, media: libraryItem.media }],
+      });
+      const row = resolved?.results[0];
+      if (row?.status === "ok" && row.url) url = row.url;
+    }
+    if (!url && role === "soundtrack" && !disableNetwork) {
+      const music = await resolveMedia({
+        wantUrl: true,
+        items: [{ clipType: "title" }],
+        soundtrack: { musicId: libraryItem.id.replace(/^music:/, "") },
+      });
+      if (music?.soundtrack?.status === "ok" && music.soundtrack.url) url = music.soundtrack.url;
+    }
+    const probed = url ? await probeMediaDuration(url, kind) : null;
+    if (isUsableDuration(probed)) return probed;
+    if (isUsableDuration(libraryItem.durationSeconds)) return libraryItem.durationSeconds;
+    return null;
+  };
+
+  const unknownDuration = async () => {
+    await modal.error({
+      title: "Durée inconnue",
+      body: "Le navigateur n'a pas pu lire la durée réelle. Le média n'a pas été posé avec une durée fictive, ni raccourci. Le fichier d'origine n'a pas été modifié.",
+    });
+  };
+
   const placeInsert = async (libraryItem: MediaLibraryItem, track: TrackId | null, start: number) => {
     if (libraryItem.unusableReason) {
       const diag = diagnoseLibraryItem(libraryItem.unusableReason);
@@ -296,21 +350,15 @@ export function TimelineEditor({
       await modal.error({ title: "Média incompatible", body: "Ce fichier ne peut pas être posé sur la Timeline." });
       return;
     }
-    if (role === "soundtrack" && track !== "music") {
-      commit({ ...draft, soundtrack: soundtrackOf(libraryItem.id.replace(/^music:/, ""), draft.soundtrack?.volume ?? soundtrackOf("x").volume) });
-      return;
-    }
-    if (role === "soundtrack" && track === "music") {
-      const item: TimelineItem = {
-        id: newMontageId("m"),
-        track: "music",
-        type: "music",
-        start,
-        durationSeconds: libraryItem.durationSeconds && libraryItem.durationSeconds > 0 ? libraryItem.durationSeconds : Math.max(duration || 5, 5),
-        volume: 15,
-        musicId: libraryItem.id.replace(/^music:/, ""),
-      };
-      await placeItem(item);
+    if (role === "soundtrack") {
+      const durationSeconds = await durationForLibrary(libraryItem, "soundtrack");
+      if (!isUsableDuration(durationSeconds)) {
+        await unknownDuration();
+        return;
+      }
+      await placeItem(
+        musicItem(libraryItem.id.replace(/^music:/, ""), start, durationSeconds, draft.soundtrack?.volume ?? 15),
+      );
       return;
     }
     if (role === "background" || (role === "image" && track === "background")) {
@@ -358,7 +406,16 @@ export function TimelineEditor({
         generation = row.generation;
       }
     }
-    const insert = itemFromLibraryItem(libraryItem, start, generation);
+    let measured: number | undefined;
+    if (role === "video" || role === "audio") {
+      const value = await durationForLibrary(libraryItem, role);
+      if (!isUsableDuration(value)) {
+        await unknownDuration();
+        return;
+      }
+      measured = value;
+    }
+    const insert = itemFromLibraryItem(libraryItem, start, generation, measured);
     if (insert.action !== "item") {
       await modal.error({ title: "Média incompatible", body: "Ce fichier ne correspond à aucune piste." });
       return;
@@ -380,11 +437,22 @@ export function TimelineEditor({
       result = applyItemDiagnosed(draft.items, { ...item, start: snapStart(at) });
     }
     if (!result.ok) {
-      await modal.error({ title: result.issue.title, body: result.issue.body });
+      const body =
+        result.issue.code === "duration_limit"
+          ? `Ce média dure ${displaySeconds(item.durationSeconds)} s. ${result.issue.body}`
+          : result.issue.code === "overlap"
+            ? `${result.issue.body} Le média n'a pas été raccourci. Tu pourras ensuite choisir un extrait.`
+            : result.issue.body;
+      await modal.error({ title: result.issue.title, body });
       return;
     }
-    commit({ ...draft, items: result.items });
+    commit({
+      ...draft,
+      items: result.items,
+      ...(item.type === "music" ? { soundtrack: undefined } : {}),
+    });
     setSelectedId(item.id);
+    if (item.type === "title" || item.type === "signature") openProperties();
   };
 
   const save = async () => {
@@ -464,23 +532,24 @@ export function TimelineEditor({
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  const onSplitter = (event: PointerEvent<HTMLButtonElement>, axis: "timeline" | "library" | "inspector") => {
-    event.currentTarget.setPointerCapture(event.pointerId);
+  const onSplitter = (event: PointerEvent<HTMLButtonElement>, axis: "library" | "inspector") => {
+    const handle = event.currentTarget;
+    handle.setPointerCapture(event.pointerId);
     const originX = event.clientX;
-    const originY = event.clientY;
-    const startH = timelineHeight;
     const startL = libraryWidth;
     const startR = inspectorWidth;
     const move = (next: PointerEvent<HTMLButtonElement>) => {
-      if (axis === "timeline") setTimelineHeight(Math.min(TIMELINE_MAX, Math.max(TIMELINE_MIN, startH - (next.clientY - originY))));
       if (axis === "library") setLibraryWidth(Math.min(SIDE_MAX, Math.max(SIDE_MIN, startL + (next.clientX - originX))));
       if (axis === "inspector") setInspectorWidth(Math.min(SIDE_MAX, Math.max(SIDE_MIN, startR - (next.clientX - originX))));
     };
-    event.currentTarget.onpointermove = move as never;
-    event.currentTarget.onpointerup = () => {
-      event.currentTarget.onpointermove = null;
-      event.currentTarget.onpointerup = null;
+    const stop = () => {
+      handle.onpointermove = null;
+      handle.onpointerup = null;
+      handle.onpointercancel = null;
     };
+    handle.onpointermove = move as never;
+    handle.onpointerup = stop;
+    handle.onpointercancel = stop;
   };
 
   const afterImport = async (imported: number, ids: string[], extraItems?: MediaLibraryItem[]) => {
@@ -527,8 +596,8 @@ export function TimelineEditor({
   };
 
   return (
-    <div ref={workspaceRef} data-montage-workspace className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-black">
-      <header className="flex h-11 shrink-0 items-center gap-2 border-b border-line px-2 sm:px-3">
+    <div ref={workspaceRef} data-montage-workspace className="flex min-h-dvh flex-col bg-black">
+      <header className="flex min-h-11 flex-wrap items-center gap-2 border-b border-line px-2 sm:px-3">
         <Link
           href="/"
           className="inline-flex items-center gap-1 text-xs text-muted hover:text-ink"
@@ -576,7 +645,7 @@ export function TimelineEditor({
             <Expand className="size-3.5" aria-hidden />
             Plein écran
           </button>
-          <button type="button" className={`${buttonSecondary} min-h-8 px-2 text-xs lg:hidden`} onClick={() => setPropertiesOpen((open) => !open)}>
+          <button type="button" className={`${buttonSecondary} min-h-8 px-2 text-xs lg:hidden`} onClick={openProperties}>
             Propriétés
           </button>
           <button type="button" className={`${buttonPrimary} min-h-8 px-3 text-xs`} disabled={saveState === "saving"} onClick={() => void save()}>
@@ -597,8 +666,8 @@ export function TimelineEditor({
         </div>
       </header>
 
-      <div className="flex min-h-0 min-w-0 flex-1">
-        <div className="min-h-0 shrink-0 overflow-hidden" style={{ width: libraryWidth }}>
+      <div className="flex min-w-0 flex-col lg:flex-row">
+        <div className="w-full min-w-0 lg:w-[var(--side)] lg:shrink-0" style={{ ["--side" as string]: `${libraryWidth}px` }}>
           <MontageLibraryPanel
             key={revealFolderIds.join("|") || "library"}
             items={items}
@@ -645,7 +714,7 @@ export function TimelineEditor({
         <button
           type="button"
           aria-label="Redimensionner la bibliothèque"
-          className="w-1.5 shrink-0 cursor-col-resize bg-line hover:bg-accent"
+          className="hidden w-1.5 shrink-0 cursor-col-resize bg-line hover:bg-accent lg:block"
           onPointerDown={(event) => onSplitter(event, "library")}
         />
 
@@ -656,8 +725,9 @@ export function TimelineEditor({
           duration={duration}
           format={draft.compositionFormat}
           captionsOn={captionsOn}
-          soundtrackUrl={soundtrackUrl}
+          soundtrackUrl={legacyBed ? soundtrackUrl : undefined}
           soundtrackVolume={draft.soundtrack?.volume ?? 15}
+          signatures={signatures}
           assets={assets}
           assetErrors={assetErrors}
           cutoutNote={
@@ -674,17 +744,20 @@ export function TimelineEditor({
         <button
           type="button"
           aria-label="Redimensionner les propriétés"
-          className="w-1.5 shrink-0 cursor-col-resize bg-line hover:bg-accent"
+          className="hidden w-1.5 shrink-0 cursor-col-resize bg-line hover:bg-accent lg:block"
           onPointerDown={(event) => onSplitter(event, "inspector")}
         />
         <div
-          className={`${propertiesOpen ? "absolute inset-x-0 top-11 bottom-0 z-30 border-t bg-black" : "hidden"} min-h-0 min-w-0 overflow-hidden lg:static lg:block`}
-          style={propertiesOpen ? undefined : { width: inspectorWidth }}
+          ref={inspectorRef}
+          className="w-full min-w-0 lg:w-[var(--side)] lg:shrink-0"
+          style={{ ["--side" as string]: `${inspectorWidth}px` }}
         >
           <MontageInspector
             draft={draft}
             selected={selected}
             captionsOn={captionsOn}
+            editableCaptions={editableCaptions}
+            bakedCaptions={bakedCaptions}
             items={items}
             waveformUrl={selected?.type === "audio" ? assets[selected.id]?.url : undefined}
             onDraft={commit}
@@ -712,17 +785,10 @@ export function TimelineEditor({
       </div>
 
       {read.status === "invalid" ? (
-        <div className="shrink-0 border-t border-danger/40 px-3 py-1.5 text-[11px] text-danger">Timeline non enregistrable. {read.issues[0]}</div>
+        <div className="border-t border-danger/40 px-3 py-1.5 text-[11px] text-danger">Timeline non enregistrable. {read.issues[0]}</div>
       ) : null}
 
-      <button
-        type="button"
-        aria-label="Redimensionner la Timeline"
-        className="h-2 shrink-0 cursor-row-resize bg-line hover:bg-accent"
-        onPointerDown={(event) => onSplitter(event, "timeline")}
-      />
-
-      <div ref={timelineFit} className="shrink-0" style={{ height: timelineHeight }}>
+      <div ref={timelineFit}>
         <MontageTimeline
           items={draft.items}
           duration={duration}
@@ -730,7 +796,6 @@ export function TimelineEditor({
           selectedId={selectedId}
           pixelsPerSecond={pixelsPerSecond}
           captionsOn={captionsOn}
-          soundtrackLabel={soundtrackLabel}
           labels={labels}
           canUndo={past.length > 0}
           canRedo={future.length > 0}
@@ -738,7 +803,19 @@ export function TimelineEditor({
             setPlayhead(seconds);
             if (playing) setPlaying(true);
           }}
-          onSelect={(id, start) => { setSelectedId(id); setPlayhead(start); setInspected(null); }}
+          onSelect={(id, start) => {
+            setSelectedId(id);
+            setPlayhead(start);
+            setInspected(null);
+            const item = draft.items.find((row) => row.id === id);
+            if (item?.type === "title" || item?.type === "signature") openProperties();
+          }}
+          onTitleText={(id, title) => {
+            const item = draft.items.find((row) => row.id === id);
+            if (!item || item.type !== "title") return;
+            const next = updateItem(draft.items, id, { ...item, title });
+            if (next) commit({ ...draft, items: next });
+          }}
           onMove={(id, start) => liveItems((current) => moveItem(current, id, start))}
           onResize={(id, start, durationSeconds) => liveItems((current) => resizeItem(current, id, start, durationSeconds))}
           onGestureEnd={endGesture}

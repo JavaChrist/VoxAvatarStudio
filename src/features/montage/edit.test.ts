@@ -23,10 +23,13 @@ import {
   clipFromLibraryItem,
   diagnosePlace,
   nextVideoStart,
+  derivedCaptions,
   draftFromProject,
   draftToPayload,
   duplicateItem,
   emptySaveLosses,
+  hasBakedCaptionVideo,
+  hasEditableCaptions,
   hasUnauthorizedNewRefs,
   itemFromLibraryItem,
   moveItem,
@@ -160,7 +163,12 @@ describe("éléments v2", () => {
     if (keep.action === "item") assert.equal(keep.item.media?.generation, "11");
     const fresh = itemFromLibraryItem(videoItem(), 0, "22");
     assert.equal(fresh.action, "item");
-    if (fresh.action === "item") assert.equal(fresh.item.media?.generation, "22");
+    if (fresh.action === "item") {
+      assert.equal(fresh.item.media?.generation, "22");
+      assert.equal(fresh.item.durationSeconds, 8);
+      assert.equal(fresh.item.sourceSeconds, 8);
+    }
+    assert.equal(itemFromLibraryItem(videoItem({ durationSeconds: null }), 0).action, "incompatible");
   });
 });
 
@@ -174,6 +182,58 @@ describe("fonds, musique, sous-titres", () => {
     const overlap = placeBackgroundCue(first.draft, "montagne", 2, 3);
     assert.equal(overlap.ok, false);
     assert.equal(BACKGROUND_TRACK_MAX_CUES, 30);
+  });
+
+  it("reprend les alignements vocaux comme sous-titres modifiables, distincts des incrustés", () => {
+    const voice = videoItem({
+      id: "voice:1",
+      category: "voice",
+      clipTypes: ["audio"],
+      durationSeconds: 6,
+      media: { kind: "upload", projectId: "projet123", storagePath: "projects/projet123/voix.mp3" },
+      captionCues: [{ start: 0, end: 2, text: "Bonjour" }],
+    });
+    const insert = itemFromLibraryItem(voice, 0);
+    assert.equal(insert.action, "item");
+    if (insert.action === "item") {
+      assert.equal(insert.item.cues?.[0]?.text, "Bonjour");
+      assert.equal(hasEditableCaptions([insert.item]), true);
+    }
+    const avatar = { ...videoEl("v", 8), media: { kind: "upload" as const, projectId: "projet123", storagePath: "projects/projet123/avatar-9x16.mp4" } };
+    assert.equal(hasBakedCaptionVideo([avatar]), true);
+    assert.equal(hasEditableCaptions([avatar]), false);
+  });
+
+  it("garde les sous-titres calés après un déplacement ou un découpage", () => {
+    const voice = {
+      id: "voix",
+      track: "audio" as const,
+      type: "audio" as const,
+      start: 4,
+      durationSeconds: 6,
+      volume: 100,
+      media: { kind: "upload" as const, projectId: "projet123", storagePath: "projects/projet123/voix.mp3" },
+      speakers: [{ id: "voix", name: "Voix", color: "#ff7a1a" }],
+      cues: [
+        { start: 0.5, end: 2, text: "Un", speakerId: "voix" },
+        { start: 3, end: 5, text: "Deux", speakerId: "voix" },
+      ],
+      waveform: true,
+    };
+    const moved = moveItem([voice], "voix", 10);
+    assert.ok(moved);
+    const afterMove = derivedCaptions(moved);
+    assert.equal(afterMove[0]?.start, 10.5);
+    assert.equal(afterMove[0]?.title, "Un");
+    assert.equal(afterMove[1]?.start, 13);
+    const split = splitItem([voice], "voix", 7);
+    assert.ok(split);
+    const afterSplit = derivedCaptions(split);
+    const first = afterSplit.find((row) => row.title === "Un");
+    const second = afterSplit.find((row) => row.title === "Deux");
+    assert.equal(first?.start, 4.5);
+    assert.equal(second?.start, 7);
+    assert.equal(split.find((item) => item.id === "voix")?.cues?.some((cue) => cue.text === "Deux"), false);
   });
 
   it("masque les sous-titres sans effacer les cues", () => {
@@ -204,6 +264,39 @@ describe("fonds, musique, sous-titres", () => {
     const read = readTimeline(payload);
     assert.equal(read.status, "valid");
     if (read.status === "valid") assert.equal(read.timeline.soundtrack?.volume, 0);
+  });
+
+  it("pose une musique de bibliothèque comme bloc temporel et enregistre le style de titre", () => {
+    const music: MediaLibraryItem = {
+      id: "music:m1",
+      category: "music",
+      label: "Piano",
+      clipTypes: [],
+      presence: "declared",
+      referenceStability: "distinct_path",
+      timelineRoles: ["soundtrack"],
+      versionable: false,
+      durationSeconds: 12,
+    };
+    const insert = itemFromLibraryItem(music, 3);
+    assert.equal(insert.action, "item");
+    if (insert.action === "item") {
+      assert.equal(insert.item.type, "music");
+      assert.equal(insert.item.track, "music");
+      assert.equal(insert.item.start, 3);
+      assert.equal(insert.item.durationSeconds, 12);
+      assert.equal(insert.item.musicId, "m1");
+    }
+    const voiceless: MediaLibraryItem = { ...music, id: "music:m2", durationSeconds: null };
+    assert.equal(itemFromLibraryItem(voiceless, 0).action, "incompatible");
+    const titled = titleItem("Bonjour", 1);
+    titled.titleStyle = { fontSize: 48, color: "#ff7a1a", align: "right", position: "center" };
+    const roundtrip = readDraft({ compositionFormat: "16:9", items: [titled] });
+    assert.equal(roundtrip.status, "valid");
+    if (roundtrip.status === "valid" && isTimelineV2(roundtrip.timeline)) {
+      assert.equal(roundtrip.timeline.items[0]?.title, "Bonjour");
+      assert.deepEqual(roundtrip.timeline.items[0]?.titleStyle, titled.titleStyle);
+    }
   });
 });
 

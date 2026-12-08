@@ -69,6 +69,18 @@ export interface MediaLibraryItem {
   durationSeconds?: number | null;
   media?: MediaRef;
   signatureId?: string;
+  /** Répliques et alignement vocal du projet source, collables comme sous-titres modifiables. */
+  captionCues?: { start: number; end: number; text: string }[];
+  /** Vrai : sous-titres déjà incrustés dans le fichier (rendu / avatar). Le bouton Studio ne les retire pas. */
+  bakedCaptions?: boolean;
+  /** Textes enregistrés de la carte de fin, pour l'aperçu Studio. */
+  signatureContent?: {
+    displayName: string;
+    tagline: string;
+    website: string;
+    handle: string;
+    qrUrl: string;
+  };
   /** Uniquement si le rendu l'a déclaré. */
   transparent?: boolean;
   /** Présent si le MediaRef ne peut pas être résolu (chemin illisible). L'élément reste listé, non collable. */
@@ -265,6 +277,11 @@ function projectItems(project: Project): MediaLibraryItem[] {
       archived,
       voiceStale: isVoiceStale(voice, project.script),
       durationSeconds: voice.durationSeconds,
+      captionCues: voice.scenes.map((scene, index) => ({
+        start: scene.start,
+        end: scene.end,
+        text: project.script?.scenes[index]?.spokenText ?? `Scène ${index + 1}`,
+      })),
       ...ref,
     });
   }
@@ -285,6 +302,7 @@ function projectItems(project: Project): MediaLibraryItem[] {
       sourceProjectTopic: topic,
       archived,
       durationSeconds: avatar.durationSeconds,
+      bakedCaptions: true,
       ...ref,
     });
   }
@@ -367,6 +385,7 @@ function projectItems(project: Project): MediaLibraryItem[] {
       sourceProjectTopic: topic,
       archived,
       durationSeconds: render.durationSeconds ?? null,
+      bakedCaptions: render.backdrop !== "transparent",
       ...ref,
       ...(render.backdrop === "transparent" ? { transparent: true } : {}),
     });
@@ -412,6 +431,13 @@ function libraryAssets(music: Music[], backgrounds: Background[], signatures: Si
       timelineRoles: usable ? ["signature"] : [],
       versionable: false,
       ...(usable ? { signatureId: signature.id } : {}),
+      signatureContent: {
+        displayName: signature.displayName,
+        tagline: signature.tagline,
+        website: signature.website,
+        handle: signature.handle,
+        qrUrl: signature.qrUrl,
+      },
     });
   }
   return items;

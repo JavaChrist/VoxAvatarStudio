@@ -36,6 +36,7 @@ export function mockMontageLibrary(): MediaLibraryResponse {
       sourceProjectId: id,
       sourceProjectTopic: topic,
       durationSeconds: 8 + index,
+      bakedCaptions: true,
       media: media(id, "avatar-9x16.mp4"),
     });
     items.push({
@@ -64,6 +65,10 @@ export function mockMontageLibrary(): MediaLibraryResponse {
       sourceProjectId: id,
       sourceProjectTopic: topic,
       durationSeconds: 12,
+      captionCues:
+        index === 0
+          ? [{ start: 0, end: 2.4, text: "Voici la démo du logiciel." }]
+          : undefined,
       media: media(id, "voice.mp3"),
     });
     items.push({
@@ -91,6 +96,7 @@ export function mockMontageLibrary(): MediaLibraryResponse {
       sourceProjectId: id,
       sourceProjectTopic: topic,
       durationSeconds: 14,
+      bakedCaptions: true,
       media: media(id, "renders/abcabcabcabcabc.mp4"),
     });
     items.push({
@@ -105,7 +111,6 @@ export function mockMontageLibrary(): MediaLibraryResponse {
       sourceProjectId: id,
       sourceProjectTopic: topic,
       durationSeconds: 14,
-      transparent: true,
       media: media(id, "renders/webmwebmwebmwebm.webm"),
     });
   });
@@ -119,6 +124,7 @@ export function mockMontageLibrary(): MediaLibraryResponse {
       referenceStability: "distinct_path",
       timelineRoles: ["soundtrack"],
       versionable: false,
+      durationSeconds: 24 + (index % 8),
     });
   }
   for (let index = 0; index < 18; index += 1) {
@@ -134,16 +140,32 @@ export function mockMontageLibrary(): MediaLibraryResponse {
     });
   }
   for (let index = 0; index < 8; index += 1) {
+    const javachrist = index === 0;
     items.push({
       id: `signature:s${index}`,
       category: "signature",
-      label: `Signature ${index + 1}`,
+      label: javachrist ? "JavaChrist" : `Signature ${index + 1}`,
       clipTypes: ["signature"],
       presence: "declared",
       referenceStability: "distinct_path",
       timelineRoles: ["signature"],
       versionable: false,
       signatureId: `s${index}`,
+      signatureContent: javachrist
+        ? {
+            displayName: "JavaChrist",
+            tagline: "Sites et applications sur mesure",
+            website: "javachrist.fr",
+            handle: "@javachrist",
+            qrUrl: "https://javachrist.fr",
+          }
+        : {
+            displayName: `Signature ${index + 1}`,
+            tagline: "",
+            website: "",
+            handle: "",
+            qrUrl: "",
+          },
     });
   }
   items.push(

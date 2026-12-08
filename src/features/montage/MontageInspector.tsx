@@ -1,7 +1,16 @@
 "use client";
 
 import type { MediaLibraryItem } from "@/features/projects/media";
-import { BACKGROUND_TRANSITIONS, TIMELINE_FPS, type TimelineItem } from "@/features/projects/timeline";
+import {
+  BACKGROUND_TRANSITIONS,
+  DEFAULT_TITLE_STYLE,
+  TIMELINE_FPS,
+  TITLE_FONT_MAX,
+  TITLE_FONT_MIN,
+  type TimelineItem,
+  type TitleAlign,
+  type TitlePosition,
+} from "@/features/projects/timeline";
 import { snapStart, type MontageDraft } from "@/features/montage/edit";
 import { mediaTitle } from "@/features/montage/library-groups";
 import { clock, displaySeconds } from "@/features/montage/time";
@@ -13,6 +22,8 @@ export function MontageInspector({
   draft,
   selected,
   captionsOn,
+  editableCaptions,
+  bakedCaptions,
   items,
   waveformUrl,
   onDraft,
@@ -22,61 +33,50 @@ export function MontageInspector({
   draft: MontageDraft;
   selected: TimelineItem | null;
   captionsOn: boolean;
+  editableCaptions: boolean;
+  bakedCaptions: boolean;
   items: MediaLibraryItem[];
   waveformUrl?: string;
   onDraft: (draft: MontageDraft) => void;
   onItem: (item: TimelineItem) => void;
   onRemove: () => void;
 }) {
-  const musicName = draft.soundtrack
-    ? items.find((item) => item.id === `music:${draft.soundtrack?.musicId}`)?.label ?? "Musique du compte"
-    : null;
   const name = selected ? itemDisplayName(selected, items) : null;
 
   return (
-    <aside className="flex h-full min-h-0 flex-col overflow-hidden border-line bg-black lg:border-l">
+    <aside className="flex flex-col border-line bg-black lg:border-l">
       <div className="border-b border-line p-3">
         <p className="text-[11px] font-medium tracking-wide text-muted uppercase">3. Personnaliser</p>
         <label className="mt-2 flex items-center justify-between gap-2 text-xs">
-          <span>Sous-titres</span>
+          <span>Sous-titres modifiables</span>
           <button
             type="button"
             role="switch"
             aria-checked={captionsOn}
-            className={`relative h-6 w-11 rounded-full ${captionsOn ? "bg-accent" : "bg-hover"}`}
-            onClick={() => onDraft({ ...draft, showCaptions: !captionsOn })}
+            disabled={!editableCaptions}
+            className={`relative h-6 w-11 rounded-full ${!editableCaptions ? "cursor-not-allowed opacity-40" : captionsOn ? "bg-accent" : "bg-hover"}`}
+            onClick={() => {
+              if (!editableCaptions) return;
+              onDraft({ ...draft, showCaptions: !captionsOn });
+            }}
           >
-            <span className={`absolute top-0.5 size-5 rounded-full bg-white transition ${captionsOn ? "left-5" : "left-0.5"}`} />
-            <span className="sr-only">{captionsOn ? "Activés" : "Désactivés"}</span>
+            <span className={`absolute top-0.5 size-5 rounded-full bg-white transition ${captionsOn && editableCaptions ? "left-5" : "left-0.5"}`} />
+            <span className="sr-only">{editableCaptions ? (captionsOn ? "Activés" : "Désactivés") : "Indisponibles"}</span>
           </button>
         </label>
-        <p className="mt-1 text-[11px] text-quiet">{captionsOn ? "Activés" : "Désactivés"}. Les textes restent enregistrés.</p>
-        <div className="mt-3">
-          <p className="text-xs font-medium">Musique globale</p>
-          {draft.soundtrack ? (
-            <>
-              <p className="mt-1 truncate text-xs text-ink">{musicName}</p>
-              <label className="mt-2 block text-[11px] text-muted">
-                Volume {draft.soundtrack.volume} %
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  value={draft.soundtrack.volume}
-                  className="mt-1 w-full"
-                  onChange={(event) => onDraft({ ...draft, soundtrack: { ...draft.soundtrack!, volume: Number(event.target.value) } })}
-                />
-              </label>
-              <button type="button" className={`${buttonSecondary} mt-2 min-h-8 px-2 text-xs`} onClick={() => onDraft({ ...draft, soundtrack: undefined })}>
-                Retirer le raccourci
-              </button>
-            </>
-          ) : (
-            <p className="mt-1 text-[11px] text-quiet">Aucune. Ajoute une musique depuis Musiques, ou dépose-la sur la piste Musiques.</p>
-          )}
-        </div>
+        {editableCaptions ? (
+          <p className="mt-1 text-[11px] text-quiet">{captionsOn ? "Activés" : "Masqués"}. Les répliques et l&apos;alignement vocal restent enregistrés.</p>
+        ) : (
+          <p className="mt-1 text-[11px] text-quiet">
+            Aucun sous-titre modifiable n&apos;est posé (répliques ou alignement vocal d&apos;une voix). Un import SRT/VTT est prévu plus tard.
+          </p>
+        )}
+        {bakedCaptions ? (
+          <p className="mt-2 text-[11px] text-quiet">Les sous-titres incrustés dans une vidéo rendue restent dans l&apos;image. Ce bouton ne peut pas les retirer.</p>
+        ) : null}
+        <p className="mt-3 text-[11px] text-quiet">La musique se règle sur le bloc de la piste Musiques (début, fin, extrait, volume).</p>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto p-3">
+      <div className="p-3">
         <p className="text-[11px] font-medium tracking-wide text-muted uppercase">Sélection</p>
         {selected ? (
           <ItemFields item={selected} name={name ?? "Élément"} waveformUrl={waveformUrl} onItem={onItem} onRemove={onRemove} />
@@ -127,6 +127,76 @@ function SecondsField({
         }}
       />
     </label>
+  );
+}
+
+function TitleFields({ item, onItem }: { item: TimelineItem; onItem: (item: TimelineItem) => void }) {
+  const style = item.titleStyle ?? DEFAULT_TITLE_STYLE;
+  return (
+    <div className="flex flex-col gap-2 rounded-lg border border-accent/40 bg-hover/40 p-2">
+      <p className="text-xs font-medium text-ink">Propriétés du titre</p>
+      <p className="text-[11px] text-quiet">Sélectionne le bloc, ou double-clique-le pour modifier le texte.</p>
+      <label className="text-[11px] text-muted">
+        Texte
+        <input
+          id="montage-title-text"
+          value={item.title ?? ""}
+          maxLength={200}
+          className={`${inputClass} mt-1`}
+          onChange={(event) => {
+            const title = event.target.value.slice(0, 200);
+            if (!title.trim()) return;
+            onItem({ ...item, title });
+          }}
+        />
+      </label>
+      <label className="text-[11px] text-muted">
+        Taille {style.fontSize} px
+        <input
+          type="range"
+          min={TITLE_FONT_MIN}
+          max={TITLE_FONT_MAX}
+          value={style.fontSize}
+          className="mt-1 w-full"
+          onChange={(event) => onItem({ ...item, titleStyle: { ...style, fontSize: Number(event.target.value) } })}
+        />
+      </label>
+      <label className="text-[11px] text-muted">
+        Couleur
+        <input
+          type="color"
+          value={style.color}
+          className="mt-1 h-9 w-full"
+          onChange={(event) => onItem({ ...item, titleStyle: { ...style, color: event.target.value } })}
+        />
+      </label>
+      <div className="text-[11px] text-muted">
+        <p>Alignement</p>
+        <Select
+          className="mt-1"
+          aria-label="Alignement du titre"
+          value={style.align}
+          onChange={(event) => onItem({ ...item, titleStyle: { ...style, align: event.target.value as TitleAlign } })}
+        >
+          <option value="left">Gauche</option>
+          <option value="center">Centre</option>
+          <option value="right">Droite</option>
+        </Select>
+      </div>
+      <div className="text-[11px] text-muted">
+        <p>Position</p>
+        <Select
+          className="mt-1"
+          aria-label="Position du titre"
+          value={style.position}
+          onChange={(event) => onItem({ ...item, titleStyle: { ...style, position: event.target.value as TitlePosition } })}
+        >
+          <option value="top">Haut</option>
+          <option value="center">Milieu</option>
+          <option value="bottom">Bas</option>
+        </Select>
+      </div>
+    </div>
   );
 }
 
@@ -185,13 +255,10 @@ function ItemFields({
         </label>
       ) : null}
       {item.type === "audio" ? <Waveform url={waveformUrl} /> : null}
-      {item.type === "title" ? (
-        <label className="text-[11px] text-muted">
-          Texte du titre
-          <input value={item.title ?? ""} maxLength={200} className={`${inputClass} mt-1`} onChange={(event) => onItem({ ...item, title: event.target.value })} />
-        </label>
+      {item.type === "title" ? <TitleFields item={item} onItem={onItem} /> : null}
+      {item.type === "signature" ? (
+        <p className="text-[11px] text-quiet">La carte enregistrée (logo, textes, couleurs) s&apos;affiche dans l&apos;aperçu pendant ce bloc.</p>
       ) : null}
-      {item.type === "signature" ? <p className="text-[11px] text-quiet">Les signatures textuelles sans logo restent valides.</p> : null}
       {item.type === "background" ? <BackgroundFields item={item} onItem={onItem} /> : null}
       {item.type === "audio" ? <AudioFields item={item} onItem={onItem} /> : null}
       {item.type === "video" ? (

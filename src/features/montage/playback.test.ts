@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { itemsAtSeconds, muteBakedVoice, playheadX, sourceTime } from "./playback.ts";
+import { itemsAtSeconds, muteBakedVoice, playheadX, sourceTime, usesLegacySoundtrack } from "./playback.ts";
 
 const media = { kind: "ref" as const, projectId: "p1", storagePath: "projects/p1/avatar-9x16.mp4" };
 const voice = { kind: "ref" as const, projectId: "p1", storagePath: "projects/p1/voice.mp3" };
@@ -23,5 +23,16 @@ describe("lecture synchronisée", () => {
   it("aligne la tête de lecture et les clips sur le même axe", () => {
     assert.equal(playheadX(2, 48), 96);
     assert.equal(playheadX(0, 48), 0);
+  });
+
+  it("coupe le bed historique dès qu'un bloc musical est posé", () => {
+    const music = { id: "m", track: "music" as const, type: "music" as const, start: 4, durationSeconds: 3, volume: 20, musicId: "m0" };
+    const video = { id: "v", track: "video" as const, type: "video" as const, start: 0, durationSeconds: 10, volume: 100, media };
+    assert.equal(usesLegacySoundtrack([video]), true);
+    assert.equal(usesLegacySoundtrack([video, music]), false);
+    assert.equal(itemsAtSeconds([music], 3).length, 0);
+    assert.equal(itemsAtSeconds([music], 4.5)[0]?.id, "m");
+    assert.equal(itemsAtSeconds([music], 7.1).length, 0);
+    assert.equal(sourceTime({ ...music, trim: { start: 1, end: 4 } }, 5), 2);
   });
 });

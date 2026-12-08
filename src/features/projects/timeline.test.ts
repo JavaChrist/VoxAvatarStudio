@@ -403,4 +403,35 @@ describe("Timeline v2", () => {
     assert.equal(converted.items[1]?.track, "overlay");
     assert.equal(compositionFrames(converted.items), framesOf(6));
   });
+
+  it("conserve le style de titre v2 et ignore un style sur un clip v1", () => {
+    const styled = readTimeline({
+      version: 2,
+      fps: 30,
+      items: [
+        {
+          id: "t",
+          track: "overlay",
+          type: "title",
+          start: 0,
+          durationSeconds: 2,
+          title: "Bonjour",
+          titleStyle: { fontSize: 40, color: "#ff7a1a", align: "left", position: "bottom" },
+        },
+      ],
+    });
+    assert.equal(styled.status, "valid");
+    if (styled.status === "valid" && styled.timeline.version === 2) {
+      assert.deepEqual(styled.timeline.items[0]?.titleStyle, { fontSize: 40, color: "#ff7a1a", align: "left", position: "bottom" });
+    }
+    const classic = readTimeline({
+      version: 1,
+      fps: 30,
+      clips: [{ id: "t", type: "title", durationSeconds: 1, title: "Fin", titleStyle: { fontSize: 40, color: "#ffffff", align: "center", position: "top" } }],
+    });
+    assert.equal(classic.status, "valid");
+    if (classic.status === "valid" && classic.timeline.version === 1) {
+      assert.equal("titleStyle" in (classic.timeline.clips[0] ?? {}), false);
+    }
+  });
 });

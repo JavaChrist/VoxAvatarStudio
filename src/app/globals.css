@@ -58,13 +58,17 @@ html:has(dialog[open]) {
   }
 }
 
-body[data-montage] {
-  overflow: hidden;
-}
-
+/* Studio : défilement de page, pas de hauteur figée ni de barres imbriquées. */
 body[data-montage] [data-app-header],
 body[data-montage] [data-scroll-buttons] {
   display: none;
+}
+
+body[data-montage] main {
+  max-width: none;
+  width: 100%;
+  margin: 0;
+  padding: 0;
 }
 
 [data-montage-workspace] input[type="range"] {

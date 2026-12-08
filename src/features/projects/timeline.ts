@@ -34,6 +34,14 @@ const MAX_NAME = 40;
 const MAX_CUE_TEXT = 500;
 const MAX_CUES = 200;
 const MAX_SPEAKERS = 12;
+export const TITLE_ALIGNS = ["left", "center", "right"] as const;
+export type TitleAlign = (typeof TITLE_ALIGNS)[number];
+export const TITLE_POSITIONS = ["top", "center", "bottom"] as const;
+export type TitlePosition = (typeof TITLE_POSITIONS)[number];
+export const TITLE_FONT_MIN = 12;
+export const TITLE_FONT_MAX = 96;
+export const TITLE_FONT_DEFAULT = 32;
+export const TITLE_COLOR_DEFAULT = "#ffffff";
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 const HEX = /^#[0-9A-Fa-f]{6}$/;
 const STORAGE_PATH = /^projects\/([A-Za-z0-9]{1,64})\/[A-Za-z0-9._/-]{1,200}$/;
@@ -137,6 +145,20 @@ export type TimelineItemType = ClipType | "background" | "music";
  * Élément positionné sur une piste. `start` est l'horloge commune (30 i/s).
  * La durée du montage est le maximum des fins, pas la somme des superpositions.
  */
+export interface TitleStyle {
+  fontSize: number;
+  color: string;
+  align: TitleAlign;
+  position: TitlePosition;
+}
+
+export const DEFAULT_TITLE_STYLE: TitleStyle = {
+  fontSize: TITLE_FONT_DEFAULT,
+  color: TITLE_COLOR_DEFAULT,
+  align: "center",
+  position: "top",
+};
+
 export interface TimelineItem {
   id: string;
   track: TrackId;
@@ -147,6 +169,7 @@ export interface TimelineItem {
   trim?: { start: number; end: number };
   media?: MediaRef;
   title?: string;
+  titleStyle?: TitleStyle;
   signatureId?: string;
   backgroundId?: string;
   solidColor?: string;
@@ -570,6 +593,37 @@ function expectedTrack(type: TimelineItemType): TrackId {
   return "overlay";
 }
 
+function readTitleStyle(value: unknown, issues: string[], label: string): TitleStyle | undefined {
+  if (value === undefined) return undefined;
+  const data = (typeof value === "object" && value && !Array.isArray(value) ? value : null) as Record<string, unknown> | null;
+  if (!data) {
+    issues.push(`${label} : style de titre refusé`);
+    return undefined;
+  }
+  const fontSize = data.fontSize;
+  const color = typeof data.color === "string" && HEX.test(data.color) ? data.color.toLowerCase() : "";
+  const align = data.align;
+  const position = data.position;
+  if (typeof fontSize !== "number" || !Number.isInteger(fontSize) || fontSize < TITLE_FONT_MIN || fontSize > TITLE_FONT_MAX) {
+    issues.push(`${label} : taille de titre refusée`);
+  }
+  if (!color) issues.push(`${label} : couleur de titre refusée`);
+  if (!(TITLE_ALIGNS as readonly string[]).includes(align as string)) issues.push(`${label} : alignement de titre refusé`);
+  if (!(TITLE_POSITIONS as readonly string[]).includes(position as string)) issues.push(`${label} : position de titre refusée`);
+  if (
+    typeof fontSize !== "number" ||
+    !Number.isInteger(fontSize) ||
+    fontSize < TITLE_FONT_MIN ||
+    fontSize > TITLE_FONT_MAX ||
+    !color ||
+    !(TITLE_ALIGNS as readonly string[]).includes(align as string) ||
+    !(TITLE_POSITIONS as readonly string[]).includes(position as string)
+  ) {
+    return undefined;
+  }
+  return { fontSize, color, align: align as TitleAlign, position: position as TitlePosition };
+}
+
 function readItem(value: unknown, issues: string[], index: number): TimelineItem | null {
   const label = `élément ${index + 1}`;
   const data = (typeof value === "object" && value && !Array.isArray(value) ? value : null) as Record<string, unknown> | null;
@@ -620,6 +674,8 @@ function readItem(value: unknown, issues: string[], index: number): TimelineItem
     const title = typeof data.title === "string" ? data.title.trim() : "";
     if (!title || title.length > MAX_TITLE) issues.push(`${label} : titre refusé`);
     else item.title = title;
+    const style = readTitleStyle(data.titleStyle, issues, label);
+    if (style) item.titleStyle = style;
   }
   if (type === "signature") {
     const signatureId = typeof data.signatureId === "string" && ID.test(data.signatureId) ? data.signatureId : "";

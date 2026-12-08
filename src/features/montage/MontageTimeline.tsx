@@ -17,7 +17,6 @@ export function MontageTimeline({
   selectedId,
   pixelsPerSecond,
   captionsOn,
-  soundtrackLabel,
   labels,
   canUndo,
   canRedo,
@@ -28,6 +27,7 @@ export function MontageTimeline({
   onGestureEnd,
   onDropLibrary,
   onAddTitle,
+  onTitleText,
   onDuplicate,
   onSplit,
   onRemove,
@@ -42,7 +42,6 @@ export function MontageTimeline({
   selectedId: string | null;
   pixelsPerSecond: number;
   captionsOn: boolean;
-  soundtrackLabel: string | null;
   labels: Record<string, string>;
   canUndo: boolean;
   canRedo: boolean;
@@ -53,6 +52,7 @@ export function MontageTimeline({
   onGestureEnd: () => void;
   onDropLibrary: (libraryId: string, track: TrackId, start: number) => void;
   onAddTitle: () => void;
+  onTitleText: (id: string, title: string) => void;
   onDuplicate: () => void;
   onSplit: () => void;
   onRemove: (id: string) => void;
@@ -64,7 +64,8 @@ export function MontageTimeline({
   const span = Math.max(duration, 4);
   const width = Math.max(span * pixelsPerSecond, 1);
   const x = playheadX(playhead, pixelsPerSecond);
-  const captions = captionsOn ? derivedCaptions(items) : [];
+  const captionRows = derivedCaptions(items);
+  const captions = captionsOn ? captionRows : [];
   const ticks = useMemo(() => {
     const step = pixelsPerSecond >= 72 ? 1 : pixelsPerSecond >= 36 ? 2 : 5;
     return Array.from({ length: Math.ceil(span / step) + 1 }, (_, index) => index * step);
@@ -85,7 +86,7 @@ export function MontageTimeline({
   };
 
   return (
-    <section className="flex h-full min-h-0 flex-col border-t border-line bg-surface">
+    <section className="flex flex-col border-t border-line bg-surface">
       <div className="flex shrink-0 flex-wrap items-center gap-2 px-3 py-1">
         <p className="mr-auto text-[11px] font-medium text-muted">2. Assembler · {clock(playhead)} / {clock(duration)}</p>
         <button type="button" className={`${buttonSecondary} min-h-7 px-2 text-xs`} onClick={onUndo} disabled={!canUndo}>
@@ -123,7 +124,7 @@ export function MontageTimeline({
           Tout voir
         </button>
       </div>
-      <div className="flex min-h-0 flex-1 overflow-auto">
+      <div className="flex overflow-x-auto overflow-y-hidden">
         <div className="sticky left-0 z-10 shrink-0 bg-surface" style={{ width: LABEL_W }}>
           <div className="h-5 border-b border-line" />
           {TRACK_GUIDE.map((track) => (
@@ -168,6 +169,7 @@ export function MontageTimeline({
                   selectedId={selectedId}
                   interactive={track.id !== "captions"}
                   onSelect={onSelect}
+                  onTitleText={onTitleText}
                   onMove={onMove}
                   onResize={onResize}
                   onGestureEnd={onGestureEnd}
@@ -181,9 +183,7 @@ export function MontageTimeline({
               );
             })}
             <p className="px-1 py-0.5 text-[10px] text-quiet">
-              {soundtrackLabel ? `Musique globale : ${soundtrackLabel}` : "Musique globale : aucune"}
-              {" · "}
-              Sous-titres : {captionsOn ? "activés" : "désactivés"}
+              Sous-titres : {captionRows.length === 0 ? "aucun modifiable" : captionsOn ? "activés" : "masqués"}
             </p>
             <div className="pointer-events-none absolute top-0 bottom-6 w-px bg-accent" style={{ left: x }} aria-hidden />
             <button
@@ -258,6 +258,7 @@ function TrackLane({
   selectedId,
   interactive,
   onSelect,
+  onTitleText,
   onMove,
   onResize,
   onGestureEnd,
@@ -272,6 +273,7 @@ function TrackLane({
   selectedId: string | null;
   interactive: boolean;
   onSelect: (id: string, start: number) => void;
+  onTitleText: (id: string, title: string) => void;
   onMove: (id: string, start: number) => void;
   onResize: (id: string, start: number, durationSeconds: number) => void;
   onGestureEnd: () => void;
@@ -305,6 +307,7 @@ function TrackLane({
           pixelsPerSecond={pixelsPerSecond}
           interactive={interactive}
           onSelect={onSelect}
+          onTitleText={onTitleText}
           onMove={onMove}
           onResize={onResize}
           onGestureEnd={onGestureEnd}
@@ -332,6 +335,7 @@ function Block({
   pixelsPerSecond,
   interactive,
   onSelect,
+  onTitleText,
   onMove,
   onResize,
   onGestureEnd,
@@ -343,13 +347,16 @@ function Block({
   pixelsPerSecond: number;
   interactive: boolean;
   onSelect: (id: string, start: number) => void;
+  onTitleText: (id: string, title: string) => void;
   onMove: (id: string, start: number) => void;
   onResize: (id: string, start: number, durationSeconds: number) => void;
   onGestureEnd: () => void;
   onContext: (id: string, x: number, y: number) => void;
 }) {
+  const [editing, setEditing] = useState(false);
+
   const onPointerDown = (event: PointerEvent<HTMLButtonElement>) => {
-    if (!interactive) return;
+    if (!interactive || editing) return;
     const rect = event.currentTarget.getBoundingClientRect();
     const localX = event.clientX - rect.left;
     const mode = localX < 8 ? "left" : localX > rect.width - 8 ? "right" : "move";
@@ -382,6 +389,13 @@ function Block({
         onGestureEnd();
       }}
       onClick={() => onSelect(item.id, item.start)}
+      onDoubleClick={(event) => {
+        if (item.type !== "title") return;
+        event.preventDefault();
+        event.stopPropagation();
+        onSelect(item.id, item.start);
+        setEditing(true);
+      }}
       onContextMenu={(event) => {
         event.preventDefault();
         onContext(item.id, event.clientX, event.clientY);
@@ -389,9 +403,33 @@ function Block({
       className={`absolute top-0.5 h-6 overflow-hidden rounded text-left text-[10px] font-medium ${clipTone(item.type)} ${selected ? "ring-2 ring-ink" : ""}`}
       style={{ left: playheadX(item.start, pixelsPerSecond), width: Math.max(item.durationSeconds * pixelsPerSecond, 12) }}
     >
-      {interactive ? <span className="absolute inset-y-0 left-0 w-1.5 cursor-ew-resize" /> : null}
-      <span className="block truncate px-2">{label}</span>
-      {interactive ? <span className="absolute inset-y-0 right-0 w-1.5 cursor-ew-resize" /> : null}
+      {interactive && !editing ? <span className="absolute inset-y-0 left-0 w-1.5 cursor-ew-resize" /> : null}
+      {editing && item.type === "title" ? (
+        <input
+          autoFocus
+          value={item.title ?? ""}
+          maxLength={200}
+          aria-label="Texte du titre"
+          className="h-full w-full bg-transparent px-1 text-[10px] text-ink outline-none"
+          onClick={(event) => event.stopPropagation()}
+          onPointerDown={(event) => event.stopPropagation()}
+          onChange={(event) => {
+            const title = event.target.value.slice(0, 200);
+            if (!title.trim()) return;
+            onTitleText(item.id, title);
+          }}
+          onBlur={() => setEditing(false)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === "Escape") {
+              event.preventDefault();
+              setEditing(false);
+            }
+          }}
+        />
+      ) : (
+        <span className="block truncate px-2">{label}</span>
+      )}
+      {interactive && !editing ? <span className="absolute inset-y-0 right-0 w-1.5 cursor-ew-resize" /> : null}
     </button>
   );
 }
