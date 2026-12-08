@@ -15,10 +15,14 @@ import {
   isOwnedSignatureLogoPath,
   mediaHttp,
   parseListProjectId,
+  isOwnedBackgroundPath,
+  isOwnedMusicPath,
   parseResolveBody,
   readRequestBytes,
   renderPathStability,
+  resolveBackgroundAsset,
   resolveMediaItems,
+  resolveSoundtrack,
   runListMedia,
   runResolveMedia,
   type HttpJson,
@@ -106,20 +110,28 @@ const signature = (id: string, name: string, withLogo = false): Signature => ({
 function resolveDeps(opts: {
   projects?: Record<string, Project | null>;
   signatures?: Record<string, Signature | null>;
+  music?: Record<string, Music | null>;
+  backgrounds?: Record<string, Background | null>;
   files?: Record<string, boolean>;
+  generations?: Record<string, string>;
   projectError?: boolean;
   fileError?: boolean;
   signError?: boolean;
-}): MediaResolveDeps & { projectReads: string[]; fileReads: string[]; signs: string[]; signatureReads: string[] } {
+  musicError?: boolean;
+}): MediaResolveDeps & { projectReads: string[]; fileReads: string[]; signs: string[]; signatureReads: string[]; musicReads: string[]; backgroundReads: string[] } {
   const projectReads: string[] = [];
   const fileReads: string[] = [];
   const signs: string[] = [];
   const signatureReads: string[] = [];
+  const musicReads: string[] = [];
+  const backgroundReads: string[] = [];
   return {
     projectReads,
     fileReads,
     signs,
     signatureReads,
+    musicReads,
+    backgroundReads,
     getProject: async (_uid, id) => {
       projectReads.push(id);
       if (opts.projectError) throw new Error("firestore");
@@ -129,10 +141,22 @@ function resolveDeps(opts: {
       signatureReads.push(id);
       return opts.signatures?.[id] ?? null;
     },
-    fileExists: async (path) => {
+    getMusic: async (_uid, id) => {
+      musicReads.push(id);
+      if (opts.musicError) throw new Error("firestore");
+      return opts.music?.[id] ?? null;
+    },
+    getBackground: async (_uid, id) => {
+      backgroundReads.push(id);
+      return opts.backgrounds?.[id] ?? null;
+    },
+    fileMeta: async (path) => {
       fileReads.push(path);
       if (opts.fileError) throw new Error("storage");
-      return opts.files?.[path] ?? false;
+      if (!(opts.files?.[path] ?? false)) return { exists: false, generation: null };
+      const generation = opts.generations?.[path];
+      if (generation === "") return { exists: true, generation: null };
+      return { exists: true, generation: generation ?? "1" };
     },
     signRead: async (path, ttl) => {
       signs.push(path);
@@ -176,8 +200,11 @@ describe("bibliothèque de médias", () => {
     assert.ok(lib.items.some((item) => item.sourceProjectId === "archive" && item.archived === true));
     assert.equal(lib.items.some((item) => item.category === "avatar"), false);
     assert.deepEqual(lib.items.find((item) => item.category === "music")?.clipTypes, []);
+    assert.deepEqual(lib.items.find((item) => item.category === "music")?.timelineRoles, ["soundtrack"]);
     assert.deepEqual(lib.items.find((item) => item.category === "background")?.clipTypes, []);
+    assert.deepEqual(lib.items.find((item) => item.category === "background")?.timelineRoles, ["sequence_background"]);
     assert.deepEqual(lib.items.find((item) => item.category === "signature")?.clipTypes, ["signature"]);
+    assert.equal(lib.items.find((item) => item.category === "voice")?.versionable, true);
     assert.equal(lib.items.some((item) => item.id.includes("chris") || (item.media?.storagePath ?? "").startsWith("characters/")), false);
     assert.equal(JSON.stringify(lib).includes("ownerUid"), false);
     assert.equal(lib.items.some((item) => "url" in item), false);
@@ -705,6 +732,167 @@ describe("C3 et C5 HTTP", () => {
     const huge = await handleResolveHttp(user, jsonRequest("a".repeat(MAX_RESOLVE_BYTES + 1)), resolveDeps({}));
     assert.equal(huge.status, 413);
     noStore(huge);
+  });
+});
+
+describe("01C bis musique, fonds et empreinte", () => {
+  const voiceReady = project("p1", { voice: voice("p1") });
+
+  it("résout une musique et un fond du compte sans MediaRef projet", async () => {
+    const deps = resolveDeps({
+      projects: { p1: voiceReady },
+      music: { m1: track("m1", "Guitare") },
+      backgrounds: { b1: background("b1", "Bureau") },
+      files: {
+        "projects/p1/voice.mp3": true,
+        "music/m1/track-1.mp3": true,
+        "backgrounds/b1/image-1.png": true,
+      },
+    });
+    const result = await runResolveMedia(user, {
+      soundtrack: { musicId: "m1" },
+      items: [
+        { clipType: "audio", media: { kind: "ref", projectId: "p1", storagePath: "projects/p1/voice.mp3" }, backgroundId: "b1" },
+      ],
+    }, deps);
+    assert.equal(result.status, 200);
+    const body = result.body as { results: { status: string; background?: { status: string; backgroundId?: string } }[]; soundtrack?: { status: string; musicId?: string; url?: string } };
+    assert.equal(body.results[0]?.status, "ok");
+    assert.equal(body.results[0]?.background?.status, "ok");
+    assert.equal(body.results[0]?.background?.backgroundId, "b1");
+    assert.equal(body.soundtrack?.status, "ok");
+    assert.equal(body.soundtrack?.musicId, "m1");
+    assert.equal(body.soundtrack?.url, undefined);
+    assert.ok(isOwnedMusicPath("m1", "music/m1/track-1.mp3"));
+    assert.ok(isOwnedBackgroundPath("b1", "backgrounds/b1/image-1.png"));
+  });
+
+  it("refuse une musique ou un fond d'un autre compte sans Storage", async () => {
+    const deps = resolveDeps({
+      projects: { p1: voiceReady },
+      files: { "music/m1/track-1.mp3": true, "backgrounds/b1/image-1.png": true },
+    });
+    const stolenMusic = await resolveSoundtrack(user.uid, "m1", true, deps);
+    const stolenBg = await runResolveMedia(user, {
+      items: [{ clipType: "audio", media: { kind: "ref", projectId: "p1", storagePath: "projects/p1/voice.mp3" }, backgroundId: "b1" }],
+    }, deps);
+    assert.equal(stolenMusic.status, "source_unavailable");
+    assert.equal(deps.fileReads.includes("music/m1/track-1.mp3"), false);
+    assert.equal(deps.signs.length, 0);
+    const clip = (stolenBg.body as { results: { background?: { status: string } }[] }).results[0];
+    assert.equal(clip?.background?.status, "source_unavailable");
+    assert.equal(deps.fileReads.includes("backgrounds/b1/image-1.png"), false);
+  });
+
+  it("refuse un chemin de bibliothèque incohérent sans Storage", async () => {
+    const bad = track("m1", "Guitare");
+    bad.track.storagePath = "music/autre/track-1.mp3";
+    const deps = resolveDeps({ music: { m1: bad } });
+    const result = await resolveSoundtrack(user.uid, "m1", true, deps);
+    assert.equal(result.status, "media_unbound");
+    assert.equal(deps.fileReads.length, 0);
+  });
+
+  it("signale un média remplacé sans substituer ni signer", async () => {
+    const deps = resolveDeps({
+      projects: { p1: voiceReady },
+      files: { "projects/p1/voice.mp3": true },
+      generations: { "projects/p1/voice.mp3": "9" },
+    });
+    const replaced = await resolveMediaItems(
+      user.uid,
+      [{ clipType: "audio", media: { kind: "ref", projectId: "p1", storagePath: "projects/p1/voice.mp3", generation: "1" } }],
+      true,
+      deps,
+    );
+    const historic = await resolveMediaItems(
+      user.uid,
+      [{ clipType: "audio", media: { kind: "ref", projectId: "p1", storagePath: "projects/p1/voice.mp3" } }],
+      false,
+      deps,
+    );
+    const same = await resolveMediaItems(
+      user.uid,
+      [{ clipType: "audio", media: { kind: "ref", projectId: "p1", storagePath: "projects/p1/voice.mp3", generation: "9" } }],
+      false,
+      deps,
+    );
+    assert.equal(replaced[0]?.status, "media_replaced");
+    assert.equal(replaced[0]?.url, undefined);
+    assert.equal(replaced[0]?.generation, "9");
+    assert.equal(historic[0]?.status, "ok");
+    assert.equal(same[0]?.status, "ok");
+    assert.equal(deps.signs.length, 0);
+    const unknown = resolveDeps({
+      projects: { p1: voiceReady },
+      files: { "projects/p1/voice.mp3": true },
+      generations: { "projects/p1/voice.mp3": "" },
+    });
+    const lost = await resolveMediaItems(
+      user.uid,
+      [{ clipType: "audio", media: { kind: "ref", projectId: "p1", storagePath: "projects/p1/voice.mp3", generation: "1" } }],
+      true,
+      unknown,
+    );
+    assert.equal(lost[0]?.status, "generation_unavailable");
+    assert.equal(lost[0]?.url, undefined);
+    assert.equal(unknown.signs.length, 0);
+  });
+
+  it("distingue fichier absent, erreur Storage et absence de copie", async () => {
+    const missing = resolveDeps({ projects: { p1: voiceReady }, files: {} });
+    const broken = resolveDeps({ projects: { p1: voiceReady }, files: { "projects/p1/voice.mp3": true }, fileError: true });
+    const a = await resolveMediaItems(user.uid, [{ clipType: "audio", media: { kind: "ref", projectId: "p1", storagePath: "projects/p1/voice.mp3", generation: "1" } }], true, missing);
+    const b = await resolveMediaItems(user.uid, [{ clipType: "audio", media: { kind: "ref", projectId: "p1", storagePath: "projects/p1/voice.mp3", generation: "1" } }], true, broken);
+    assert.equal(a[0]?.status, "file_missing");
+    assert.equal(b[0]?.status, "storage_unavailable");
+    assert.equal(missing.signs.length, 0);
+    assert.equal(broken.signs.length, 0);
+  });
+
+  it("résout plusieurs fonds de piste sans MediaRef ni accès étranger", async () => {
+    const deps = resolveDeps({
+      projects: { p1: voiceReady },
+      backgrounds: { b1: background("b1", "Bureau"), b2: background("b2", "Plage") },
+      files: { "projects/p1/voice.mp3": true, "backgrounds/b1/image-1.png": true, "backgrounds/b2/image-1.png": true },
+    });
+    const result = await runResolveMedia(user, {
+      items: [{ clipType: "audio", media: { kind: "ref", projectId: "p1", storagePath: "projects/p1/voice.mp3" } }],
+      backgrounds: [{ backgroundId: "b1" }, { backgroundId: "b2" }, { backgroundId: "b1" }],
+    }, deps);
+    assert.equal(result.status, 200);
+    const body = result.body as { backgrounds: { status: string; backgroundId?: string }[] };
+    assert.deepEqual(
+      body.backgrounds.map((row) => [row.status, row.backgroundId]),
+      [
+        ["ok", "b1"],
+        ["ok", "b2"],
+      ],
+    );
+    const stolen = await resolveBackgroundAsset(user.uid, "b9", false, deps);
+    assert.equal(stolen.status, "source_unavailable");
+    assert.equal(deps.fileReads.includes("backgrounds/b9/image-1.png"), false);
+    const tooMany = parseResolveBody({
+      items: [{ clipType: "audio", media: { kind: "ref", projectId: "p1", storagePath: "projects/p1/voice.mp3" } }],
+      backgrounds: Array.from({ length: 31 }, (_, index) => ({ backgroundId: `b${index}` })),
+    });
+    assert.equal(tooMany.ok, false);
+    const once = resolveDeps({
+      projects: { p1: voiceReady },
+      backgrounds: { b1: background("b1", "Bureau") },
+      files: { "projects/p1/voice.mp3": true, "backgrounds/b1/image-1.png": true },
+    });
+    await runResolveMedia(user, {
+      items: [
+        { clipType: "audio", media: { kind: "ref", projectId: "p1", storagePath: "projects/p1/voice.mp3" }, backgroundId: "b1" },
+      ],
+      backgrounds: [{ backgroundId: "b1" }, { backgroundId: "b1" }],
+    }, once);
+    assert.deepEqual(
+      once.fileReads.filter((path) => path === "backgrounds/b1/image-1.png"),
+      ["backgrounds/b1/image-1.png"],
+    );
+    assert.deepEqual(once.backgroundReads, ["b1"]);
   });
 });
 

@@ -26,6 +26,8 @@ export type ReferenceStability = "replaceable" | "distinct_path";
 export type MediaPresence = "declared" | "verified";
 export type MediaCategory = "voice" | "avatar" | "insert" | "render" | "override_logo" | "music" | "background" | "signature";
 
+export type TimelineRole = "soundtrack" | "sequence_background" | "signature";
+
 export type ResolveStatus =
   | "ok"
   | "invalid_ref"
@@ -33,7 +35,14 @@ export type ResolveStatus =
   | "media_unbound"
   | "file_missing"
   | "incompatible"
+  | "media_replaced"
+  | "generation_unavailable"
   | "storage_unavailable";
+
+export interface StorageObjectMeta {
+  exists: boolean;
+  generation: string | null;
+}
 
 export interface MediaUser {
   uid: string;
@@ -48,6 +57,10 @@ export interface MediaLibraryItem {
   presence: "declared";
   /** replaceable : même chemin réécrit à une régénération. distinct_path : identifiant dans le chemin, pas une garantie d'immuabilité. */
   referenceStability: ReferenceStability;
+  /** Usages Timeline hors MediaRef projet (bibliothèques existantes). */
+  timelineRoles: TimelineRole[];
+  /** true : une empreinte GCS peut détecter un remplacement. */
+  versionable: boolean;
   sourceProjectId?: string;
   archived?: boolean;
   voiceStale?: boolean;
@@ -66,6 +79,7 @@ export interface ResolveRequestItem {
   clipType: ClipType;
   media?: MediaRef;
   signatureId?: string;
+  backgroundId?: string;
   invalid?: boolean;
 }
 
@@ -77,6 +91,10 @@ export interface ResolveItemResult {
   voiceStale?: boolean;
   media?: MediaRef;
   signatureId?: string;
+  generation?: string;
+  background?: ResolveItemResult;
+  musicId?: string;
+  backgroundId?: string;
   url?: string;
   expiresAt?: string;
 }
@@ -92,7 +110,9 @@ export interface MediaListDeps {
 export interface MediaResolveDeps {
   getProject: (uid: string, id: string) => Promise<Project | null>;
   getSignature: (uid: string, id: string) => Promise<Signature | null>;
-  fileExists: (path: string) => Promise<boolean>;
+  getMusic: (uid: string, id: string) => Promise<Music | null>;
+  getBackground: (uid: string, id: string) => Promise<Background | null>;
+  fileMeta: (path: string) => Promise<StorageObjectMeta>;
   signRead: (path: string, ttlSeconds: number, contentType: string) => Promise<{ url: string; expiresAt: string }>;
 }
 
@@ -122,14 +142,26 @@ function nameFr(a: string, b: string) {
   return a.localeCompare(b, "fr");
 }
 
-/** Chemin de logo réellement sous signatures/{id}/, sans traversée ni URL. */
-export function isOwnedSignatureLogoPath(signatureId: string, path: string): boolean {
-  if (!STORED_ID.test(signatureId) || typeof path !== "string") return false;
+function isOwnedPrefixPath(root: string, id: string, path: string): boolean {
+  if (!STORED_ID.test(id) || typeof path !== "string") return false;
   if (path.includes("\0") || path.includes("%") || path.includes("\\") || path.includes("..")) return false;
   if (path.includes("//") || path.startsWith("/") || path.includes(":")) return false;
-  const prefix = `signatures/${signatureId}/`;
+  const prefix = `${root}/${id}/`;
   if (!path.startsWith(prefix)) return false;
   return LOGO_FILE.test(path.slice(prefix.length));
+}
+
+/** Chemin de logo réellement sous signatures/{id}/, sans traversée ni URL. */
+export function isOwnedSignatureLogoPath(signatureId: string, path: string): boolean {
+  return isOwnedPrefixPath("signatures", signatureId, path);
+}
+
+export function isOwnedMusicPath(musicId: string, path: string): boolean {
+  return isOwnedPrefixPath("music", musicId, path);
+}
+
+export function isOwnedBackgroundPath(backgroundId: string, path: string): boolean {
+  return isOwnedPrefixPath("backgrounds", backgroundId, path);
 }
 
 export function renderPathStability(projectId: string, path: string): ReferenceStability {
@@ -197,6 +229,8 @@ function projectItems(project: Project): MediaLibraryItem[] {
       clipTypes: ["audio"],
       presence: "declared",
       referenceStability: "replaceable",
+      timelineRoles: [],
+      versionable: true,
       sourceProjectId: project.id,
       archived,
       voiceStale: isVoiceStale(voice, project.script),
@@ -214,6 +248,8 @@ function projectItems(project: Project): MediaLibraryItem[] {
       clipTypes: ["video"],
       presence: "declared",
       referenceStability: "replaceable",
+      timelineRoles: [],
+      versionable: true,
       sourceProjectId: project.id,
       archived,
       durationSeconds: avatar.durationSeconds,
@@ -231,6 +267,8 @@ function projectItems(project: Project): MediaLibraryItem[] {
       clipTypes: ["image"],
       presence: "declared",
       referenceStability: "distinct_path",
+      timelineRoles: [],
+      versionable: false,
       sourceProjectId: project.id,
       archived,
       media: mediaRef(project.id, insert.storagePath),
@@ -245,6 +283,8 @@ function projectItems(project: Project): MediaLibraryItem[] {
       clipTypes: ["image"],
       presence: "declared",
       referenceStability: "distinct_path",
+      timelineRoles: [],
+      versionable: false,
       sourceProjectId: project.id,
       archived,
       media: mediaRef(project.id, logo.storagePath),
@@ -266,6 +306,8 @@ function projectItems(project: Project): MediaLibraryItem[] {
       clipTypes: ["video"],
       presence: "declared",
       referenceStability: renderPathStability(project.id, render.storagePath),
+      timelineRoles: [],
+      versionable: renderPathStability(project.id, render.storagePath) === "replaceable",
       sourceProjectId: project.id,
       archived,
       durationSeconds: render.durationSeconds ?? null,
@@ -285,6 +327,8 @@ function libraryAssets(music: Music[], backgrounds: Background[], signatures: Si
       clipTypes: [],
       presence: "declared",
       referenceStability: "distinct_path",
+      timelineRoles: ["soundtrack"],
+      versionable: false,
     });
   }
   for (const background of [...backgrounds].sort((a, b) => nameFr(a.name, b.name))) {
@@ -295,6 +339,8 @@ function libraryAssets(music: Music[], backgrounds: Background[], signatures: Si
       clipTypes: [],
       presence: "declared",
       referenceStability: "distinct_path",
+      timelineRoles: ["sequence_background"],
+      versionable: false,
     });
   }
   for (const signature of [...signatures].sort((a, b) => nameFr(a.name, b.name))) {
@@ -306,6 +352,8 @@ function libraryAssets(music: Music[], backgrounds: Background[], signatures: Si
       clipTypes: usable ? ["signature"] : [],
       presence: "declared",
       referenceStability: "distinct_path",
+      timelineRoles: usable ? ["signature"] : [],
+      versionable: false,
       ...(usable ? { signatureId: signature.id } : {}),
     });
   }
@@ -338,20 +386,58 @@ export function parseListProjectId(raw: string | null): { status: "all" } | { st
   return { status: "lookup", projectId: raw };
 }
 
-const ITEM_KEYS = new Set(["clipType", "media", "signatureId"]);
-const MEDIA_KEYS = new Set(["kind", "projectId", "storagePath"]);
-const BODY_KEYS = new Set(["items", "wantUrl"]);
+const ITEM_KEYS = new Set(["clipType", "media", "signatureId", "backgroundId"]);
+const MEDIA_KEYS = new Set(["kind", "projectId", "storagePath", "generation"]);
+const BODY_KEYS = new Set(["items", "wantUrl", "soundtrack", "backgrounds"]);
+const SOUNDTRACK_KEYS = new Set(["musicId"]);
+const BACKGROUND_ITEM_KEYS = new Set(["backgroundId"]);
 
 function extraKeys(value: object, allowed: Set<string>) {
   return Object.keys(value).some((key) => !allowed.has(key));
 }
 
-export function parseResolveBody(raw: unknown): { ok: true; items: ResolveRequestItem[]; wantUrl: boolean } | { ok: false; error: string } {
+function readBackgroundId(clipType: ClipType, value: unknown): { ok: true; backgroundId?: string } | { ok: false } {
+  if (value === undefined) return { ok: true };
+  if (typeof value !== "string" || !STORED_ID.test(value)) return { ok: false };
+  if (clipType === "title" || clipType === "signature") return { ok: false };
+  return { ok: true, backgroundId: value };
+}
+
+export function parseResolveBody(
+  raw: unknown,
+): { ok: true; items: ResolveRequestItem[]; wantUrl: boolean; soundtrack?: { musicId: string }; backgrounds?: string[] } | { ok: false; error: string } {
   if (!raw || typeof raw !== "object" || Array.isArray(raw) || extraKeys(raw, BODY_KEYS)) return { ok: false, error: "invalid_input" };
   const data = raw as Record<string, unknown>;
   if (data.wantUrl !== undefined && data.wantUrl !== true && data.wantUrl !== false) return { ok: false, error: "invalid_input" };
   if (!Array.isArray(data.items)) return { ok: false, error: "invalid_input" };
   if (data.items.length < 1 || data.items.length > RESOLVE_MAX_ITEMS) return { ok: false, error: "too_many_clips" };
+  let soundtrack: { musicId: string } | undefined;
+  if (data.soundtrack !== undefined) {
+    if (!data.soundtrack || typeof data.soundtrack !== "object" || Array.isArray(data.soundtrack) || extraKeys(data.soundtrack, SOUNDTRACK_KEYS)) {
+      return { ok: false, error: "invalid_input" };
+    }
+    const musicId = (data.soundtrack as { musicId?: unknown }).musicId;
+    if (typeof musicId !== "string" || !STORED_ID.test(musicId)) return { ok: false, error: "invalid_input" };
+    soundtrack = { musicId };
+  }
+  let backgrounds: string[] | undefined;
+  if (data.backgrounds !== undefined) {
+    if (!Array.isArray(data.backgrounds) || data.backgrounds.length < 1 || data.backgrounds.length > RESOLVE_MAX_ITEMS) {
+      return { ok: false, error: "invalid_input" };
+    }
+    backgrounds = [];
+    const seen = new Set<string>();
+    for (const row of data.backgrounds) {
+      if (!row || typeof row !== "object" || Array.isArray(row) || extraKeys(row, BACKGROUND_ITEM_KEYS)) {
+        return { ok: false, error: "invalid_input" };
+      }
+      const backgroundId = (row as { backgroundId?: unknown }).backgroundId;
+      if (typeof backgroundId !== "string" || !STORED_ID.test(backgroundId)) return { ok: false, error: "invalid_input" };
+      if (seen.has(backgroundId)) continue;
+      seen.add(backgroundId);
+      backgrounds.push(backgroundId);
+    }
+  }
   const items: ResolveRequestItem[] = [];
   for (const row of data.items) {
     if (!row || typeof row !== "object" || Array.isArray(row) || extraKeys(row, ITEM_KEYS)) return { ok: false, error: "invalid_input" };
@@ -360,19 +446,20 @@ export function parseResolveBody(raw: unknown): { ok: true; items: ResolveReques
       return { ok: false, error: "invalid_input" };
     }
     const clipType = entry.clipType as ClipType;
+    const background = readBackgroundId(clipType, entry.backgroundId);
     if (clipType === "title") {
       items.push({ clipType, invalid: true });
       continue;
     }
     if (clipType === "signature") {
-      if (entry.media !== undefined || typeof entry.signatureId !== "string" || !STORED_ID.test(entry.signatureId)) {
+      if (entry.media !== undefined || entry.backgroundId !== undefined || typeof entry.signatureId !== "string" || !STORED_ID.test(entry.signatureId)) {
         items.push({ clipType, invalid: true });
         continue;
       }
       items.push({ clipType, signatureId: entry.signatureId });
       continue;
     }
-    if (entry.signatureId !== undefined) {
+    if (entry.signatureId !== undefined || !background.ok) {
       items.push({ clipType, invalid: true });
       continue;
     }
@@ -380,9 +467,15 @@ export function parseResolveBody(raw: unknown): { ok: true; items: ResolveReques
     const issues: string[] = [];
     const media = readMediaRef(entry.media, issues, "media");
     if (!media) items.push({ clipType, invalid: true });
-    else items.push({ clipType, media });
+    else items.push({ clipType, media, backgroundId: background.backgroundId });
   }
-  return { ok: true, items, wantUrl: data.wantUrl === true };
+  return {
+    ok: true,
+    items,
+    wantUrl: data.wantUrl === true,
+    ...(soundtrack ? { soundtrack } : {}),
+    ...(backgrounds ? { backgrounds } : {}),
+  };
 }
 
 type Load<T> = { status: "ok"; value: T | null } | { status: "error" };
@@ -398,22 +491,122 @@ async function loadOnce<T>(cache: Map<string, Promise<Load<T>>>, id: string, loa
   return pending;
 }
 
+export async function resolveBackgroundAsset(
+  uid: string,
+  backgroundId: string,
+  wantUrl: boolean,
+  deps: MediaResolveDeps,
+): Promise<ResolveItemResult> {
+  try {
+    const loaded = await deps.getBackground(uid, backgroundId);
+    if (!loaded) return { status: "source_unavailable", clipType: "image", backgroundId };
+    const path = loaded.image?.storagePath;
+    if (!path || !isOwnedBackgroundPath(backgroundId, path)) {
+      return { status: "media_unbound", clipType: "image", backgroundId };
+    }
+    const found = await deps.fileMeta(path);
+    if (!found.exists) {
+      return { status: "file_missing", clipType: "image", presence: "declared", referenceStability: "distinct_path", backgroundId };
+    }
+    const result: ResolveItemResult = {
+      status: "ok",
+      clipType: "image",
+      presence: "verified",
+      referenceStability: "distinct_path",
+      backgroundId,
+      ...(found.generation ? { generation: found.generation } : {}),
+    };
+    if (wantUrl) {
+      const link = await deps.signRead(path, MEDIA_URL_TTL_SECONDS, loaded.image.contentType);
+      result.url = link.url;
+      result.expiresAt = link.expiresAt;
+    }
+    return result;
+  } catch {
+    return { status: "storage_unavailable", clipType: "image", backgroundId };
+  }
+}
+
 export async function resolveMediaItems(
   uid: string,
   items: ResolveRequestItem[],
   wantUrl: boolean,
   deps: MediaResolveDeps,
+  backgroundCache?: Map<string, Promise<ResolveItemResult>>,
 ): Promise<ResolveItemResult[]> {
   const projects = new Map<string, Promise<Load<Project>>>();
   const signatures = new Map<string, Promise<Load<Signature>>>();
-  const exists = new Map<string, Promise<Load<boolean>>>();
+  const backgrounds = new Map<string, Promise<Load<Background>>>();
+  const metas = new Map<string, Promise<Load<StorageObjectMeta>>>();
   const signed = new Map<string, Promise<Load<{ url: string; expiresAt: string }>>>();
 
   const projectOf = (id: string) => loadOnce(projects, id, () => deps.getProject(uid, id));
   const signatureOf = (id: string) => loadOnce(signatures, id, () => deps.getSignature(uid, id));
-  const existsOf = (path: string) => loadOnce(exists, path, () => deps.fileExists(path));
+  const backgroundOf = (id: string) => loadOnce(backgrounds, id, () => deps.getBackground(uid, id));
+  const metaOf = (path: string) => loadOnce(metas, path, () => deps.fileMeta(path));
   const signOf = (path: string, contentType: string) =>
     loadOnce(signed, path, () => deps.signRead(path, MEDIA_URL_TTL_SECONDS, contentType));
+
+  async function finishObject(
+    clipType: ClipType,
+    path: string,
+    declared: DeclaredMedia,
+    expectedGeneration: string | undefined,
+    extra: Partial<ResolveItemResult>,
+  ): Promise<ResolveItemResult> {
+    const found = await metaOf(path);
+    if (found.status === "error") return { status: "storage_unavailable", clipType };
+    if (!found.value?.exists) {
+      return { status: "file_missing", clipType, presence: "declared", referenceStability: declared.stability, voiceStale: declared.voiceStale, ...extra };
+    }
+    const observed = found.value.generation;
+    if (expectedGeneration) {
+      if (!observed) {
+        return { status: "generation_unavailable", clipType, presence: "verified", referenceStability: declared.stability, voiceStale: declared.voiceStale, ...extra };
+      }
+      if (expectedGeneration !== observed) {
+        return { status: "media_replaced", clipType, presence: "verified", referenceStability: declared.stability, generation: observed, ...extra };
+      }
+    }
+    const result: ResolveItemResult = {
+      status: "ok",
+      clipType,
+      presence: "verified",
+      referenceStability: declared.stability,
+      voiceStale: declared.voiceStale,
+      ...(observed ? { generation: observed } : {}),
+      ...extra,
+    };
+    if (wantUrl) {
+      const link = await signOf(path, declared.contentType);
+      if (link.status === "error" || !link.value) return { status: "storage_unavailable", clipType };
+      result.url = link.value.url;
+      result.expiresAt = link.value.expiresAt;
+    }
+    return result;
+  }
+
+  const bgCache = backgroundCache ?? new Map<string, Promise<ResolveItemResult>>();
+  async function resolveBackground(clipType: ClipType, backgroundId: string): Promise<ResolveItemResult> {
+    let pending = bgCache.get(backgroundId);
+    if (!pending) {
+      pending = (async () => {
+        const loaded = await backgroundOf(backgroundId);
+        if (loaded.status === "error") return { status: "storage_unavailable" as const, clipType: "image" as const, backgroundId };
+        if (!loaded.value) return { status: "source_unavailable" as const, clipType: "image" as const, backgroundId };
+        const path = loaded.value.image?.storagePath;
+        if (!path || path !== loaded.value.image.storagePath || !isOwnedBackgroundPath(backgroundId, path)) {
+          return { status: "media_unbound" as const, clipType: "image" as const, backgroundId };
+        }
+        return finishObject("image", path, { role: "insert", contentType: loaded.value.image.contentType, stability: "distinct_path" }, undefined, {
+          backgroundId,
+        });
+      })();
+      bgCache.set(backgroundId, pending);
+    }
+    const row = await pending;
+    return { ...row, clipType };
+  }
 
   const prepared = await Promise.all(
     items.map(async (item): Promise<ResolveItemResult | { pending: true; item: ResolveRequestItem; path: string; declared: DeclaredMedia }> => {
@@ -457,36 +650,57 @@ export async function resolveMediaItems(
       results.push(row);
       continue;
     }
-    const found = await existsOf(row.path);
-    if (found.status === "error") {
-      results.push({ status: "storage_unavailable", clipType: row.item.clipType });
-      continue;
-    }
-    if (!found.value) {
-      results.push({ status: "file_missing", clipType: row.item.clipType, presence: "declared", referenceStability: row.declared.stability, voiceStale: row.declared.voiceStale });
-      continue;
-    }
-    const result: ResolveItemResult = {
-      status: "ok",
-      clipType: row.item.clipType,
-      presence: "verified",
-      referenceStability: row.declared.stability,
-      voiceStale: row.declared.voiceStale,
+    const result = await finishObject(row.item.clipType, row.path, row.declared, row.item.media?.generation, {
       media: row.item.media,
       signatureId: row.item.signatureId,
-    };
-    if (wantUrl) {
-      const link = await signOf(row.path, row.declared.contentType);
-      if (link.status === "error" || !link.value) {
-        results.push({ status: "storage_unavailable", clipType: row.item.clipType });
-        continue;
-      }
-      result.url = link.value.url;
-      result.expiresAt = link.value.expiresAt;
+    });
+    if (row.item.backgroundId) {
+      result.background = await resolveBackground(row.item.clipType, row.item.backgroundId);
     }
     results.push(result);
   }
   return results;
+}
+
+export async function resolveSoundtrack(
+  uid: string,
+  musicId: string,
+  wantUrl: boolean,
+  deps: MediaResolveDeps,
+): Promise<ResolveItemResult> {
+  const loaded = await loadOnce(new Map(), musicId, () => deps.getMusic(uid, musicId));
+  if (loaded.status === "error") return { status: "storage_unavailable", clipType: "audio", musicId };
+  if (!loaded.value) return { status: "source_unavailable", clipType: "audio", musicId };
+  const path = loaded.value.track?.storagePath;
+  if (!path || !isOwnedMusicPath(musicId, path) || path !== loaded.value.track.storagePath) {
+    return { status: "media_unbound", clipType: "audio", musicId };
+  }
+  try {
+    const found = await deps.fileMeta(path);
+    if (!found.exists) {
+      return { status: "file_missing", clipType: "audio", presence: "declared", referenceStability: "distinct_path", musicId };
+    }
+    const result: ResolveItemResult = {
+      status: "ok",
+      clipType: "audio",
+      presence: "verified",
+      referenceStability: "distinct_path",
+      musicId,
+      ...(found.generation ? { generation: found.generation } : {}),
+    };
+    if (wantUrl) {
+      try {
+        const link = await deps.signRead(path, MEDIA_URL_TTL_SECONDS, loaded.value.track.contentType);
+        result.url = link.url;
+        result.expiresAt = link.expiresAt;
+      } catch {
+        return { status: "storage_unavailable", clipType: "audio", musicId };
+      }
+    }
+    return result;
+  } catch {
+    return { status: "storage_unavailable", clipType: "audio", musicId };
+  }
 }
 
 export async function runListMedia(user: MediaUser | null, projectIdParam: string | null, deps: MediaListDeps): Promise<HttpJson> {
@@ -546,8 +760,28 @@ export async function runResolveMedia(user: MediaUser | null, raw: unknown, deps
   const parsed = parseResolveBody(raw);
   if (!parsed.ok) return mediaHttp(400, { error: parsed.error });
   try {
-    const results = await resolveMediaItems(user.uid, parsed.items, parsed.wantUrl, deps);
-    return mediaHttp(200, { results });
+    const backgroundCache = new Map<string, Promise<ResolveItemResult>>();
+    const results = await resolveMediaItems(user.uid, parsed.items, parsed.wantUrl, deps, backgroundCache);
+    const soundtrack = parsed.soundtrack
+      ? await resolveSoundtrack(user.uid, parsed.soundtrack.musicId, parsed.wantUrl, deps)
+      : undefined;
+    const backgrounds = parsed.backgrounds
+      ? await Promise.all(
+          parsed.backgrounds.map((id) => {
+            let pending = backgroundCache.get(id);
+            if (!pending) {
+              pending = resolveBackgroundAsset(user.uid, id, parsed.wantUrl, deps);
+              backgroundCache.set(id, pending);
+            }
+            return pending;
+          }),
+        )
+      : undefined;
+    return mediaHttp(200, {
+      results,
+      ...(soundtrack ? { soundtrack } : {}),
+      ...(backgrounds ? { backgrounds } : {}),
+    });
   } catch {
     return mediaHttp(500, { error: "server_error" });
   }

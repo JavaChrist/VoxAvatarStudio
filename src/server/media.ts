@@ -1,9 +1,9 @@
 import "server-only";
 import type { MediaListDeps, MediaResolveDeps } from "@/features/projects/media";
 import { handleResolveHttp, runListMedia } from "@/features/projects/media";
-import { listBackgrounds } from "./backgrounds";
-import { adminBucket } from "./firebase-admin";
-import { listMusic } from "./music";
+import { getBackground, listBackgrounds } from "./backgrounds";
+import { adminBucket, errorCode } from "./firebase-admin";
+import { getMusic, listMusic } from "./music";
 import { getProject, listProjects } from "./projects";
 import type { SessionUser } from "./session";
 import { getSignature, listSignatures } from "./signatures";
@@ -17,9 +17,18 @@ function resolveDeps(): MediaResolveDeps {
   return {
     getProject,
     getSignature,
-    fileExists: async (path) => {
-      const [exists] = await adminBucket().file(path).exists();
-      return exists;
+    getMusic,
+    getBackground,
+    fileMeta: async (path) => {
+      try {
+        const [metadata] = await adminBucket().file(path).getMetadata();
+        const generation = metadata.generation == null ? null : String(metadata.generation);
+        return { exists: true, generation: generation && generation.length > 0 ? generation : null };
+      } catch (error) {
+        const code = errorCode(error);
+        if (code === "404" || code.startsWith("404")) return { exists: false, generation: null };
+        throw error;
+      }
     },
     signRead: (path, ttlSeconds, contentType) => signedReadUrl(path, ttlSeconds, contentType),
   };

@@ -1,6 +1,24 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { framesOf, readMediaRef, readProjectMontage, readTimeline, timelineFrames, usesClassicShort, CLIP_VOLUME_DEFAULT } from "./timeline.ts";
+import { VIDEO_FORMATS } from "./schema.ts";
+import {
+  BACKGROUND_TRACK_MAX_CUES,
+  CLIP_VOLUME_DEFAULT,
+  COMPOSITION_FORMATS,
+  COMPOSITION_SIZE,
+  SOUNDTRACK_VOLUME_DEFAULT,
+  TIMELINE_FPS,
+  backgroundAtFrame,
+  backgroundFadeFrom,
+  framesOf,
+  isCompositionFormat,
+  readMediaRef,
+  readProjectMontage,
+  readTimeline,
+  timelineFrames,
+  timelineShowsCaptions,
+  usesClassicShort,
+} from "./timeline.ts";
 
 const media = { kind: "upload", projectId: "projet123", storagePath: "projects/projet123/voix.mp3" };
 
@@ -152,5 +170,179 @@ describe("timeline", () => {
     assert.equal(framesOf(180), 5400);
     assert.equal(readTimeline({ version: 1, fps: 30, clips: [title(180 + 1 / 30)] }).status, "invalid");
     assert.equal(framesOf(180 + 1 / 30), 5401);
+  });
+});
+
+describe("01C bis extensions Timeline", () => {
+  const clip = { id: "t", type: "title", durationSeconds: 1, title: "Titre" };
+
+  it("lit une timeline v1 sans nouveaux champs", () => {
+    const read = readTimeline({ version: 1, fps: 30, clips: [clip] });
+    assert.equal(read.status, "valid");
+    if (read.status === "valid") {
+      assert.equal(read.timeline.soundtrack, undefined);
+      assert.equal(read.timeline.compositionFormat, undefined);
+      assert.equal(read.timeline.clips[0]?.backgroundId, undefined);
+      assert.equal(read.timeline.showCaptions, undefined);
+      assert.equal(timelineShowsCaptions(read.timeline), true);
+    }
+  });
+
+  it("accepte une musique globale sans changer la durée", () => {
+    const clips = [{ id: "v", type: "video", durationSeconds: 2, media }];
+    const plain = readTimeline({ version: 1, fps: 30, clips });
+    const withMusic = readTimeline({
+      version: 1,
+      fps: 30,
+      clips,
+      soundtrack: { musicId: "m1" },
+    });
+    assert.equal(plain.status, "valid");
+    assert.equal(withMusic.status, "valid");
+    if (plain.status === "valid" && withMusic.status === "valid") {
+      assert.equal(timelineFrames(plain.timeline.clips), timelineFrames(withMusic.timeline.clips));
+      assert.equal(withMusic.timeline.soundtrack?.musicId, "m1");
+      assert.equal(withMusic.timeline.soundtrack?.volume, SOUNDTRACK_VOLUME_DEFAULT);
+    }
+  });
+
+  it("accepte un volume musical de 0 ou 100 et refuse le reste", () => {
+    for (const volume of [0, 100]) {
+      const read = readTimeline({ version: 1, fps: 30, clips: [clip], soundtrack: { musicId: "m1", volume } });
+      assert.equal(read.status, "valid");
+    }
+    for (const volume of [-1, 101, 7.5]) {
+      const read = readTimeline({ version: 1, fps: 30, clips: [clip], soundtrack: { musicId: "m1", volume } });
+      assert.equal(read.status, "invalid");
+    }
+    assert.equal(SOUNDTRACK_VOLUME_DEFAULT, 15);
+  });
+
+  it("accepte un fond par séquence visuelle et le refuse sur titre ou signature", () => {
+    const video = readTimeline({
+      version: 1,
+      fps: 30,
+      clips: [{ id: "v", type: "video", durationSeconds: 1, media, backgroundId: "b1" }],
+    });
+    const demo = readTimeline({ version: 1, fps: 30, clips: [{ ...audio, backgroundId: "b1" }] });
+    const title = readTimeline({ version: 1, fps: 30, clips: [{ ...clip, backgroundId: "b1" }] });
+    assert.equal(video.status, "valid");
+    assert.equal(demo.status, "valid");
+    assert.equal(title.status, "invalid");
+  });
+
+  it("conserve une référence historique sans empreinte et refuse une empreinte malformée", () => {
+    const issues: string[] = [];
+    const historic = readMediaRef(media, issues, "clip");
+    assert.equal(historic?.generation, undefined);
+    assert.equal(readMediaRef({ ...media, generation: "42" }, [], "clip")?.generation, "42");
+    assert.equal(readMediaRef({ ...media, generation: "../x" }, [], "clip"), null);
+  });
+
+  it("accepte le 16:9 en composition et refuse de l'ajouter aux générations", () => {
+    assert.deepEqual(VIDEO_FORMATS, ["9:16", "4:5", "1:1"]);
+    assert.equal((VIDEO_FORMATS as readonly string[]).includes("16:9"), false);
+    assert.equal(isCompositionFormat("16:9"), true);
+    assert.deepEqual(COMPOSITION_FORMATS, ["9:16", "4:5", "1:1", "16:9"]);
+    assert.deepEqual(COMPOSITION_SIZE["16:9"], { width: 1920, height: 1080 });
+    assert.deepEqual(COMPOSITION_SIZE["9:16"], { width: 1080, height: 1920 });
+    assert.equal(TIMELINE_FPS, 30);
+    const ok = readTimeline({ version: 1, fps: 30, compositionFormat: "16:9", clips: [clip] });
+    const bad = readTimeline({ version: 1, fps: 30, compositionFormat: "21:9", clips: [clip] });
+    assert.equal(ok.status, "valid");
+    assert.equal(bad.status, "invalid");
+  });
+
+  it("accepte une piste de fonds à plusieurs intervalles sans découper l'avatar", () => {
+    const avatar = { id: "chris", type: "video", durationSeconds: 2, media };
+    const read = readTimeline({
+      version: 1,
+      fps: 30,
+      clips: [avatar],
+      backgroundTrack: [
+        { id: "bg2", backgroundId: "bureau", start: 1, durationSeconds: 1, transition: { type: "fade", durationSeconds: 0.2 } },
+        { id: "bg1", backgroundId: "plage", start: 0, durationSeconds: 1, transition: { type: "cut" } },
+      ],
+    });
+    assert.equal(read.status, "valid");
+    if (read.status !== "valid") return;
+    assert.equal(read.timeline.clips.length, 1);
+    assert.deepEqual(
+      read.timeline.backgroundTrack?.map((cue) => cue.backgroundId),
+      ["plage", "bureau"],
+    );
+    assert.deepEqual(backgroundAtFrame(read.timeline, 0), { backgroundId: "plage", source: "track" });
+    assert.deepEqual(backgroundAtFrame(read.timeline, 30), { backgroundId: "bureau", source: "track" });
+    assert.equal(timelineFrames(read.timeline.clips), framesOf(2));
+    assert.equal(BACKGROUND_TRACK_MAX_CUES, 30);
+    assert.deepEqual(backgroundFadeFrom(read.timeline, read.timeline.backgroundTrack![0]!), { kind: "empty" });
+    assert.deepEqual(backgroundFadeFrom(read.timeline, read.timeline.backgroundTrack![1]!), {
+      kind: "track",
+      backgroundId: "plage",
+    });
+  });
+
+  it("garde le fond unique du clip si la piste est absente, et refuse les chevauchements", () => {
+    const clip = { id: "chris", type: "video", durationSeconds: 2, media, backgroundId: "defaut" };
+    const unique = readTimeline({ version: 1, fps: 30, clips: [clip] });
+    assert.equal(unique.status, "valid");
+    if (unique.status === "valid") {
+      assert.equal(unique.timeline.backgroundTrack, undefined);
+      assert.deepEqual(backgroundAtFrame(unique.timeline, 10), { backgroundId: "defaut", source: "clip" });
+    }
+    const overlap = readTimeline({
+      version: 1,
+      fps: 30,
+      clips: [clip],
+      backgroundTrack: [
+        { id: "a", backgroundId: "un", start: 0, durationSeconds: 1.5 },
+        { id: "b", backgroundId: "deux", start: 1, durationSeconds: 1 },
+      ],
+    });
+    const outside = readTimeline({
+      version: 1,
+      fps: 30,
+      clips: [clip],
+      backgroundTrack: [{ id: "a", backgroundId: "un", start: 1.5, durationSeconds: 1 }],
+    });
+    const fadeTooLong = readTimeline({
+      version: 1,
+      fps: 30,
+      clips: [clip],
+      backgroundTrack: [{ id: "a", backgroundId: "un", start: 0, durationSeconds: 0.5, transition: { type: "fade", durationSeconds: 2 } }],
+    });
+    assert.equal(overlap.status, "invalid");
+    assert.equal(outside.status, "invalid");
+    assert.equal(fadeTooLong.status, "invalid");
+    const gapped = readTimeline({
+      version: 1,
+      fps: 30,
+      clips: [clip],
+      backgroundTrack: [{ id: "a", backgroundId: "trou", start: 1, durationSeconds: 1, transition: { type: "fade", durationSeconds: 0.2 } }],
+    });
+    assert.equal(gapped.status, "valid");
+    if (gapped.status === "valid") {
+      assert.deepEqual(backgroundFadeFrom(gapped.timeline, gapped.timeline.backgroundTrack![0]!), {
+        kind: "clip",
+        backgroundId: "defaut",
+      });
+    }
+  });
+
+  it("masque les sous-titres sans effacer les cues existants", () => {
+    const hidden = readTimeline({ version: 1, fps: 30, clips: [audio], showCaptions: false });
+    const shown = readTimeline({ version: 1, fps: 30, clips: [audio], showCaptions: true });
+    const bad = readTimeline({ version: 1, fps: 30, clips: [audio], showCaptions: "non" });
+    assert.equal(hidden.status, "valid");
+    assert.equal(shown.status, "valid");
+    assert.equal(bad.status, "invalid");
+    if (hidden.status === "valid") {
+      assert.equal(hidden.timeline.showCaptions, false);
+      assert.equal(timelineShowsCaptions(hidden.timeline, true), false);
+      assert.equal(hidden.timeline.clips[0]?.cues?.length, 1);
+      assert.equal(hidden.timeline.clips[0]?.speakers?.length, 1);
+    }
+    if (shown.status === "valid") assert.equal(timelineShowsCaptions(shown.timeline, false), true);
+    assert.equal(timelineShowsCaptions({}, false), false);
   });
 });
