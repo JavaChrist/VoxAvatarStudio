@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
-import { ArrowLeft, Expand, LoaderCircle, MoreHorizontal, Save } from "lucide-react";
+import { ArrowLeft, Expand, LoaderCircle, MoreHorizontal, PanelLeft, PanelRight, RotateCcw, Save } from "lucide-react";
 import type { MediaLibraryItem, MediaLibraryResponse, ResolveItemResult } from "@/features/projects/media";
 import type { Project } from "@/features/projects/schema";
 import { timelineShowsCaptions, type TimelineItem, type TrackId } from "@/features/projects/timeline";
@@ -40,6 +40,14 @@ import {
 import { mediaTitle } from "@/features/montage/library-groups";
 import { isUsableDuration, probeMediaDuration } from "@/features/montage/media-duration";
 import { usesLegacySoundtrack } from "@/features/montage/playback";
+import {
+  DEFAULT_LAYOUT,
+  applySplitter,
+  layoutPixels,
+  readStudioLayout,
+  writeStudioLayout,
+  type StudioLayout,
+} from "@/features/montage/studio-layout";
 import { displaySeconds } from "@/features/montage/time";
 import type { PreviewContent } from "@/features/signatures/SignaturePreview";
 import { importLocalBlobs, importLocalFiles, type ImportProgress } from "@/features/montage/upload-client";
@@ -51,21 +59,47 @@ import { DeleteProjectButton } from "@/features/projects/DeleteProjectButton";
 type SaveState = "saved" | "dirty" | "saving" | "error";
 
 const STEPS = ["1 Importer", "2 Assembler", "3 Personnaliser", "4 Prévisualiser", "5 Exporter"];
-const SIDE_MIN = 200;
-const SIDE_MAX = 420;
+
+function FoldRail({ label, side, onOpen }: { label: string; side: "left" | "right"; onOpen: () => void }) {
+  return (
+    <button
+      type="button"
+      title={`Déplier ${label}`}
+      aria-label={`Déplier ${label}`}
+      className="flex w-9 shrink-0 flex-col items-center gap-2 border-line bg-surface py-3 text-[10px] text-muted hover:bg-hover hover:text-ink lg:border-x"
+      onClick={onOpen}
+    >
+      {side === "left" ? <PanelLeft className="size-3.5" aria-hidden /> : <PanelRight className="size-3.5" aria-hidden />}
+      <span className="max-h-40 overflow-hidden [writing-mode:vertical-rl]">{label}</span>
+    </button>
+  );
+}
 
 async function resolveMedia(body: unknown): Promise<{
   results: ResolveItemResult[];
   soundtrack?: ResolveItemResult;
   backgrounds?: ResolveItemResult[];
 } | null> {
-  const response = await fetch("/api/media/resolve", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  if (!response.ok) return null;
-  return (await response.json()) as { results: ResolveItemResult[]; soundtrack?: ResolveItemResult; backgrounds?: ResolveItemResult[] };
+  try {
+    const response = await fetch("/api/media/resolve", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) return null;
+    return (await response.json()) as { results: ResolveItemResult[]; soundtrack?: ResolveItemResult; backgrounds?: ResolveItemResult[] };
+  } catch {
+    return null;
+  }
+}
+
+function previewAssetKey(draft: MontageDraft): string {
+  const clips = draft.items
+    .map((item) =>
+      [item.id, item.type, item.media?.storagePath ?? "", item.musicId ?? "", item.signatureId ?? "", item.backgroundId ?? ""].join(":"),
+    )
+    .join("|");
+  return `${clips}#${draft.soundtrack?.musicId ?? ""}`;
 }
 
 function itemLabel(item: TimelineItem, library: MediaLibraryItem[]): string {
@@ -109,8 +143,10 @@ export function TimelineEditor({
   const [menuOpen, setMenuOpen] = useState(false);
   const [pixelsPerSecond, setPixelsPerSecond] = useState(48);
   const [importProgress, setImportProgress] = useState<ImportProgress[]>([]);
-  const [libraryWidth, setLibraryWidth] = useState(280);
-  const [inspectorWidth, setInspectorWidth] = useState(300);
+  const [studioLayout, setStudioLayout] = useState<StudioLayout>(DEFAULT_LAYOUT);
+  const [layoutReady, setLayoutReady] = useState(false);
+  const [rowWidth, setRowWidth] = useState(0);
+  const [wide, setWide] = useState(false);
   const [assetErrors, setAssetErrors] = useState<string[]>([]);
   const [highlightedIds, setHighlightedIds] = useState<string[]>([]);
   const [revealFolderIds, setRevealFolderIds] = useState<string[]>([]);
@@ -118,6 +154,8 @@ export function TimelineEditor({
   const timelineFit = useRef<HTMLDivElement>(null);
   const workspaceRef = useRef<HTMLDivElement>(null);
   const inspectorRef = useRef<HTMLDivElement>(null);
+  const columnsRef = useRef<HTMLDivElement>(null);
+  const layoutRef = useRef(studioLayout);
   const originRef = useRef<MontageDraft | null>(null);
 
   const selected = draft.items.find((item) => item.id === selectedId) ?? null;
@@ -126,6 +164,7 @@ export function TimelineEditor({
   const editableCaptions = hasEditableCaptions(draft.items);
   const bakedCaptions = hasBakedCaptionVideo(draft.items);
   const captionsOn = editableCaptions && timelineShowsCaptions({ showCaptions: draft.showCaptions }, project.showCaptions);
+  const { libraryPx, inspectorPx } = layoutPixels(studioLayout, rowWidth);
   const items = useMemo(() => library?.items ?? [], [library]);
   const signatures = useMemo(() => {
     const next: Record<string, PreviewContent> = {};
@@ -141,6 +180,8 @@ export function TimelineEditor({
     for (const item of draft.items) map[item.id] = itemLabel(item, items);
     return map;
   }, [draft.items, items]);
+  const draftRef = useRef(draft);
+  const assetKey = previewAssetKey(draft);
 
   const commit = useCallback((next: MontageDraft) => {
     setPast((history) => [...history.slice(-49), draft]);
@@ -166,6 +207,10 @@ export function TimelineEditor({
     setDraft(next);
     setSaveState("dirty");
   };
+
+  useEffect(() => {
+    draftRef.current = draft;
+  }, [draft]);
 
   useEffect(() => {
     document.body.dataset.montage = "1";
@@ -200,6 +245,35 @@ export function TimelineEditor({
   }, []);
 
   useEffect(() => {
+    // localStorage n'est pas disponible au SSR : on hydrate après le premier paint.
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- lecture unique des préférences de disposition
+    setStudioLayout(readStudioLayout());
+    setLayoutReady(true);
+  }, []);
+
+  useEffect(() => {
+    layoutRef.current = studioLayout;
+    if (layoutReady) writeStudioLayout(studioLayout);
+  }, [studioLayout, layoutReady]);
+
+  useEffect(() => {
+    const node = columnsRef.current;
+    if (!node) return;
+    const apply = () => {
+      setRowWidth(node.clientWidth);
+      setWide(window.matchMedia("(min-width: 1024px)").matches);
+    };
+    apply();
+    const observer = new ResizeObserver(apply);
+    observer.observe(node);
+    window.addEventListener("resize", apply);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", apply);
+    };
+  }, []);
+
+  useEffect(() => {
     const timer = window.setTimeout(() => {
       void refreshLibrary();
     }, 0);
@@ -207,10 +281,12 @@ export function TimelineEditor({
   }, [refreshLibrary]);
 
   const refreshAssets = useCallback(async () => {
+    void assetKey;
+    const live = draftRef.current;
     const fillBlobs = (base: Record<string, PreviewAsset>) => {
       const next = { ...base };
       const missing: string[] = [];
-      for (const item of draft.items) {
+      for (const item of live.items) {
         const key = item.media ? `${item.media.projectId}:${item.media.storagePath}` : item.id;
         const blob = blobUrls[key] ?? blobUrls[item.id];
         if (blob && !next[item.id]) {
@@ -230,7 +306,7 @@ export function TimelineEditor({
     }
     const requestItems: { clipType: "video" | "image" | "audio" | "signature"; media?: TimelineItem["media"]; signatureId?: string }[] = [];
     const indexOf: number[] = [];
-    draft.items.forEach((item, index) => {
+    live.items.forEach((item, index) => {
       if (item.media && (item.type === "video" || item.type === "image" || item.type === "audio" || item.type === "background")) {
         indexOf.push(index);
         requestItems.push({ clipType: item.type === "background" ? "image" : item.type, media: item.media });
@@ -240,8 +316,8 @@ export function TimelineEditor({
         requestItems.push({ clipType: "signature", signatureId: item.signatureId });
       }
     });
-    const backgroundIds = [...new Set(draft.items.map((item) => item.backgroundId).filter((id): id is string => Boolean(id)))];
-    if (requestItems.length === 0 && !draft.soundtrack && backgroundIds.length === 0) {
+    const backgroundIds = [...new Set(live.items.map((item) => item.backgroundId).filter((id): id is string => Boolean(id)))];
+    if (requestItems.length === 0 && !live.soundtrack && backgroundIds.length === 0) {
       const { next, missing } = fillBlobs({});
       setAssets(next);
       setSoundtrackUrl(undefined);
@@ -251,7 +327,7 @@ export function TimelineEditor({
     const resolved = await resolveMedia({
       wantUrl: true,
       items: requestItems.length ? requestItems : [{ clipType: "title" as const }],
-      ...(draft.soundtrack ? { soundtrack: { musicId: draft.soundtrack.musicId } } : {}),
+      ...(live.soundtrack ? { soundtrack: { musicId: live.soundtrack.musicId } } : {}),
       ...(backgroundIds.length ? { backgrounds: backgroundIds.map((backgroundId) => ({ backgroundId })) } : {}),
     });
     if (!resolved) {
@@ -261,7 +337,7 @@ export function TimelineEditor({
     const next: Record<string, PreviewAsset> = {};
     const missing: string[] = [];
     resolved.results.forEach((row, index) => {
-      const item = draft.items[indexOf[index] ?? -1];
+      const item = live.items[indexOf[index] ?? -1];
       if (item && row.status === "ok" && row.url) {
         const kind = item.type === "image" || item.type === "signature" ? "image" : item.type === "audio" ? "audio" : "video";
         next[item.id] = { url: row.url, kind, expiresAt: row.expiresAt };
@@ -269,12 +345,12 @@ export function TimelineEditor({
         missing.push(`${item.type} : ${row.status}`);
       }
     });
-    for (const item of draft.items) {
+    for (const item of live.items) {
       if (item.track !== "background" || !item.backgroundId || item.solidColor) continue;
       const row = resolved.backgrounds?.find((entry) => entry.backgroundId === item.backgroundId);
       if (row?.status === "ok" && row.url) next[item.id] = { url: row.url, kind: "image", expiresAt: row.expiresAt };
     }
-    for (const item of draft.items) {
+    for (const item of live.items) {
       if (item.type !== "music" || !item.musicId) continue;
       const music = await resolveMedia({
         wantUrl: true,
@@ -289,7 +365,7 @@ export function TimelineEditor({
     setAssets(filled.next);
     setSoundtrackUrl(resolved.soundtrack?.status === "ok" ? resolved.soundtrack.url : undefined);
     setAssetErrors([...missing, ...filled.missing]);
-  }, [disableNetwork, draft.items, draft.soundtrack, blobUrls, items]);
+  }, [disableNetwork, assetKey, blobUrls, items]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -299,6 +375,7 @@ export function TimelineEditor({
   }, [refreshAssets]);
 
   const openProperties = () => {
+    setStudioLayout((current) => ({ ...current, inspectorOpen: true }));
     inspectorRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   };
 
@@ -533,23 +610,32 @@ export function TimelineEditor({
   });
 
   const onSplitter = (event: PointerEvent<HTMLButtonElement>, axis: "library" | "inspector") => {
+    event.preventDefault();
     const handle = event.currentTarget;
-    handle.setPointerCapture(event.pointerId);
     const originX = event.clientX;
-    const startL = libraryWidth;
-    const startR = inspectorWidth;
-    const move = (next: PointerEvent<HTMLButtonElement>) => {
-      if (axis === "library") setLibraryWidth(Math.min(SIDE_MAX, Math.max(SIDE_MIN, startL + (next.clientX - originX))));
-      if (axis === "inspector") setInspectorWidth(Math.min(SIDE_MAX, Math.max(SIDE_MIN, startR - (next.clientX - originX))));
+    const origin = layoutRef.current;
+    const total = columnsRef.current?.clientWidth ?? rowWidth;
+    const move = (clientX: number) => {
+      setStudioLayout(applySplitter(origin, axis, clientX - originX, total));
     };
+    const onMove = (next: { clientX: number }) => move(next.clientX);
     const stop = () => {
-      handle.onpointermove = null;
-      handle.onpointerup = null;
-      handle.onpointercancel = null;
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("pointerup", stop);
+      window.removeEventListener("mouseup", stop);
+      window.removeEventListener("pointercancel", stop);
     };
-    handle.onpointermove = move as never;
-    handle.onpointerup = stop;
-    handle.onpointercancel = stop;
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("pointerup", stop);
+    window.addEventListener("mouseup", stop);
+    window.addEventListener("pointercancel", stop);
+    try {
+      handle.setPointerCapture(event.pointerId);
+    } catch {
+      /* le suivi se fait sur window */
+    }
   };
 
   const afterImport = async (imported: number, ids: string[], extraItems?: MediaLibraryItem[]) => {
@@ -645,8 +731,15 @@ export function TimelineEditor({
             <Expand className="size-3.5" aria-hidden />
             Plein écran
           </button>
-          <button type="button" className={`${buttonSecondary} min-h-8 px-2 text-xs lg:hidden`} onClick={openProperties}>
-            Propriétés
+          <button
+            type="button"
+            className={`${buttonSecondary} min-h-8 px-2 text-xs`}
+            title="Réinitialiser la disposition 20 % / 60 % / 20 %"
+            aria-label="Réinitialiser la disposition"
+            onClick={() => setStudioLayout(DEFAULT_LAYOUT)}
+          >
+            <RotateCcw className="size-3.5" aria-hidden />
+            Disposition
           </button>
           <button type="button" className={`${buttonPrimary} min-h-8 px-3 text-xs`} disabled={saveState === "saving"} onClick={() => void save()}>
             {saveState === "saving" ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden /> : <Save className="size-3.5" aria-hidden />}
@@ -666,8 +759,10 @@ export function TimelineEditor({
         </div>
       </header>
 
-      <div className="flex min-w-0 flex-col lg:flex-row">
-        <div className="w-full min-w-0 lg:w-[var(--side)] lg:shrink-0" style={{ ["--side" as string]: `${libraryWidth}px` }}>
+      <div ref={columnsRef} className="flex min-w-0 flex-col lg:flex-row">
+        {studioLayout.libraryOpen ? (
+          <>
+        <div className="w-full min-w-0 lg:shrink-0" style={wide ? { width: libraryPx } : undefined}>
           <MontageLibraryPanel
             key={revealFolderIds.join("|") || "library"}
             items={items}
@@ -709,6 +804,7 @@ export function TimelineEditor({
               const ids = result.importIds.map((id) => (id.startsWith("import:") ? id : `import:${project.id}:${id}`));
               await afterImport(result.imported, ids);
             }}
+            onCollapse={() => setStudioLayout((current) => ({ ...current, libraryOpen: false }))}
           />
         </div>
         <button
@@ -717,6 +813,10 @@ export function TimelineEditor({
           className="hidden w-1.5 shrink-0 cursor-col-resize bg-line hover:bg-accent lg:block"
           onPointerDown={(event) => onSplitter(event, "library")}
         />
+          </>
+        ) : (
+          <FoldRail label="Bibliothèque" side="left" onOpen={() => setStudioLayout((current) => ({ ...current, libraryOpen: true }))} />
+        )}
 
         <MontagePreview
           items={draft.items}
@@ -741,6 +841,8 @@ export function TimelineEditor({
           onPlaying={setPlaying}
         />
 
+        {studioLayout.inspectorOpen ? (
+          <>
         <button
           type="button"
           aria-label="Redimensionner les propriétés"
@@ -749,8 +851,8 @@ export function TimelineEditor({
         />
         <div
           ref={inspectorRef}
-          className="w-full min-w-0 lg:w-[var(--side)] lg:shrink-0"
-          style={{ ["--side" as string]: `${inspectorWidth}px` }}
+          className="w-full min-w-0 lg:shrink-0"
+          style={wide ? { width: inspectorPx } : undefined}
         >
           <MontageInspector
             draft={draft}
@@ -761,6 +863,8 @@ export function TimelineEditor({
             items={items}
             waveformUrl={selected?.type === "audio" ? assets[selected.id]?.url : undefined}
             onDraft={commit}
+            onLiveItem={(item) => liveItems((current) => updateItem(current, item.id, item))}
+            onLiveEnd={endGesture}
             onItem={(item) => {
               const next = updateItem(draft.items, item.id, item);
               if (!next) {
@@ -780,8 +884,13 @@ export function TimelineEditor({
               if (!selected) return;
               removeClip(selected.id);
             }}
+            onCollapse={() => setStudioLayout((current) => ({ ...current, inspectorOpen: false }))}
           />
         </div>
+          </>
+        ) : (
+          <FoldRail label="Propriétés" side="right" onOpen={() => setStudioLayout((current) => ({ ...current, inspectorOpen: true }))} />
+        )}
       </div>
 
       {read.status === "invalid" ? (

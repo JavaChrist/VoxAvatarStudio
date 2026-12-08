@@ -1,5 +1,6 @@
 "use client";
 
+import { PanelRightClose } from "lucide-react";
 import type { MediaLibraryItem } from "@/features/projects/media";
 import {
   BACKGROUND_TRANSITIONS,
@@ -28,7 +29,10 @@ export function MontageInspector({
   waveformUrl,
   onDraft,
   onItem,
+  onLiveItem,
+  onLiveEnd,
   onRemove,
+  onCollapse,
 }: {
   draft: MontageDraft;
   selected: TimelineItem | null;
@@ -39,21 +43,39 @@ export function MontageInspector({
   waveformUrl?: string;
   onDraft: (draft: MontageDraft) => void;
   onItem: (item: TimelineItem) => void;
+  onLiveItem: (item: TimelineItem) => void;
+  onLiveEnd: () => void;
   onRemove: () => void;
+  onCollapse?: () => void;
 }) {
   const name = selected ? itemDisplayName(selected, items) : null;
+  const captionsHint = !editableCaptions
+    ? bakedCaptions
+      ? "Aucun sous-titre modifiable. Les incrustés restent dans l'image."
+      : "Aucun sous-titre modifiable (voix ou répliques)."
+    : captionsOn
+      ? "Masquer les répliques. L'alignement vocal reste enregistré."
+      : "Afficher les répliques posées sur la Timeline.";
 
   return (
     <aside className="flex flex-col border-line bg-black lg:border-l">
       <div className="border-b border-line p-3">
-        <p className="text-[11px] font-medium tracking-wide text-muted uppercase">3. Personnaliser</p>
-        <label className="mt-2 flex items-center justify-between gap-2 text-xs">
-          <span>Sous-titres modifiables</span>
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-[11px] font-medium tracking-wide text-muted uppercase">3. Propriétés</p>
+          {onCollapse ? (
+            <button type="button" className="grid size-7 place-items-center rounded-md text-muted hover:bg-hover hover:text-ink" title="Replier les propriétés" aria-label="Replier les propriétés" onClick={onCollapse}>
+              <PanelRightClose className="size-3.5" aria-hidden />
+            </button>
+          ) : null}
+        </div>
+        <label className="mt-2 flex items-center justify-between gap-2 text-xs" title={captionsHint}>
+          <span>Sous-titres</span>
           <button
             type="button"
             role="switch"
             aria-checked={captionsOn}
             disabled={!editableCaptions}
+            title={captionsHint}
             className={`relative h-6 w-11 rounded-full ${!editableCaptions ? "cursor-not-allowed opacity-40" : captionsOn ? "bg-accent" : "bg-hover"}`}
             onClick={() => {
               if (!editableCaptions) return;
@@ -64,22 +86,11 @@ export function MontageInspector({
             <span className="sr-only">{editableCaptions ? (captionsOn ? "Activés" : "Désactivés") : "Indisponibles"}</span>
           </button>
         </label>
-        {editableCaptions ? (
-          <p className="mt-1 text-[11px] text-quiet">{captionsOn ? "Activés" : "Masqués"}. Les répliques et l&apos;alignement vocal restent enregistrés.</p>
-        ) : (
-          <p className="mt-1 text-[11px] text-quiet">
-            Aucun sous-titre modifiable n&apos;est posé (répliques ou alignement vocal d&apos;une voix). Un import SRT/VTT est prévu plus tard.
-          </p>
-        )}
-        {bakedCaptions ? (
-          <p className="mt-2 text-[11px] text-quiet">Les sous-titres incrustés dans une vidéo rendue restent dans l&apos;image. Ce bouton ne peut pas les retirer.</p>
-        ) : null}
-        <p className="mt-3 text-[11px] text-quiet">La musique se règle sur le bloc de la piste Musiques (début, fin, extrait, volume).</p>
       </div>
       <div className="p-3">
         <p className="text-[11px] font-medium tracking-wide text-muted uppercase">Sélection</p>
         {selected ? (
-          <ItemFields item={selected} name={name ?? "Élément"} waveformUrl={waveformUrl} onItem={onItem} onRemove={onRemove} />
+          <ItemFields item={selected} name={name ?? "Élément"} waveformUrl={waveformUrl} onItem={onItem} onLiveItem={onLiveItem} onLiveEnd={onLiveEnd} onRemove={onRemove} />
         ) : (
           <p className="mt-2 text-xs text-muted">Sélectionne un bloc, ou dépose un média sur une piste.</p>
         )}
@@ -134,8 +145,9 @@ function TitleFields({ item, onItem }: { item: TimelineItem; onItem: (item: Time
   const style = item.titleStyle ?? DEFAULT_TITLE_STYLE;
   return (
     <div className="flex flex-col gap-2 rounded-lg border border-accent/40 bg-hover/40 p-2">
-      <p className="text-xs font-medium text-ink">Propriétés du titre</p>
-      <p className="text-[11px] text-quiet">Sélectionne le bloc, ou double-clique-le pour modifier le texte.</p>
+      <p className="text-xs font-medium text-ink" title="Sélectionne le bloc, ou double-clique-le pour modifier le texte.">
+        Titre
+      </p>
       <label className="text-[11px] text-muted">
         Texte
         <input
@@ -205,12 +217,16 @@ function ItemFields({
   name,
   waveformUrl,
   onItem,
+  onLiveItem,
+  onLiveEnd,
   onRemove,
 }: {
   item: TimelineItem;
   name: string;
   waveformUrl?: string;
   onItem: (item: TimelineItem) => void;
+  onLiveItem: (item: TimelineItem) => void;
+  onLiveEnd: () => void;
   onRemove: () => void;
 }) {
   return (
@@ -251,18 +267,36 @@ function ItemFields({
       {item.type === "audio" || item.type === "music" || item.type === "video" ? (
         <label className="text-[11px] text-muted">
           Volume {item.volume} %
-          <input type="range" min={0} max={100} value={item.volume} className="mt-1 w-full" onChange={(event) => onItem({ ...item, volume: Number(event.target.value) })} />
+          <input
+            type="range"
+            min={0}
+            max={100}
+            step={1}
+            aria-label="Volume"
+            value={item.volume}
+            className="mt-1 h-10 w-full cursor-pointer touch-none"
+            onPointerDown={(event) => event.currentTarget.setPointerCapture(event.pointerId)}
+            onChange={(event) => onLiveItem({ ...item, volume: Number(event.target.value) })}
+            onPointerUp={onLiveEnd}
+            onPointerCancel={onLiveEnd}
+            onLostPointerCapture={onLiveEnd}
+            onKeyUp={onLiveEnd}
+          />
         </label>
       ) : null}
       {item.type === "audio" ? <Waveform url={waveformUrl} /> : null}
       {item.type === "title" ? <TitleFields item={item} onItem={onItem} /> : null}
       {item.type === "signature" ? (
-        <p className="text-[11px] text-quiet">La carte enregistrée (logo, textes, couleurs) s&apos;affiche dans l&apos;aperçu pendant ce bloc.</p>
+        <p className="text-[11px] text-quiet" title="Logo, textes et code-barres de la carte enregistrée.">
+          Carte de fin
+        </p>
       ) : null}
       {item.type === "background" ? <BackgroundFields item={item} onItem={onItem} /> : null}
       {item.type === "audio" ? <AudioFields item={item} onItem={onItem} /> : null}
       {item.type === "video" ? (
-        <p className="text-[11px] text-quiet">Une vidéo transparente peut traverser plusieurs fonds. On ne retire pas le décor d&apos;une vidéo opaque.</p>
+        <p className="text-[11px] text-quiet" title="Une vidéo transparente peut traverser plusieurs fonds. Une vidéo opaque garde son décor.">
+          Vidéo
+        </p>
       ) : null}
       <button type="button" className={buttonSecondary} onClick={onRemove}>
         Retirer de la Timeline
@@ -305,7 +339,9 @@ function BackgroundFields({ item, onItem }: { item: TimelineItem; onItem: (item:
           onCommit={(durationSeconds) => onItem({ ...item, transition: { type: "fade", durationSeconds: Math.max(1 / TIMELINE_FPS, durationSeconds) } })}
         />
       ) : null}
-      <p className="text-[11px] text-quiet">Les intervalles sans fond restent vides. Ce fond ne découpe pas la vidéo.</p>
+      <p className="text-[11px] text-quiet" title="Les intervalles sans fond restent vides. Ce fond ne découpe pas la vidéo.">
+        Fond
+      </p>
     </>
   );
 }
@@ -315,7 +351,7 @@ function AudioFields({ item, onItem }: { item: TimelineItem; onItem: (item: Time
   const cues = item.cues ?? [];
   return (
     <div className="flex flex-col gap-2 rounded-lg border border-line p-2">
-      <p className="text-xs font-medium">Démonstration audio</p>
+      <p className="text-xs font-medium">Voix</p>
       {speakers.map((speaker) => (
         <div key={speaker.id} className="grid grid-cols-[1fr_auto] gap-2">
           <input
@@ -375,7 +411,7 @@ function AudioFields({ item, onItem }: { item: TimelineItem; onItem: (item: Time
 }
 
 function Waveform({ url }: { url?: string }) {
-  if (!url) return <p className="text-[11px] text-quiet">Forme d&apos;onde : ouvre l&apos;aperçu audio pour l&apos;afficher.</p>;
+  if (!url) return <p className="text-[11px] text-quiet" title="Ouvre l'aperçu audio pour l'afficher.">Forme d&apos;onde</p>;
   return <WaveformCanvas url={url} />;
 }
 

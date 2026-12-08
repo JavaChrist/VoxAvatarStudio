@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { itemsAtSeconds, muteBakedVoice, playheadX, sourceTime, usesLegacySoundtrack } from "./playback.ts";
+import { itemsAtSeconds, muteBakedVoice, playheadX, rewindWhenFinished, sourceTime, usesLegacySoundtrack } from "./playback.ts";
 
 const media = { kind: "ref" as const, projectId: "p1", storagePath: "projects/p1/avatar-9x16.mp4" };
 const voice = { kind: "ref" as const, projectId: "p1", storagePath: "projects/p1/voice.mp3" };
@@ -18,6 +18,12 @@ describe("lecture synchronisée", () => {
     const audio = { id: "a", track: "audio" as const, type: "audio" as const, start: 0, durationSeconds: 8, volume: 100, media: voice };
     assert.equal(muteBakedVoice(video, [video, audio]), true);
     assert.equal(muteBakedVoice(video, [video]), false);
+  });
+
+  it("revient au début à la fin de la Timeline, sans relancer", () => {
+    assert.equal(rewindWhenFinished(14, 14), true);
+    assert.equal(rewindWhenFinished(13.99, 14), false);
+    assert.equal(rewindWhenFinished(0, 0), false);
   });
 
   it("aligne la tête de lecture et les clips sur le même axe", () => {

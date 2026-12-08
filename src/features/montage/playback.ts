@@ -36,6 +36,11 @@ export function playheadX(seconds: number, pixelsPerSecond: number): number {
   return Math.max(0, seconds) * pixelsPerSecond;
 }
 
+/** Fin de lecture : on s'arrête et on revient à 00:00, sans relancer. */
+export function rewindWhenFinished(playhead: number, duration: number): boolean {
+  return duration > 0 && playhead >= duration;
+}
+
 /** Studio : le bed historique ne joue que s'il n'existe aucun bloc musical positionné. */
 export function usesLegacySoundtrack(items: readonly TimelineItem[]): boolean {
   return !items.some((item) => item.type === "music");

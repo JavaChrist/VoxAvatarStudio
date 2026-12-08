@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Pause, Play, SkipBack } from "lucide-react";
 import type { TimelineItem } from "@/features/projects/timeline";
 import { COMPOSITION_SIZE, DEFAULT_TITLE_STYLE, type CompositionFormat } from "@/features/projects/timeline";
-import { itemsAtSeconds, muteBakedVoice, sourceTime, usesLegacySoundtrack, volumeRatio } from "@/features/montage/playback";
+import { itemsAtSeconds, muteBakedVoice, rewindWhenFinished, sourceTime, usesLegacySoundtrack, volumeRatio } from "@/features/montage/playback";
 import { clock } from "@/features/montage/time";
 import { SignatureCard, type PreviewContent } from "@/features/signatures/SignaturePreview";
 import { buttonSecondary } from "@/ui/buttons";
@@ -78,12 +78,15 @@ export function MontagePreview({
     const tick = (now: number) => {
       const elapsed = (now - last) / 1000;
       last = now;
-      const next = Math.min(clockRef.current.duration, clockRef.current.playhead + elapsed);
-      onPlayhead(next);
-      if (next >= clockRef.current.duration && clockRef.current.duration > 0) {
+      const next = clockRef.current.playhead + elapsed;
+      if (rewindWhenFinished(next, clockRef.current.duration)) {
+        for (const node of Object.values(videoRefs.current)) node?.pause();
+        for (const node of Object.values(audioRefs.current)) node?.pause();
         onPlaying(false);
+        onPlayhead(0);
         return;
       }
+      onPlayhead(next);
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
@@ -194,10 +197,20 @@ export function MontagePreview({
   };
 
   return (
-    <section className="flex min-w-0 flex-col">
-      <p className="shrink-0 px-3 py-1 text-[11px] text-quiet">4. Prévisualiser — lecture du montage, pas l&apos;export final.</p>
-      <div className="flex min-h-[22rem] items-center justify-center p-3">
-        <div className="relative w-full max-w-full bg-black" style={{ aspectRatio: `${size.width} / ${size.height}`, maxHeight: "28rem" }}>
+    <section className="flex min-w-0 flex-1 flex-col">
+      <p className="shrink-0 px-3 py-1 text-[11px] text-quiet" title="Lecture du montage, pas l'export final.">
+        4. Aperçu
+      </p>
+      <div className="grid min-h-[20rem] flex-1 place-items-center p-3">
+        <div
+          className="relative bg-black"
+          style={{
+            aspectRatio: `${size.width} / ${size.height}`,
+            width: `min(100%, calc(min(70vh, 40rem) * ${size.width} / ${size.height}))`,
+            maxWidth: "100%",
+            maxHeight: "min(70vh, 40rem)",
+          }}
+        >
           {background?.solidColor ? <div className="absolute inset-0" style={{ background: background.solidColor }} /> : null}
           {background && !background.solidColor && assets[background.id]?.url ? (
             // eslint-disable-next-line @next/next/no-img-element

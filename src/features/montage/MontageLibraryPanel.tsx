@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
-import { ChevronRight, Folder, Image as ImageIcon, Music, Search, Type, Upload, Video } from "lucide-react";
+import { ChevronRight, Folder, Image as ImageIcon, Music, PanelLeftClose, Search, Type, Upload, Video } from "lucide-react";
 import type { MediaCategory, MediaLibraryItem } from "@/features/projects/media";
 import { clipTypeForItem } from "@/features/montage/edit";
 import { PROJECT_BUCKETS, filterLibraryItems, groupMediaLibrary, mediaMeta, mediaTitle, type LibraryFolder } from "@/features/montage/library-groups";
@@ -79,6 +79,7 @@ export function MontageLibraryPanel({
   onAdd,
   onInspect,
   onImportFiles,
+  onCollapse,
 }: {
   items: MediaLibraryItem[];
   truncated: boolean;
@@ -89,6 +90,7 @@ export function MontageLibraryPanel({
   onAdd: (item: MediaLibraryItem) => void;
   onInspect: (item: MediaLibraryItem) => void;
   onImportFiles: (files: FileList | File[]) => void;
+  onCollapse?: () => void;
 }) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<(typeof CATEGORIES)[number]["id"]>("all");
@@ -125,7 +127,14 @@ export function MontageLibraryPanel({
   return (
     <aside className="flex flex-col border-line bg-black lg:border-r" onDragOver={(event) => event.preventDefault()} onDrop={dropFiles}>
       <div className="shrink-0 space-y-2 border-b border-line p-3">
-        <p className="text-[11px] font-medium tracking-wide text-muted uppercase">1. Importer</p>
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-[11px] font-medium tracking-wide text-muted uppercase">1. Importer</p>
+          {onCollapse ? (
+            <button type="button" className="grid size-7 place-items-center rounded-md text-muted hover:bg-hover hover:text-ink" title="Replier la bibliothèque" aria-label="Replier la bibliothèque" onClick={onCollapse}>
+              <PanelLeftClose className="size-3.5" aria-hidden />
+            </button>
+          ) : null}
+        </div>
         <button type="button" className={`${buttonSecondary} min-h-9 w-full text-xs`} onClick={() => inputRef.current?.click()}>
           <Upload className="size-3.5" aria-hidden />
           Importer depuis l&apos;ordinateur
