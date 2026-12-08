@@ -1,0 +1,568 @@
+// Bibliothèque et résolution des médias réutilisables (LOT 01C). Lecture seule : aucune écriture, aucune copie.
+// Les éléments listés sont déclarés dans les métadonnées ; l'existence physique se vérifie à la résolution.
+
+import type { Background } from "../backgrounds/schema.ts";
+import type { Music } from "../music/schema.ts";
+import type { Signature } from "../signatures/schema.ts";
+import { isRenderFilePath, renderContentType } from "./backdrop.ts";
+import type { ProjectRender } from "./render.ts";
+import { VIDEO_FORMATS, type Project } from "./schema.ts";
+import { type ClipType, type MediaRef, readMediaRef } from "./timeline.ts";
+import { isVoiceStale } from "./voice.ts";
+
+export const MEDIA_LIBRARY_LIMIT = 200;
+export const RESOLVE_MAX_ITEMS = 30;
+export const MEDIA_URL_TTL_SECONDS = 15 * 60;
+export const MAX_RESOLVE_BYTES = 32 * 1024;
+export const MEDIA_NO_STORE = "private, no-store";
+const MEDIA_HEADERS = { "Cache-Control": MEDIA_NO_STORE } as const;
+const LOGO_FILE = /^[A-Za-z0-9._-]{1,200}$/;
+
+const STORED_ID = /^[A-Za-z0-9]{1,64}$/;
+const LEGACY_RENDER = /^projects\/[A-Za-z0-9]{1,64}\/render-(9x16|4x5|1x1)\.(mp4|webm)$/;
+const ALLOWED_CLIP_TYPES = new Set<ClipType>(["video", "image", "audio", "title", "signature"]);
+
+export type ReferenceStability = "replaceable" | "distinct_path";
+export type MediaPresence = "declared" | "verified";
+export type MediaCategory = "voice" | "avatar" | "insert" | "render" | "override_logo" | "music" | "background" | "signature";
+
+export type ResolveStatus =
+  | "ok"
+  | "invalid_ref"
+  | "source_unavailable"
+  | "media_unbound"
+  | "file_missing"
+  | "incompatible"
+  | "storage_unavailable";
+
+export interface MediaUser {
+  uid: string;
+}
+
+export interface MediaLibraryItem {
+  id: string;
+  category: MediaCategory;
+  label: string;
+  /** Usages collables en Timeline v1. Vide : listé, non collable comme clip MediaRef. */
+  clipTypes: ClipType[];
+  presence: "declared";
+  /** replaceable : même chemin réécrit à une régénération. distinct_path : identifiant dans le chemin, pas une garantie d'immuabilité. */
+  referenceStability: ReferenceStability;
+  sourceProjectId?: string;
+  archived?: boolean;
+  voiceStale?: boolean;
+  durationSeconds?: number | null;
+  media?: MediaRef;
+  signatureId?: string;
+}
+
+export interface MediaLibraryResponse {
+  presence: "declared";
+  truncated: boolean;
+  items: MediaLibraryItem[];
+}
+
+export interface ResolveRequestItem {
+  clipType: ClipType;
+  media?: MediaRef;
+  signatureId?: string;
+  invalid?: boolean;
+}
+
+export interface ResolveItemResult {
+  status: ResolveStatus;
+  clipType: ClipType;
+  presence?: MediaPresence;
+  referenceStability?: ReferenceStability;
+  voiceStale?: boolean;
+  media?: MediaRef;
+  signatureId?: string;
+  url?: string;
+  expiresAt?: string;
+}
+
+export interface MediaListDeps {
+  getProject: (uid: string, id: string) => Promise<Project | null>;
+  listProjects: (uid: string) => Promise<Project[]>;
+  listMusic: (uid: string) => Promise<Music[]>;
+  listBackgrounds: (uid: string) => Promise<Background[]>;
+  listSignatures: (uid: string) => Promise<Signature[]>;
+}
+
+export interface MediaResolveDeps {
+  getProject: (uid: string, id: string) => Promise<Project | null>;
+  getSignature: (uid: string, id: string) => Promise<Signature | null>;
+  fileExists: (path: string) => Promise<boolean>;
+  signRead: (path: string, ttlSeconds: number, contentType: string) => Promise<{ url: string; expiresAt: string }>;
+}
+
+export type HttpJson = { status: number; body: unknown; headers: { "Cache-Control": typeof MEDIA_NO_STORE } };
+
+export function mediaHttp(status: number, body: unknown): HttpJson {
+  return { status, body, headers: MEDIA_HEADERS };
+}
+
+export function toMediaResponse(result: HttpJson): Response {
+  return Response.json(result.body, { status: result.status, headers: result.headers });
+}
+
+interface DeclaredMedia {
+  role: Exclude<MediaCategory, "music" | "background" | "signature">;
+  contentType: string;
+  stability: ReferenceStability;
+  durationSeconds?: number | null;
+  voiceStale?: boolean;
+}
+
+function mediaRef(projectId: string, storagePath: string): MediaRef {
+  return { kind: "ref", projectId, storagePath };
+}
+
+function nameFr(a: string, b: string) {
+  return a.localeCompare(b, "fr");
+}
+
+/** Chemin de logo réellement sous signatures/{id}/, sans traversée ni URL. */
+export function isOwnedSignatureLogoPath(signatureId: string, path: string): boolean {
+  if (!STORED_ID.test(signatureId) || typeof path !== "string") return false;
+  if (path.includes("\0") || path.includes("%") || path.includes("\\") || path.includes("..")) return false;
+  if (path.includes("//") || path.startsWith("/") || path.includes(":")) return false;
+  const prefix = `signatures/${signatureId}/`;
+  if (!path.startsWith(prefix)) return false;
+  return LOGO_FILE.test(path.slice(prefix.length));
+}
+
+export function renderPathStability(projectId: string, path: string): ReferenceStability {
+  if (LEGACY_RENDER.test(path)) return "replaceable";
+  if (isRenderFilePath(projectId, path) && path.includes("/renders/")) return "distinct_path";
+  return "replaceable";
+}
+
+export function declaredMedia(project: Project, storagePath: string): DeclaredMedia | null {
+  const voice = project.voice;
+  if (voice && voice.storagePath === storagePath) {
+    return {
+      role: "voice",
+      contentType: "audio/mpeg",
+      stability: "replaceable",
+      durationSeconds: voice.durationSeconds,
+      voiceStale: isVoiceStale(voice, project.script),
+    };
+  }
+  for (const format of VIDEO_FORMATS) {
+    const avatar = project.avatars[format];
+    if (avatar?.state === "done" && avatar.storagePath === storagePath) {
+      return { role: "avatar", contentType: "video/mp4", stability: "replaceable", durationSeconds: avatar.durationSeconds };
+    }
+  }
+  for (const insert of Object.values(project.inserts)) {
+    if (insert.storagePath === storagePath) {
+      return { role: "insert", contentType: insert.contentType, stability: "distinct_path" };
+    }
+  }
+  const logo = project.signatureOverride?.logo;
+  if (logo && logo.storagePath === storagePath) {
+    return { role: "override_logo", contentType: logo.contentType, stability: "distinct_path" };
+  }
+  for (const render of project.renderLibrary) {
+    if (render.state === "done" && render.storagePath === storagePath && isRenderFilePath(project.id, storagePath)) {
+      return {
+        role: "render",
+        contentType: renderContentType(storagePath),
+        stability: renderPathStability(project.id, storagePath),
+        durationSeconds: render.durationSeconds ?? null,
+      };
+    }
+  }
+  return null;
+}
+
+export function clipCompatible(clipType: ClipType, role: DeclaredMedia["role"]): boolean {
+  if (clipType === "audio") return role === "voice";
+  if (clipType === "video") return role === "avatar" || role === "render";
+  if (clipType === "image") return role === "insert" || role === "override_logo";
+  return false;
+}
+
+function projectItems(project: Project): MediaLibraryItem[] {
+  const archived = project.archivedAt !== null;
+  const topic = project.topic;
+  const items: MediaLibraryItem[] = [];
+  const voice = project.voice;
+  if (voice) {
+    items.push({
+      id: `voice:${project.id}`,
+      category: "voice",
+      label: `Voix · ${topic}`,
+      clipTypes: ["audio"],
+      presence: "declared",
+      referenceStability: "replaceable",
+      sourceProjectId: project.id,
+      archived,
+      voiceStale: isVoiceStale(voice, project.script),
+      durationSeconds: voice.durationSeconds,
+      media: mediaRef(project.id, voice.storagePath),
+    });
+  }
+  for (const format of VIDEO_FORMATS) {
+    const avatar = project.avatars[format];
+    if (!avatar || avatar.state !== "done" || !avatar.storagePath) continue;
+    items.push({
+      id: `avatar:${project.id}:${format}`,
+      category: "avatar",
+      label: `Chris ${format} · ${topic}`,
+      clipTypes: ["video"],
+      presence: "declared",
+      referenceStability: "replaceable",
+      sourceProjectId: project.id,
+      archived,
+      durationSeconds: avatar.durationSeconds,
+      media: mediaRef(project.id, avatar.storagePath),
+    });
+  }
+  const scenes = Object.keys(project.inserts).sort((a, b) => Number(a) - Number(b));
+  for (const scene of scenes) {
+    const insert = project.inserts[scene];
+    if (!insert) continue;
+    items.push({
+      id: `insert:${project.id}:${scene}`,
+      category: "insert",
+      label: `Image scène ${Number(scene) + 1} · ${topic}`,
+      clipTypes: ["image"],
+      presence: "declared",
+      referenceStability: "distinct_path",
+      sourceProjectId: project.id,
+      archived,
+      media: mediaRef(project.id, insert.storagePath),
+    });
+  }
+  const logo = project.signatureOverride?.logo;
+  if (logo) {
+    items.push({
+      id: `override_logo:${project.id}`,
+      category: "override_logo",
+      label: `Logo de la vidéo · ${topic}`,
+      clipTypes: ["image"],
+      presence: "declared",
+      referenceStability: "distinct_path",
+      sourceProjectId: project.id,
+      archived,
+      media: mediaRef(project.id, logo.storagePath),
+    });
+  }
+  const renders = [...project.renderLibrary].filter(
+    (render): render is ProjectRender & { storagePath: string } =>
+      render.state === "done" && typeof render.storagePath === "string" && isRenderFilePath(project.id, render.storagePath),
+  );
+  renders.sort((a, b) => b.submittedAt.localeCompare(a.submittedAt) || a.renderId.localeCompare(b.renderId));
+  const seenRenders = new Set<string>();
+  for (const render of renders) {
+    if (seenRenders.has(render.renderId)) continue;
+    seenRenders.add(render.renderId);
+    items.push({
+      id: `render:${project.id}:${render.renderId}`,
+      category: "render",
+      label: `Rendu ${render.format} · ${topic}`,
+      clipTypes: ["video"],
+      presence: "declared",
+      referenceStability: renderPathStability(project.id, render.storagePath),
+      sourceProjectId: project.id,
+      archived,
+      durationSeconds: render.durationSeconds ?? null,
+      media: mediaRef(project.id, render.storagePath),
+    });
+  }
+  return items;
+}
+
+function libraryAssets(music: Music[], backgrounds: Background[], signatures: Signature[]): MediaLibraryItem[] {
+  const items: MediaLibraryItem[] = [];
+  for (const track of [...music].sort((a, b) => nameFr(a.name, b.name))) {
+    items.push({
+      id: `music:${track.id}`,
+      category: "music",
+      label: track.name,
+      clipTypes: [],
+      presence: "declared",
+      referenceStability: "distinct_path",
+    });
+  }
+  for (const background of [...backgrounds].sort((a, b) => nameFr(a.name, b.name))) {
+    items.push({
+      id: `background:${background.id}`,
+      category: "background",
+      label: background.name,
+      clipTypes: [],
+      presence: "declared",
+      referenceStability: "distinct_path",
+    });
+  }
+  for (const signature of [...signatures].sort((a, b) => nameFr(a.name, b.name))) {
+    const usable = !signature.logo || isOwnedSignatureLogoPath(signature.id, signature.logo.storagePath);
+    items.push({
+      id: `signature:${signature.id}`,
+      category: "signature",
+      label: signature.name,
+      clipTypes: usable ? ["signature"] : [],
+      presence: "declared",
+      referenceStability: "distinct_path",
+      ...(usable ? { signatureId: signature.id } : {}),
+    });
+  }
+  return items;
+}
+
+export function compileMediaLibrary(
+  projects: Project[],
+  music: Music[],
+  backgrounds: Background[],
+  signatures: Signature[],
+  currentProjectId: string | null,
+  limit = MEDIA_LIBRARY_LIMIT,
+): MediaLibraryResponse {
+  const current = currentProjectId ? projects.filter((project) => project.id === currentProjectId) : [];
+  const others = projects
+    .filter((project) => project.id !== currentProjectId)
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
+  const items = [...current, ...others].flatMap(projectItems).concat(libraryAssets(music, backgrounds, signatures));
+  return {
+    presence: "declared",
+    truncated: items.length > limit,
+    items: items.slice(0, limit),
+  };
+}
+
+export function parseListProjectId(raw: string | null): { status: "all" } | { status: "lookup"; projectId: string } | { status: "not_found" } {
+  if (raw === null || raw === "") return { status: "all" };
+  if (!STORED_ID.test(raw)) return { status: "not_found" };
+  return { status: "lookup", projectId: raw };
+}
+
+const ITEM_KEYS = new Set(["clipType", "media", "signatureId"]);
+const MEDIA_KEYS = new Set(["kind", "projectId", "storagePath"]);
+const BODY_KEYS = new Set(["items", "wantUrl"]);
+
+function extraKeys(value: object, allowed: Set<string>) {
+  return Object.keys(value).some((key) => !allowed.has(key));
+}
+
+export function parseResolveBody(raw: unknown): { ok: true; items: ResolveRequestItem[]; wantUrl: boolean } | { ok: false; error: string } {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw) || extraKeys(raw, BODY_KEYS)) return { ok: false, error: "invalid_input" };
+  const data = raw as Record<string, unknown>;
+  if (data.wantUrl !== undefined && data.wantUrl !== true && data.wantUrl !== false) return { ok: false, error: "invalid_input" };
+  if (!Array.isArray(data.items)) return { ok: false, error: "invalid_input" };
+  if (data.items.length < 1 || data.items.length > RESOLVE_MAX_ITEMS) return { ok: false, error: "too_many_clips" };
+  const items: ResolveRequestItem[] = [];
+  for (const row of data.items) {
+    if (!row || typeof row !== "object" || Array.isArray(row) || extraKeys(row, ITEM_KEYS)) return { ok: false, error: "invalid_input" };
+    const entry = row as Record<string, unknown>;
+    if (typeof entry.clipType !== "string" || !ALLOWED_CLIP_TYPES.has(entry.clipType as ClipType)) {
+      return { ok: false, error: "invalid_input" };
+    }
+    const clipType = entry.clipType as ClipType;
+    if (clipType === "title") {
+      items.push({ clipType, invalid: true });
+      continue;
+    }
+    if (clipType === "signature") {
+      if (entry.media !== undefined || typeof entry.signatureId !== "string" || !STORED_ID.test(entry.signatureId)) {
+        items.push({ clipType, invalid: true });
+        continue;
+      }
+      items.push({ clipType, signatureId: entry.signatureId });
+      continue;
+    }
+    if (entry.signatureId !== undefined) {
+      items.push({ clipType, invalid: true });
+      continue;
+    }
+    if (typeof entry.media === "object" && entry.media && extraKeys(entry.media, MEDIA_KEYS)) return { ok: false, error: "invalid_input" };
+    const issues: string[] = [];
+    const media = readMediaRef(entry.media, issues, "media");
+    if (!media) items.push({ clipType, invalid: true });
+    else items.push({ clipType, media });
+  }
+  return { ok: true, items, wantUrl: data.wantUrl === true };
+}
+
+type Load<T> = { status: "ok"; value: T | null } | { status: "error" };
+
+async function loadOnce<T>(cache: Map<string, Promise<Load<T>>>, id: string, load: () => Promise<T | null>): Promise<Load<T>> {
+  let pending = cache.get(id);
+  if (!pending) {
+    pending = load()
+      .then((value): Load<T> => ({ status: "ok", value }))
+      .catch((): Load<T> => ({ status: "error" }));
+    cache.set(id, pending);
+  }
+  return pending;
+}
+
+export async function resolveMediaItems(
+  uid: string,
+  items: ResolveRequestItem[],
+  wantUrl: boolean,
+  deps: MediaResolveDeps,
+): Promise<ResolveItemResult[]> {
+  const projects = new Map<string, Promise<Load<Project>>>();
+  const signatures = new Map<string, Promise<Load<Signature>>>();
+  const exists = new Map<string, Promise<Load<boolean>>>();
+  const signed = new Map<string, Promise<Load<{ url: string; expiresAt: string }>>>();
+
+  const projectOf = (id: string) => loadOnce(projects, id, () => deps.getProject(uid, id));
+  const signatureOf = (id: string) => loadOnce(signatures, id, () => deps.getSignature(uid, id));
+  const existsOf = (path: string) => loadOnce(exists, path, () => deps.fileExists(path));
+  const signOf = (path: string, contentType: string) =>
+    loadOnce(signed, path, () => deps.signRead(path, MEDIA_URL_TTL_SECONDS, contentType));
+
+  const prepared = await Promise.all(
+    items.map(async (item): Promise<ResolveItemResult | { pending: true; item: ResolveRequestItem; path: string; declared: DeclaredMedia }> => {
+      if (item.invalid) return { status: "invalid_ref", clipType: item.clipType };
+      if (item.clipType === "signature" && item.signatureId) {
+        const loaded = await signatureOf(item.signatureId);
+        if (loaded.status === "error") return { status: "storage_unavailable", clipType: item.clipType };
+        if (!loaded.value) return { status: "source_unavailable", clipType: item.clipType };
+        const logo = loaded.value.logo;
+        if (!logo) {
+          return {
+            status: "ok",
+            clipType: "signature",
+            presence: "verified",
+            referenceStability: "distinct_path",
+            signatureId: item.signatureId,
+          };
+        }
+        if (!isOwnedSignatureLogoPath(item.signatureId, logo.storagePath)) {
+          return { status: "media_unbound", clipType: item.clipType };
+        }
+        return { pending: true, item, path: logo.storagePath, declared: { role: "override_logo", contentType: logo.contentType, stability: "distinct_path" } };
+      }
+      const media = item.media;
+      if (!media) return { status: "invalid_ref", clipType: item.clipType };
+      const loaded = await projectOf(media.projectId);
+      if (loaded.status === "error") return { status: "storage_unavailable", clipType: item.clipType };
+      if (!loaded.value) return { status: "source_unavailable", clipType: item.clipType };
+      const declared = declaredMedia(loaded.value, media.storagePath);
+      if (!declared) return { status: "media_unbound", clipType: item.clipType };
+      if (!clipCompatible(item.clipType, declared.role)) {
+        return { status: "incompatible", clipType: item.clipType, referenceStability: declared.stability, voiceStale: declared.voiceStale };
+      }
+      return { pending: true, item, path: media.storagePath, declared };
+    }),
+  );
+
+  const results: ResolveItemResult[] = [];
+  for (const row of prepared) {
+    if (!("pending" in row)) {
+      results.push(row);
+      continue;
+    }
+    const found = await existsOf(row.path);
+    if (found.status === "error") {
+      results.push({ status: "storage_unavailable", clipType: row.item.clipType });
+      continue;
+    }
+    if (!found.value) {
+      results.push({ status: "file_missing", clipType: row.item.clipType, presence: "declared", referenceStability: row.declared.stability, voiceStale: row.declared.voiceStale });
+      continue;
+    }
+    const result: ResolveItemResult = {
+      status: "ok",
+      clipType: row.item.clipType,
+      presence: "verified",
+      referenceStability: row.declared.stability,
+      voiceStale: row.declared.voiceStale,
+      media: row.item.media,
+      signatureId: row.item.signatureId,
+    };
+    if (wantUrl) {
+      const link = await signOf(row.path, row.declared.contentType);
+      if (link.status === "error" || !link.value) {
+        results.push({ status: "storage_unavailable", clipType: row.item.clipType });
+        continue;
+      }
+      result.url = link.value.url;
+      result.expiresAt = link.value.expiresAt;
+    }
+    results.push(result);
+  }
+  return results;
+}
+
+export async function runListMedia(user: MediaUser | null, projectIdParam: string | null, deps: MediaListDeps): Promise<HttpJson> {
+  if (!user) return mediaHttp(401, { error: "unauthorized" });
+  const query = parseListProjectId(projectIdParam);
+  if (query.status === "not_found") return mediaHttp(404, { error: "not_found" });
+  try {
+    if (query.status === "lookup") {
+      const current = await deps.getProject(user.uid, query.projectId);
+      if (!current) return mediaHttp(404, { error: "not_found" });
+    }
+    const currentId = query.status === "lookup" ? query.projectId : null;
+    const [projects, music, backgrounds, signatures] = await Promise.all([
+      deps.listProjects(user.uid),
+      deps.listMusic(user.uid),
+      deps.listBackgrounds(user.uid),
+      deps.listSignatures(user.uid),
+    ]);
+    return mediaHttp(200, compileMediaLibrary(projects, music, backgrounds, signatures, currentId));
+  } catch {
+    return mediaHttp(500, { error: "server_error" });
+  }
+}
+
+export async function readRequestBytes(request: Request, maxBytes = MAX_RESOLVE_BYTES): Promise<{ ok: true; bytes: Uint8Array } | { ok: false }> {
+  const rawLength = request.headers.get("content-length");
+  if (rawLength !== null && rawLength !== "") {
+    const length = Number(rawLength);
+    if (Number.isFinite(length) && length > maxBytes) return { ok: false };
+  }
+  if (!request.body) return { ok: true, bytes: new Uint8Array() };
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel();
+      return { ok: false };
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return { ok: true, bytes };
+}
+
+export async function runResolveMedia(user: MediaUser | null, raw: unknown, deps: MediaResolveDeps, bodyBytes?: number): Promise<HttpJson> {
+  if (!user) return mediaHttp(401, { error: "unauthorized" });
+  if (bodyBytes !== undefined && bodyBytes > MAX_RESOLVE_BYTES) return mediaHttp(413, { error: "payload_too_large" });
+  const parsed = parseResolveBody(raw);
+  if (!parsed.ok) return mediaHttp(400, { error: parsed.error });
+  try {
+    const results = await resolveMediaItems(user.uid, parsed.items, parsed.wantUrl, deps);
+    return mediaHttp(200, { results });
+  } catch {
+    return mediaHttp(500, { error: "server_error" });
+  }
+}
+
+/** Session d'abord, puis lecture bornée du corps, puis JSON. */
+export async function handleResolveHttp(user: MediaUser | null, request: Request, deps: MediaResolveDeps): Promise<HttpJson> {
+  if (!user) return mediaHttp(401, { error: "unauthorized" });
+  const body = await readRequestBytes(request);
+  if (!body.ok) return mediaHttp(413, { error: "payload_too_large" });
+  let raw: unknown = null;
+  try {
+    raw = JSON.parse(new TextDecoder().decode(body.bytes)) as unknown;
+  } catch {
+    raw = null;
+  }
+  return runResolveMedia(user, raw, deps, body.bytes.byteLength);
+}
