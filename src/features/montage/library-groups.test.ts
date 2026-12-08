@@ -42,4 +42,27 @@ describe("bibliothèque par dossiers", () => {
     const filtered = filterLibraryItems(items, { query: "piano", category: "all", origin: "all", currentProjectId: "p1" });
     assert.deepEqual(filtered.map((row) => row.id), ["b"]);
   });
+
+  it("masque les imports du montage courant avec le filtre Autres projets", () => {
+    const items: MediaLibraryItem[] = [
+      item({
+        id: "import:p1:1",
+        category: "import",
+        label: "voix.mp3",
+        sourceProjectId: "p1",
+        clipTypes: ["audio"],
+      }),
+      item({
+        id: "import:p2:1",
+        category: "import",
+        label: "autre.mp3",
+        sourceProjectId: "p2",
+        clipTypes: ["audio"],
+      }),
+    ];
+    const others = filterLibraryItems(items, { query: "", category: "all", origin: "others", currentProjectId: "p1" });
+    assert.deepEqual(others.map((row) => row.id), ["import:p2:1"]);
+    const folders = groupMediaLibrary(items, "p1");
+    assert.equal(folders.some((folder) => folder.kind === "imports" && folder.items.some((row) => row.id === "import:p1:1")), true);
+  });
 });

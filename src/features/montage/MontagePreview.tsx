@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pause, Play, SkipBack } from "lucide-react";
 import type { TimelineItem } from "@/features/projects/timeline";
 import { COMPOSITION_SIZE, type CompositionFormat } from "@/features/projects/timeline";
@@ -24,6 +24,7 @@ export function MontagePreview({
   soundtrackUrl,
   soundtrackVolume,
   assets,
+  assetErrors,
   cutoutNote,
   onPlayhead,
   onPlaying,
@@ -37,28 +38,30 @@ export function MontagePreview({
   soundtrackUrl?: string;
   soundtrackVolume: number;
   assets: Record<string, PreviewAsset>;
+  assetErrors: string[];
   cutoutNote: string | null;
   onPlayhead: (seconds: number) => void;
   onPlaying: (playing: boolean) => void;
 }) {
   const size = COMPOSITION_SIZE[format];
   const active = itemsAtSeconds(items, playhead);
-  const videos = active.filter((item) => item.type === "video");
+  const videos = items.filter((item) => item.type === "video");
   const images = active.filter((item) => item.type === "image");
   const background = active.find((item) => item.track === "background");
   const titles = active.filter((item) => item.type === "title" && item.track === "overlay");
   const signature = active.find((item) => item.type === "signature");
-  const audios = active.filter((item) => item.type === "audio" || item.type === "music");
+  const audios = items.filter((item) => item.type === "audio" || item.type === "music");
   const caption = captionsOn
     ? items
         .filter((item) => item.type === "audio")
         .flatMap((item) => (item.cues ?? []).map((cue) => ({ text: cue.text, at: item.start + cue.start, end: item.start + cue.end })))
         .find((cue) => playhead >= cue.at && playhead < cue.end)?.text
     : null;
-  const rawAvatar = videos.some((item) => item.media?.storagePath.includes("/avatar-") && !item.media.storagePath.endsWith(".webm"));
+  const rawAvatar = active.some((item) => item.type === "video" && item.media?.storagePath.includes("/avatar-") && !item.media.storagePath.endsWith(".webm"));
   const videoRefs = useRef<Record<string, HTMLVideoElement | null>>({});
   const audioRefs = useRef<Record<string, HTMLAudioElement | null>>({});
   const clockRef = useRef({ playhead, playing, duration });
+  const [playError, setPlayError] = useState<string | null>(null);
 
   useEffect(() => {
     clockRef.current = { playhead, playing, duration };
@@ -83,36 +86,111 @@ export function MontagePreview({
     return () => cancelAnimationFrame(frame);
   }, [playing, onPlayhead, onPlaying]);
 
-  useEffect(() => {
+  const syncMedia = (shouldPlay: boolean) => {
+    const live = itemsAtSeconds(items, playhead);
+    const errors: string[] = [];
     for (const item of videos) {
       const node = videoRefs.current[item.id];
       if (!node) continue;
+      const on = live.some((row) => row.id === item.id);
       const time = sourceTime(item, playhead);
-      if (Math.abs(node.currentTime - time) > 0.12) node.currentTime = time;
+      if (on && Math.abs(node.currentTime - time) > 0.12) node.currentTime = time;
       node.volume = volumeRatio(item.volume);
-      node.muted = muteBakedVoice(item, active) || item.volume === 0;
-      if (playing) void node.play().catch(() => undefined);
+      node.muted = muteBakedVoice(item, live) || item.volume === 0;
+      if (shouldPlay && on) void node.play().catch((error: unknown) => errors.push(error instanceof Error ? error.message : "Lecture vidéo refusée."));
       else node.pause();
     }
     for (const item of audios) {
       const node = audioRefs.current[item.id];
-      if (!node) continue;
+      if (!node) {
+        if (shouldPlay && live.some((row) => row.id === item.id) && !assets[item.id]?.url) {
+          errors.push(`Aucune URL audio pour ce clip. Le fichier n'a pas été résolu.`);
+        }
+        continue;
+      }
+      const on = live.some((row) => row.id === item.id);
       const time = sourceTime(item, playhead);
-      if (Math.abs(node.currentTime - time) > 0.12) node.currentTime = time;
+      if (on && Number.isFinite(time) && Math.abs(node.currentTime - time) > 0.12) {
+        try {
+          node.currentTime = time;
+        } catch {
+          errors.push("Le curseur audio n'a pas pu être calé.");
+        }
+      }
       node.volume = volumeRatio(item.volume);
-      if (playing) void node.play().catch(() => undefined);
+      node.muted = item.volume === 0;
+      if (shouldPlay && on) void node.play().catch((error: unknown) => errors.push(error instanceof Error ? error.message : "Lecture audio refusée."));
       else node.pause();
     }
-    const bed = audioRefs.current["soundtrack"];
+    const bed = audioRefs.current.soundtrack;
     if (bed) {
       bed.volume = volumeRatio(soundtrackVolume);
-      if (playing) void bed.play().catch(() => undefined);
+      if (shouldPlay) void bed.play().catch((error: unknown) => errors.push(error instanceof Error ? error.message : "Musique globale refusée."));
       else bed.pause();
     }
-  }, [active, audios, playhead, playing, soundtrackVolume, videos]);
+    if (errors.length) setPlayError(errors[0] ?? null);
+    else if (!shouldPlay) setPlayError(null);
+    return errors;
+  };
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      syncMedia(playing);
+    }, 0);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- horloge : playhead change trop souvent pour relister deps médias
+  }, [playhead, playing, soundtrackVolume, assets, items]);
+
+  const togglePlay = async () => {
+    if (playing) {
+      onPlaying(false);
+      syncMedia(false);
+      return;
+    }
+    const missing = audios.filter((item) => {
+      const span = item.start <= playhead && playhead < item.start + item.durationSeconds;
+      return span && !assets[item.id]?.url;
+    });
+    if (missing.length) {
+      setPlayError("Aucune URL signée pour l'audio actif. Vérifie que l'import est bien déclaré, puis relance la lecture.");
+    }
+    onPlaying(true);
+    const errors: string[] = [];
+    for (const item of audios) {
+      const node = audioRefs.current[item.id];
+      const on = playhead >= item.start && playhead < item.start + item.durationSeconds;
+      if (!node || !on) continue;
+      try {
+        node.currentTime = sourceTime(item, playhead);
+        node.volume = volumeRatio(item.volume);
+        await node.play();
+      } catch (error) {
+        errors.push(error instanceof Error ? error.message : "Le navigateur a bloqué le son.");
+      }
+    }
+    const bed = audioRefs.current.soundtrack;
+    if (bed) {
+      try {
+        await bed.play();
+      } catch (error) {
+        errors.push(error instanceof Error ? error.message : "Musique globale bloquée.");
+      }
+    }
+    for (const item of videos) {
+      const node = videoRefs.current[item.id];
+      const on = playhead >= item.start && playhead < item.start + item.durationSeconds;
+      if (!node || !on) continue;
+      try {
+        await node.play();
+      } catch (error) {
+        errors.push(error instanceof Error ? error.message : "Lecture vidéo bloquée.");
+      }
+    }
+    if (errors.length) setPlayError(errors[0] ?? null);
+  };
 
   return (
-    <section className="flex min-h-0 min-w-0 flex-col overflow-hidden">
+    <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       <p className="shrink-0 px-3 py-1 text-[11px] text-quiet">4. Prévisualiser — lecture du montage, pas l&apos;export final.</p>
       <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden p-3">
         <div className="relative max-h-full max-w-full bg-black" style={{ aspectRatio: `${size.width} / ${size.height}`, height: "100%", width: "auto" }}>
@@ -129,7 +207,7 @@ export function MontagePreview({
                   videoRefs.current[item.id] = node;
                 }}
                 src={assets[item.id]!.url}
-                className="absolute inset-0 h-full w-full object-contain"
+                className={`absolute inset-0 h-full w-full object-contain ${active.some((row) => row.id === item.id) ? "" : "hidden"}`}
                 playsInline
                 preload="auto"
               />
@@ -157,12 +235,7 @@ export function MontagePreview({
         <button type="button" className={`${buttonSecondary} min-h-8 px-2 text-xs`} onClick={() => { onPlayhead(0); onPlaying(false); }} aria-label="Retour au début">
           <SkipBack className="size-3.5" aria-hidden />
         </button>
-        <button
-          type="button"
-          className={`${buttonSecondary} min-h-8 px-2 text-xs`}
-          onClick={() => onPlaying(!playing)}
-          disabled={duration <= 0}
-        >
+        <button type="button" className={`${buttonSecondary} min-h-8 px-2 text-xs`} onClick={() => void togglePlay()} disabled={duration <= 0}>
           {playing ? <Pause className="size-3.5" aria-hidden /> : <Play className="size-3.5" aria-hidden />}
           {playing ? "Pause" : "Lecture"}
         </button>
@@ -170,13 +243,15 @@ export function MontagePreview({
           {clock(playhead)} / {clock(duration)}
         </p>
       </div>
+      {playError ? <p className="shrink-0 px-3 pb-2 text-[11px] text-danger">{playError}</p> : null}
+      {assetErrors.length ? <p className="shrink-0 px-3 pb-2 text-[11px] text-danger">{assetErrors[0]}</p> : null}
       {rawAvatar ? (
         <p className="shrink-0 px-3 pb-2 text-[11px] text-accent">
-          {cutoutNote ?? "L'avatar brut n'est pas détouré dans cet aperçu : le fond vert reste visible. Un rendu WebM transparent déjà exporté peut être posé à part, il ne remplace pas l'avatar."}
+          L&apos;avatar brut n&apos;est pas détouré dans cet aperçu : le fond vert reste visible. Un rendu WebM transparent déjà exporté peut être posé à part, il ne
+          remplace pas l&apos;avatar.
         </p>
-      ) : cutoutNote ? (
-        <p className="shrink-0 px-3 pb-2 text-[11px] text-quiet">{cutoutNote}</p>
       ) : null}
+      {cutoutNote ? <p className="shrink-0 px-3 pb-2 text-[11px] text-quiet">{cutoutNote}</p> : null}
       {audios.map((item) =>
         assets[item.id]?.url ? (
           <audio
@@ -186,7 +261,8 @@ export function MontagePreview({
             }}
             src={assets[item.id]!.url}
             preload="auto"
-            className="hidden"
+            className="sr-only"
+            onError={() => setPlayError("Le fichier audio n'a pas pu être chargé (réseau ou codec).")}
           />
         ) : null,
       )}
@@ -197,7 +273,8 @@ export function MontagePreview({
           }}
           src={soundtrackUrl}
           preload="auto"
-          className="hidden"
+          className="sr-only"
+          onError={() => setPlayError("La musique globale n'a pas pu être chargée.")}
         />
       ) : null}
     </section>

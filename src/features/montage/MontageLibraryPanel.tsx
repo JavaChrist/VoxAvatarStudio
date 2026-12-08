@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState, type DragEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { ChevronRight, Folder, Image as ImageIcon, Music, Search, Type, Upload, Video } from "lucide-react";
 import type { MediaCategory, MediaLibraryItem } from "@/features/projects/media";
 import { clipTypeForItem } from "@/features/montage/edit";
@@ -33,17 +33,20 @@ function KindIcon({ item }: { item: MediaLibraryItem }) {
 
 function MediaRow({
   item,
+  highlighted,
   onAdd,
   onInspect,
 }: {
   item: MediaLibraryItem;
+  highlighted: boolean;
   onAdd: (item: MediaLibraryItem) => void;
   onInspect: (item: MediaLibraryItem) => void;
 }) {
   const usable = clipTypeForItem(item) !== null;
   return (
     <li
-      className="flex items-start gap-2 rounded-md px-1 py-1.5 hover:bg-hover"
+      data-library-id={item.id}
+      className={`flex items-start gap-2 rounded-md px-1 py-1.5 hover:bg-hover ${highlighted ? "ring-2 ring-accent" : ""}`}
       draggable={usable}
       onDragStart={(event) => {
         event.dataTransfer.setData("text/library-id", item.id);
@@ -71,6 +74,8 @@ export function MontageLibraryPanel({
   truncated,
   currentProjectId,
   importProgress,
+  highlightedIds,
+  revealFolderIds,
   onAdd,
   onInspect,
   onImportFiles,
@@ -79,6 +84,8 @@ export function MontageLibraryPanel({
   truncated: boolean;
   currentProjectId: string;
   importProgress: ImportProgress[];
+  highlightedIds?: string[];
+  revealFolderIds?: string[];
   onAdd: (item: MediaLibraryItem) => void;
   onInspect: (item: MediaLibraryItem) => void;
   onImportFiles: (files: FileList | File[]) => void;
@@ -86,8 +93,20 @@ export function MontageLibraryPanel({
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<(typeof CATEGORIES)[number]["id"]>("all");
   const [origin, setOrigin] = useState<"all" | "current" | "others">("all");
-  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const [open, setOpen] = useState<Record<string, boolean>>(() => {
+    const next: Record<string, boolean> = {};
+    for (const id of revealFolderIds ?? []) next[id] = true;
+    return next;
+  });
   const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const id = highlightedIds?.[0];
+    if (!id) return;
+    const node = listRef.current?.querySelector(`[data-library-id="${CSS.escape(id)}"]`);
+    node?.scrollIntoView({ block: "nearest" });
+  }, [highlightedIds, items, open]);
 
   const visible = useMemo(
     () => filterLibraryItems(items, { query, category, origin, currentProjectId }),
@@ -104,7 +123,7 @@ export function MontageLibraryPanel({
   };
 
   return (
-    <aside className="flex min-h-0 flex-col border-line bg-black lg:border-r" onDragOver={(event) => event.preventDefault()} onDrop={dropFiles}>
+    <aside className="flex h-full min-h-0 flex-col overflow-hidden border-line bg-black lg:border-r" onDragOver={(event) => event.preventDefault()} onDrop={dropFiles}>
       <div className="shrink-0 space-y-2 border-b border-line p-3">
         <p className="text-[11px] font-medium tracking-wide text-muted uppercase">1. Importer</p>
         <button type="button" className={`${buttonSecondary} min-h-9 w-full text-xs`} onClick={() => inputRef.current?.click()}>
@@ -153,10 +172,21 @@ export function MontageLibraryPanel({
         </div>
         {truncated ? <p className="text-[11px] text-accent">Liste tronquée : affine la recherche.</p> : null}
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto p-2">
+      <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto p-2">
         {folders.length === 0 ? <p className="px-2 py-6 text-center text-xs text-muted">Aucun média pour l&apos;instant. Importe un fichier ou ouvre un projet source.</p> : null}
+        {origin === "others" ? (
+          <p className="mb-2 px-2 text-[11px] text-quiet">Le filtre « Autres projets » masque les médias importés de ce montage.</p>
+        ) : null}
         {folders.map((folder) => (
-          <FolderBlock key={folder.id} folder={folder} open={isOpen(folder.id)} onToggle={() => toggle(folder.id)} onAdd={onAdd} onInspect={onInspect} />
+          <FolderBlock
+            key={folder.id}
+            folder={folder}
+            open={isOpen(folder.id)}
+            highlightedIds={highlightedIds ?? []}
+            onToggle={() => toggle(folder.id)}
+            onAdd={onAdd}
+            onInspect={onInspect}
+          />
         ))}
       </div>
     </aside>
@@ -166,12 +196,14 @@ export function MontageLibraryPanel({
 function FolderBlock({
   folder,
   open,
+  highlightedIds,
   onToggle,
   onAdd,
   onInspect,
 }: {
   folder: LibraryFolder;
   open: boolean;
+  highlightedIds: string[];
   onToggle: () => void;
   onAdd: (item: MediaLibraryItem) => void;
   onInspect: (item: MediaLibraryItem) => void;
@@ -192,7 +224,7 @@ function FolderBlock({
                 <p className="px-2 text-[10px] tracking-wide text-quiet uppercase">{bucket.label}</p>
                 <ul>
                   {folder.buckets[bucket.id].map((item) => (
-                    <MediaRow key={item.id} item={item} onAdd={onAdd} onInspect={onInspect} />
+                    <MediaRow key={item.id} item={item} highlighted={highlightedIds.includes(item.id)} onAdd={onAdd} onInspect={onInspect} />
                   ))}
                 </ul>
               </div>
@@ -203,7 +235,7 @@ function FolderBlock({
       {open && folder.kind !== "project" ? (
         <ul className="ml-4">
           {folder.items.map((item) => (
-            <MediaRow key={item.id} item={item} onAdd={onAdd} onInspect={onInspect} />
+            <MediaRow key={item.id} item={item} highlighted={highlightedIds.includes(item.id)} onAdd={onAdd} onInspect={onInspect} />
           ))}
         </ul>
       ) : null}

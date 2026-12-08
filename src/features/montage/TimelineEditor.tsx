@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
-import { ArrowLeft, LoaderCircle, MoreHorizontal, Save } from "lucide-react";
+import { ArrowLeft, Expand, LoaderCircle, MoreHorizontal, Save } from "lucide-react";
 import type { MediaLibraryItem, MediaLibraryResponse, ResolveItemResult } from "@/features/projects/media";
 import type { Project } from "@/features/projects/schema";
 import { timelineShowsCaptions, type TimelineItem, type TrackId } from "@/features/projects/timeline";
@@ -38,7 +38,7 @@ import {
 } from "@/features/montage/edit";
 import { mediaTitle } from "@/features/montage/library-groups";
 import { displaySeconds } from "@/features/montage/time";
-import { importLocalFiles, type ImportProgress } from "@/features/montage/upload-client";
+import { importLocalBlobs, importLocalFiles, type ImportProgress } from "@/features/montage/upload-client";
 import { buttonPrimary, buttonSecondary } from "@/ui/buttons";
 import { Select } from "@/ui/Select";
 import { useModal } from "@/ui/modal/ModalProvider";
@@ -47,9 +47,11 @@ import { DeleteProjectButton } from "@/features/projects/DeleteProjectButton";
 type SaveState = "saved" | "dirty" | "saving" | "error";
 
 const STEPS = ["1 Importer", "2 Assembler", "3 Personnaliser", "4 Prévisualiser", "5 Exporter"];
-const TIMELINE_MIN = 220;
-const TIMELINE_MAX = 520;
-const TIMELINE_DEFAULT = 292;
+const TIMELINE_MIN = 180;
+const TIMELINE_MAX = 480;
+const TIMELINE_DEFAULT = 240;
+const SIDE_MIN = 200;
+const SIDE_MAX = 420;
 
 async function resolveMedia(body: unknown): Promise<{
   results: ResolveItemResult[];
@@ -108,7 +110,14 @@ export function TimelineEditor({
   const [pixelsPerSecond, setPixelsPerSecond] = useState(48);
   const [importProgress, setImportProgress] = useState<ImportProgress[]>([]);
   const [timelineHeight, setTimelineHeight] = useState(TIMELINE_DEFAULT);
+  const [libraryWidth, setLibraryWidth] = useState(280);
+  const [inspectorWidth, setInspectorWidth] = useState(300);
+  const [assetErrors, setAssetErrors] = useState<string[]>([]);
+  const [highlightedIds, setHighlightedIds] = useState<string[]>([]);
+  const [revealFolderIds, setRevealFolderIds] = useState<string[]>([]);
+  const [blobUrls, setBlobUrls] = useState<Record<string, string>>({});
   const timelineFit = useRef<HTMLDivElement>(null);
+  const workspaceRef = useRef<HTMLDivElement>(null);
   const originRef = useRef<MontageDraft | null>(null);
 
   const selected = draft.items.find((item) => item.id === selectedId) ?? null;
@@ -165,22 +174,47 @@ export function TimelineEditor({
     return () => window.removeEventListener("beforeunload", onLeave);
   }, [saveState]);
 
-  const refreshLibrary = useCallback(() => {
-    if (mockLibrary || disableNetwork) return;
-    fetch(`/api/media?projectId=${project.id}`)
-      .then((response) => (response.ok ? response.json() : null))
-      .then((data) => {
-        if (data?.items) setLibrary(data as MediaLibraryResponse);
-      })
-      .catch(() => undefined);
-  }, [project.id, mockLibrary, disableNetwork]);
+  const refreshLibrary = useCallback(async (): Promise<MediaLibraryResponse | null> => {
+    if (disableNetwork) return null;
+    const response = await fetch(`/api/media?projectId=${project.id}`).catch(() => null);
+    if (!response?.ok) return null;
+    const data = (await response.json().catch(() => null)) as MediaLibraryResponse | null;
+    if (data?.items) {
+      setLibrary(data);
+      return data;
+    }
+    return null;
+  }, [project.id, disableNetwork]);
 
   useEffect(() => {
-    refreshLibrary();
+    const timer = window.setTimeout(() => {
+      void refreshLibrary();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [refreshLibrary]);
 
   const refreshAssets = useCallback(async () => {
-    if (disableNetwork) return;
+    const fillBlobs = (base: Record<string, PreviewAsset>) => {
+      const next = { ...base };
+      const missing: string[] = [];
+      for (const item of draft.items) {
+        const key = item.media ? `${item.media.projectId}:${item.media.storagePath}` : item.id;
+        const blob = blobUrls[key] ?? blobUrls[item.id];
+        if (blob && !next[item.id]) {
+          const kind = item.type === "audio" || item.type === "music" ? "audio" : item.type === "image" || item.type === "background" ? "image" : "video";
+          next[item.id] = { url: blob, kind };
+        } else if ((item.type === "audio" || item.type === "music") && !next[item.id]) {
+          missing.push(`Aucune URL audio pour ${itemLabel(item, items)}.`);
+        }
+      }
+      return { next, missing };
+    };
+    if (disableNetwork) {
+      const { next, missing } = fillBlobs({});
+      setAssets(next);
+      setAssetErrors(missing);
+      return;
+    }
     const requestItems: { clipType: "video" | "image" | "audio" | "signature"; media?: TimelineItem["media"]; signatureId?: string }[] = [];
     const indexOf: number[] = [];
     draft.items.forEach((item, index) => {
@@ -195,8 +229,10 @@ export function TimelineEditor({
     });
     const backgroundIds = [...new Set(draft.items.map((item) => item.backgroundId).filter((id): id is string => Boolean(id)))];
     if (requestItems.length === 0 && !draft.soundtrack && backgroundIds.length === 0) {
-      setAssets({});
+      const { next, missing } = fillBlobs({});
+      setAssets(next);
       setSoundtrackUrl(undefined);
+      setAssetErrors(missing);
       return;
     }
     const resolved = await resolveMedia({
@@ -205,13 +241,19 @@ export function TimelineEditor({
       ...(draft.soundtrack ? { soundtrack: { musicId: draft.soundtrack.musicId } } : {}),
       ...(backgroundIds.length ? { backgrounds: backgroundIds.map((backgroundId) => ({ backgroundId })) } : {}),
     });
-    if (!resolved) return;
+    if (!resolved) {
+      setAssetErrors(["Les URL de lecture n'ont pas pu être demandées. Le son et la vidéo restent muets."]);
+      return;
+    }
     const next: Record<string, PreviewAsset> = {};
+    const missing: string[] = [];
     resolved.results.forEach((row, index) => {
       const item = draft.items[indexOf[index] ?? -1];
       if (item && row.status === "ok" && row.url) {
         const kind = item.type === "image" || item.type === "signature" ? "image" : item.type === "audio" ? "audio" : "video";
         next[item.id] = { url: row.url, kind, expiresAt: row.expiresAt };
+      } else if (item) {
+        missing.push(`${item.type} : ${row.status}`);
       }
     });
     for (const item of draft.items) {
@@ -230,9 +272,11 @@ export function TimelineEditor({
         next[item.id] = { url: music.soundtrack.url, kind: "audio", expiresAt: music.soundtrack.expiresAt };
       }
     }
-    setAssets(next);
+    const filled = fillBlobs(next);
+    setAssets(filled.next);
     setSoundtrackUrl(resolved.soundtrack?.status === "ok" ? resolved.soundtrack.url : undefined);
-  }, [disableNetwork, draft.items, draft.soundtrack]);
+    setAssetErrors([...missing, ...filled.missing]);
+  }, [disableNetwork, draft.items, draft.soundtrack, blobUrls, items]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -399,19 +443,69 @@ export function TimelineEditor({
 
   const saveLabel = saveState === "saving" ? "Enregistrement…" : saveState === "dirty" ? "Non enregistré" : saveState === "error" ? "Erreur" : "Enregistré";
 
-  const onSplitter = (event: PointerEvent<HTMLButtonElement>) => {
+  const removeClip = (id: string) => {
+    commit({ ...draft, items: removeItem(draft.items, id) });
+    if (selectedId === id) setSelectedId(null);
+  };
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Delete") return;
+      const target = event.target as HTMLElement | null;
+      if (target) {
+        const tag = target.tagName;
+        if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable) return;
+      }
+      if (!selectedId) return;
+      event.preventDefault();
+      removeClip(selectedId);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  const onSplitter = (event: PointerEvent<HTMLButtonElement>, axis: "timeline" | "library" | "inspector") => {
     event.currentTarget.setPointerCapture(event.pointerId);
-    const origin = event.clientY;
-    const start = timelineHeight;
+    const originX = event.clientX;
+    const originY = event.clientY;
+    const startH = timelineHeight;
+    const startL = libraryWidth;
+    const startR = inspectorWidth;
     const move = (next: PointerEvent<HTMLButtonElement>) => {
-      const height = Math.min(TIMELINE_MAX, Math.max(TIMELINE_MIN, start - (next.clientY - origin)));
-      setTimelineHeight(height);
+      if (axis === "timeline") setTimelineHeight(Math.min(TIMELINE_MAX, Math.max(TIMELINE_MIN, startH - (next.clientY - originY))));
+      if (axis === "library") setLibraryWidth(Math.min(SIDE_MAX, Math.max(SIDE_MIN, startL + (next.clientX - originX))));
+      if (axis === "inspector") setInspectorWidth(Math.min(SIDE_MAX, Math.max(SIDE_MIN, startR - (next.clientX - originX))));
     };
     event.currentTarget.onpointermove = move as never;
     event.currentTarget.onpointerup = () => {
       event.currentTarget.onpointermove = null;
       event.currentTarget.onpointerup = null;
     };
+  };
+
+  const afterImport = async (imported: number, ids: string[], extraItems?: MediaLibraryItem[]) => {
+    if (extraItems?.length) {
+      setLibrary((current) => ({
+        presence: "declared",
+        truncated: current?.truncated === true,
+        items: [...extraItems, ...(current?.items ?? [])],
+      }));
+    } else {
+      await refreshLibrary();
+    }
+    setRevealFolderIds(["imports"]);
+    setHighlightedIds(ids);
+    if (imported <= 0) return;
+    const addNow = await modal.confirm({
+      title: imported === 1 ? "Fichier importé" : `${imported} fichiers importés`,
+      body: "Le fichier est dans Médias importés. Il n'a pas été posé sur la Timeline. Tu peux l'ajouter maintenant sur la piste compatible.",
+      confirmLabel: "Ajouter sur la piste",
+      cancelLabel: "Plus tard",
+    });
+    if (!addNow) return;
+    const catalog = extraItems ?? (await refreshLibrary())?.items ?? items;
+    const first = catalog.find((item) => ids.includes(item.id)) ?? catalog.find((item) => item.category === "import" && ids.some((id) => item.id.includes(id)));
+    if (first) await placeInsert(first, null, playhead);
   };
 
   const liveItems = (compute: (current: TimelineItem[]) => TimelineItem[] | null) => {
@@ -433,7 +527,7 @@ export function TimelineEditor({
   };
 
   return (
-    <div data-montage-workspace className="fixed inset-x-0 top-16 bottom-0 z-20 flex flex-col overflow-hidden bg-black">
+    <div ref={workspaceRef} data-montage-workspace className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-black">
       <header className="flex h-11 shrink-0 items-center gap-2 border-b border-line px-2 sm:px-3">
         <Link
           href="/"
@@ -469,6 +563,19 @@ export function TimelineEditor({
           {saveLabel}
         </p>
         <div className="ml-auto flex items-center gap-2">
+          <button
+            type="button"
+            className={`${buttonSecondary} min-h-8 px-2 text-xs`}
+            onClick={() => {
+              const node = workspaceRef.current;
+              if (!node) return;
+              if (document.fullscreenElement) void document.exitFullscreen();
+              else void node.requestFullscreen();
+            }}
+          >
+            <Expand className="size-3.5" aria-hidden />
+            Plein écran
+          </button>
           <button type="button" className={`${buttonSecondary} min-h-8 px-2 text-xs lg:hidden`} onClick={() => setPropertiesOpen((open) => !open)}>
             Propriétés
           </button>
@@ -490,23 +597,56 @@ export function TimelineEditor({
         </div>
       </header>
 
-      <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[18rem_minmax(0,1fr)_19rem]">
-        <MontageLibraryPanel
-          items={items}
-          truncated={library?.truncated === true}
-          currentProjectId={project.id}
-          importProgress={importProgress}
-          onAdd={(item) => void placeInsert(item, null, playhead)}
-          onInspect={setInspected}
-          onImportFiles={async (files) => {
-            if (disableNetwork) {
-              await modal.error({ title: "Import de démonstration", body: "Les fichiers ne sont pas envoyés dans cette maquette locale." });
-              return;
-            }
-            const result = await importLocalFiles(project.id, files, setImportProgress);
-            refreshLibrary();
-            if (result.errors.length) await modal.error({ title: "Import incomplet", body: result.errors.join(" ") });
-          }}
+      <div className="flex min-h-0 min-w-0 flex-1">
+        <div className="min-h-0 shrink-0 overflow-hidden" style={{ width: libraryWidth }}>
+          <MontageLibraryPanel
+            key={revealFolderIds.join("|") || "library"}
+            items={items}
+            truncated={library?.truncated === true}
+            currentProjectId={project.id}
+            importProgress={importProgress}
+            highlightedIds={highlightedIds}
+            revealFolderIds={revealFolderIds}
+            onAdd={(item) => void placeInsert(item, null, playhead)}
+            onInspect={setInspected}
+            onImportFiles={async (files) => {
+              if (disableNetwork) {
+                const result = await importLocalBlobs(project.id, files, setImportProgress);
+                const extra: MediaLibraryItem[] = result.local.map((row) => ({
+                  id: row.id,
+                  category: "import",
+                  label: row.fileName,
+                  clipTypes: row.clipTypes,
+                  presence: "declared",
+                  referenceStability: "distinct_path",
+                  timelineRoles: [],
+                  versionable: false,
+                  sourceProjectId: project.id,
+                  durationSeconds: row.durationSeconds,
+                  media: { kind: "ref", projectId: project.id, storagePath: `projects/${project.id}/imports/${row.fileName}` },
+                }));
+                const blobs: Record<string, string> = {};
+                for (const row of result.local) {
+                  blobs[row.id] = row.objectUrl;
+                  blobs[`${project.id}:projects/${project.id}/imports/${row.fileName}`] = row.objectUrl;
+                }
+                setBlobUrls((current) => ({ ...current, ...blobs }));
+                if (result.errors.length) await modal.error({ title: "Import incomplet", body: result.errors.join(" ") });
+                await afterImport(result.imported, result.local.map((row) => row.id), extra);
+                return;
+              }
+              const result = await importLocalFiles(project.id, files, setImportProgress);
+              if (result.errors.length) await modal.error({ title: "Import incomplet", body: result.errors.join(" ") });
+              const ids = result.importIds.map((id) => (id.startsWith("import:") ? id : `import:${project.id}:${id}`));
+              await afterImport(result.imported, ids);
+            }}
+          />
+        </div>
+        <button
+          type="button"
+          aria-label="Redimensionner la bibliothèque"
+          className="w-1.5 shrink-0 cursor-col-resize bg-line hover:bg-accent"
+          onPointerDown={(event) => onSplitter(event, "library")}
         />
 
         <MontagePreview
@@ -519,18 +659,28 @@ export function TimelineEditor({
           soundtrackUrl={soundtrackUrl}
           soundtrackVolume={draft.soundtrack?.volume ?? 15}
           assets={assets}
+          assetErrors={assetErrors}
           cutoutNote={
             inspected
               ? `${mediaTitle(inspected)}${inspected.sourceProjectTopic ? ` · ${inspected.sourceProjectTopic}` : ""}${inspected.unusableReason ? ` — ${inspected.unusableReason}` : ""}`
               : disableNetwork
-                ? "Démo locale : pas d'URL signée, donc pas de fichiers réels. Les titres, fonds unis et sous-titres restent visibles."
+                ? "Démo locale : importe un MP3 pour tester le son sans envoi réseau."
                 : null
           }
           onPlayhead={setPlayhead}
           onPlaying={setPlaying}
         />
 
-        <div className={`${propertiesOpen ? "absolute inset-x-0 top-11 bottom-[22rem] z-20 border-t" : "hidden"} min-h-0 overflow-hidden lg:static lg:block`}>
+        <button
+          type="button"
+          aria-label="Redimensionner les propriétés"
+          className="w-1.5 shrink-0 cursor-col-resize bg-line hover:bg-accent"
+          onPointerDown={(event) => onSplitter(event, "inspector")}
+        />
+        <div
+          className={`${propertiesOpen ? "absolute inset-x-0 top-11 bottom-0 z-30 border-t bg-black" : "hidden"} min-h-0 min-w-0 overflow-hidden lg:static lg:block`}
+          style={propertiesOpen ? undefined : { width: inspectorWidth }}
+        >
           <MontageInspector
             draft={draft}
             selected={selected}
@@ -555,8 +705,7 @@ export function TimelineEditor({
             }}
             onRemove={() => {
               if (!selected) return;
-              commit({ ...draft, items: removeItem(draft.items, selected.id) });
-              setSelectedId(null);
+              removeClip(selected.id);
             }}
           />
         </div>
@@ -570,7 +719,7 @@ export function TimelineEditor({
         type="button"
         aria-label="Redimensionner la Timeline"
         className="h-2 shrink-0 cursor-row-resize bg-line hover:bg-accent"
-        onPointerDown={onSplitter}
+        onPointerDown={(event) => onSplitter(event, "timeline")}
       />
 
       <div ref={timelineFit} className="shrink-0" style={{ height: timelineHeight }}>
@@ -608,6 +757,7 @@ export function TimelineEditor({
             const next = splitItem(draft.items, selectedId, playhead);
             if (next) commit({ ...draft, items: next });
           }}
+          onRemove={removeClip}
           onUndo={undo}
           onRedo={redo}
           onZoom={setPixelsPerSecond}

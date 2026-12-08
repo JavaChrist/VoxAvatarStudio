@@ -59,12 +59,13 @@ export async function importLocalFiles(
   projectId: string,
   files: FileList | File[],
   onProgress: (rows: ImportProgress[]) => void,
-): Promise<{ imported: number; errors: string[] }> {
+): Promise<{ imported: number; errors: string[]; importIds: string[] }> {
   const list = [...files];
   const rows: ImportProgress[] = list.map((file) => ({ fileName: file.name, percent: 0 }));
   onProgress(rows);
   let imported = 0;
   const errors: string[] = [];
+  const importIds: string[] = [];
   for (const [index, file] of list.entries()) {
     const sniffed = await sniffFile(file).catch(() => null);
     const kind: ImportKind | null = sniffed
@@ -119,6 +120,9 @@ export async function importLocalFiles(
         const code = typeof body?.error === "string" ? body.error : "finalize_failed";
         throw new Error(code === "upload_missing" ? "upload_missing" : code);
       }
+      const body = await done.json().catch(() => null);
+      const importId = typeof body?.import?.id === "string" ? body.import.id : null;
+      if (importId) importIds.push(importId);
       imported += 1;
       rows[index] = { fileName: file.name, percent: 100 };
       onProgress([...rows]);
@@ -130,5 +134,56 @@ export async function importLocalFiles(
       errors.push(`${file.name} : ${message}`);
     }
   }
-  return { imported, errors };
+  return { imported, errors, importIds };
+}
+
+export interface LocalImport {
+  id: string;
+  fileName: string;
+  contentType: string;
+  durationSeconds: number | null;
+  objectUrl: string;
+  clipTypes: Array<"video" | "image" | "audio">;
+}
+
+/** Import local sans réseau : utile pour la démo et les tests de lecture. */
+export async function importLocalBlobs(
+  projectId: string,
+  files: FileList | File[],
+  onProgress: (rows: ImportProgress[]) => void,
+): Promise<{ imported: number; errors: string[]; local: LocalImport[] }> {
+  const list = [...files];
+  const rows: ImportProgress[] = list.map((file) => ({ fileName: file.name, percent: 0 }));
+  onProgress(rows);
+  const local: LocalImport[] = [];
+  const errors: string[] = [];
+  for (const [index, file] of list.entries()) {
+    const sniffed = await sniffFile(file).catch(() => null);
+    const kind: ImportKind | null = sniffed
+      ? sniffed.startsWith("video/")
+        ? "video"
+        : sniffed.startsWith("image/")
+          ? "image"
+          : "audio"
+      : announcedImportKind(file.type);
+    if (!kind || !sniffed) {
+      rows[index] = { fileName: file.name, percent: 0, error: IMPORT_ERROR_LABELS.file_invalid };
+      onProgress([...rows]);
+      errors.push(`${file.name} : ${IMPORT_ERROR_LABELS.file_invalid}`);
+      continue;
+    }
+    const durationSeconds = await fileDuration(file, kind);
+    const id = `import:${projectId}:local-${Date.now().toString(36)}-${index}`;
+    local.push({
+      id,
+      fileName: file.name,
+      contentType: sniffed,
+      durationSeconds,
+      objectUrl: URL.createObjectURL(file),
+      clipTypes: [kind],
+    });
+    rows[index] = { fileName: file.name, percent: 100 };
+    onProgress([...rows]);
+  }
+  return { imported: local.length, errors, local };
 }

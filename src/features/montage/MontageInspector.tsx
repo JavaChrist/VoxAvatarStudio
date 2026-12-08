@@ -34,7 +34,7 @@ export function MontageInspector({
   const name = selected ? itemDisplayName(selected, items) : null;
 
   return (
-    <aside className="flex min-h-0 flex-col overflow-y-auto border-line bg-black lg:border-l">
+    <aside className="flex h-full min-h-0 flex-col overflow-hidden border-line bg-black lg:border-l">
       <div className="border-b border-line p-3">
         <p className="text-[11px] font-medium tracking-wide text-muted uppercase">3. Personnaliser</p>
         <label className="mt-2 flex items-center justify-between gap-2 text-xs">
@@ -76,7 +76,7 @@ export function MontageInspector({
           )}
         </div>
       </div>
-      <div className="p-3">
+      <div className="min-h-0 flex-1 overflow-y-auto p-3">
         <p className="text-[11px] font-medium tracking-wide text-muted uppercase">Sélection</p>
         {selected ? (
           <ItemFields item={selected} name={name ?? "Élément"} waveformUrl={waveformUrl} onItem={onItem} onRemove={onRemove} />
@@ -103,6 +103,33 @@ function itemDisplayName(item: TimelineItem, items: MediaLibraryItem[]): string 
   return "Vidéo";
 }
 
+function SecondsField({
+  label,
+  value,
+  onCommit,
+}: {
+  label: string;
+  value: number;
+  onCommit: (seconds: number) => void;
+}) {
+  return (
+    <label className="text-[11px] text-muted">
+      {label}
+      <input
+        type="text"
+        inputMode="decimal"
+        value={displaySeconds(value)}
+        className={`${inputClass} mt-1`}
+        onChange={(event) => {
+          const next = Number(event.target.value.replace(",", "."));
+          if (!Number.isFinite(next)) return;
+          onCommit(next);
+        }}
+      />
+    </label>
+  );
+}
+
 function ItemFields({
   item,
   name,
@@ -122,57 +149,33 @@ function ItemFields({
       <p className="text-[11px] text-quiet">
         Début {clock(item.start)} · durée {clock(item.durationSeconds)}
       </p>
-      <label className="text-[11px] text-muted">
-        Position (s)
-        <input type="number" min={0} step={0.01} value={displaySeconds(item.start)} className={`${inputClass} mt-1`} onChange={(event) => onItem({ ...item, start: snapStart(Number(event.target.value)) })} />
-      </label>
-      <label className="text-[11px] text-muted">
-        Durée (s)
-        <input
-          type="number"
-          min={1 / TIMELINE_FPS}
-          step={0.01}
-          value={displaySeconds(item.durationSeconds)}
-          className={`${inputClass} mt-1`}
-          onChange={(event) => {
-            const durationSeconds = Number(event.target.value);
-            const next = { ...item, durationSeconds };
-            if (item.trim) next.trim = { start: item.trim.start, end: item.trim.start + durationSeconds };
-            onItem(next);
-          }}
-        />
-      </label>
+      <SecondsField label="Position (s)" value={item.start} onCommit={(start) => onItem({ ...item, start: snapStart(Math.max(0, start)) })} />
+      <SecondsField
+        label="Durée (s)"
+        value={item.durationSeconds}
+        onCommit={(durationSeconds) => {
+          const next = { ...item, durationSeconds: Math.max(1 / TIMELINE_FPS, durationSeconds) };
+          if (item.trim) next.trim = { start: item.trim.start, end: item.trim.start + next.durationSeconds };
+          onItem(next);
+        }}
+      />
       {item.type === "video" || item.type === "audio" || item.type === "music" ? (
         <div className="grid grid-cols-2 gap-2">
-          <label className="text-[11px] text-muted">
-            Début de l&apos;extrait
-            <input
-              type="number"
-              min={0}
-              step={0.01}
-              value={displaySeconds(item.trim?.start ?? 0)}
-              className={`${inputClass} mt-1`}
-              onChange={(event) => {
-                const start = Number(event.target.value);
-                onItem({ ...item, trim: { start, end: start + item.durationSeconds }, durationSeconds: item.durationSeconds });
-              }}
-            />
-          </label>
-          <label className="text-[11px] text-muted">
-            Fin de l&apos;extrait
-            <input
-              type="number"
-              min={0}
-              step={0.01}
-              value={displaySeconds(item.trim?.end ?? item.durationSeconds)}
-              className={`${inputClass} mt-1`}
-              onChange={(event) => {
-                const end = Number(event.target.value);
-                const start = item.trim?.start ?? 0;
-                onItem({ ...item, durationSeconds: end - start, trim: { start, end } });
-              }}
-            />
-          </label>
+          <SecondsField
+            label="Début de l'extrait"
+            value={item.trim?.start ?? 0}
+            onCommit={(start) => {
+              onItem({ ...item, trim: { start: Math.max(0, start), end: Math.max(0, start) + item.durationSeconds }, durationSeconds: item.durationSeconds });
+            }}
+          />
+          <SecondsField
+            label="Fin de l'extrait"
+            value={item.trim?.end ?? item.durationSeconds}
+            onCommit={(end) => {
+              const start = item.trim?.start ?? 0;
+              onItem({ ...item, durationSeconds: Math.max(1 / TIMELINE_FPS, end - start), trim: { start, end } });
+            }}
+          />
         </div>
       ) : null}
       {item.type === "audio" || item.type === "music" || item.type === "video" ? (
@@ -213,10 +216,11 @@ function BackgroundFields({ item, onItem }: { item: TimelineItem; onItem: (item:
           onChange={(event) => onItem({ ...item, solidColor: event.target.value, backgroundId: undefined })}
         />
       </label>
-      <label className="text-[11px] text-muted">
-        Transition
+      <div className="text-[11px] text-muted">
+        <p>Transition</p>
         <Select
           className="mt-1"
+          aria-label="Transition"
           value={item.transition?.type ?? "cut"}
           onChange={(event) => {
             const type = event.target.value as (typeof BACKGROUND_TRANSITIONS)[number];
@@ -226,19 +230,13 @@ function BackgroundFields({ item, onItem }: { item: TimelineItem; onItem: (item:
           <option value="cut">Directe</option>
           <option value="fade">Fondu</option>
         </Select>
-      </label>
+      </div>
       {item.transition?.type === "fade" ? (
-        <label className="text-[11px] text-muted">
-          Durée du fondu (s)
-          <input
-            type="number"
-            min={1 / TIMELINE_FPS}
-            step={1 / TIMELINE_FPS}
-            value={item.transition.durationSeconds ?? 0.3}
-            className={`${inputClass} mt-1`}
-            onChange={(event) => onItem({ ...item, transition: { type: "fade", durationSeconds: Number(event.target.value) } })}
-          />
-        </label>
+        <SecondsField
+          label="Durée du fondu (s)"
+          value={item.transition.durationSeconds ?? 0.3}
+          onCommit={(durationSeconds) => onItem({ ...item, transition: { type: "fade", durationSeconds: Math.max(1 / TIMELINE_FPS, durationSeconds) } })}
+        />
       ) : null}
       <p className="text-[11px] text-quiet">Les intervalles sans fond restent vides. Ce fond ne découpe pas la vidéo.</p>
     </>
@@ -285,7 +283,7 @@ function AudioFields({ item, onItem }: { item: TimelineItem; onItem: (item: Time
             onChange={(event) => onItem({ ...item, cues: cues.map((row, rowIndex) => (rowIndex === index ? { ...row, text: event.target.value } : row)) })}
           />
           <Select
-            value={cue.speakerId}
+            value={cue.speakerId ?? ""}
             aria-label="Locuteur"
             onChange={(event) => onItem({ ...item, cues: cues.map((row, rowIndex) => (rowIndex === index ? { ...row, speakerId: event.target.value } : row)) })}
           >

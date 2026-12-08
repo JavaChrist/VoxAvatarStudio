@@ -89,7 +89,7 @@ export function ScrollButtons() {
   if (!available) return null;
 
   return (
-    <div ref={container} className="fixed right-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-10 flex flex-col gap-2">
+    <div ref={container} data-scroll-buttons className="fixed right-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-10 flex flex-col gap-2">
       {/* Masquée mais en place, pour que l'autre flèche ne bouge pas sous le doigt. */}
       <button type="button" onClick={() => go(UP)} aria-label="Monter" title="Monter" className={`${button} ${available & UP ? "" : "invisible"}`}>
         <ArrowUp className="size-5" aria-hidden />

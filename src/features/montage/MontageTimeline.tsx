@@ -1,11 +1,14 @@
 "use client";
 
-import { useMemo, useRef, type PointerEvent } from "react";
-import { Copy, Maximize2, Minus, Plus, Scissors, Type, Undo2, Redo2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import { Copy, Maximize2, Minus, Plus, Scissors, Trash2, Type, Undo2, Redo2 } from "lucide-react";
 import type { TimelineItem, TrackId } from "@/features/projects/timeline";
 import { TRACK_GUIDE, derivedCaptions, itemsOnTrack } from "@/features/montage/edit";
+import { playheadX } from "@/features/montage/playback";
 import { clipTone, clock } from "@/features/montage/time";
 import { buttonSecondary } from "@/ui/buttons";
+
+const LABEL_W = 144;
 
 export function MontageTimeline({
   items,
@@ -27,6 +30,7 @@ export function MontageTimeline({
   onAddTitle,
   onDuplicate,
   onSplit,
+  onRemove,
   onUndo,
   onRedo,
   onZoom,
@@ -51,18 +55,34 @@ export function MontageTimeline({
   onAddTitle: () => void;
   onDuplicate: () => void;
   onSplit: () => void;
+  onRemove: (id: string) => void;
   onUndo: () => void;
   onRedo: () => void;
   onZoom: (next: number) => void;
   onFit: () => void;
 }) {
   const span = Math.max(duration, 4);
-  const width = Math.max(span * pixelsPerSecond, 240);
+  const width = Math.max(span * pixelsPerSecond, 1);
+  const x = playheadX(playhead, pixelsPerSecond);
   const captions = captionsOn ? derivedCaptions(items) : [];
   const ticks = useMemo(() => {
     const step = pixelsPerSecond >= 72 ? 1 : pixelsPerSecond >= 36 ? 2 : 5;
     return Array.from({ length: Math.ceil(span / step) + 1 }, (_, index) => index * step);
   }, [span, pixelsPerSecond]);
+  const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null);
+  const axis = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const close = () => setMenu(null);
+    window.addEventListener("click", close);
+    return () => window.removeEventListener("click", close);
+  }, []);
+
+  const seekAt = (clientX: number) => {
+    const rect = axis.current?.getBoundingClientRect();
+    if (!rect) return;
+    onPlayhead(Math.max(0, Math.min(span, (clientX - rect.left) / pixelsPerSecond)));
+  };
 
   return (
     <section className="flex h-full min-h-0 flex-col border-t border-line bg-surface">
@@ -88,6 +108,10 @@ export function MontageTimeline({
           <Scissors className="size-3.5" aria-hidden />
           Découper
         </button>
+        <button type="button" className={`${buttonSecondary} min-h-7 px-2 text-xs`} disabled={!selectedId} onClick={() => selectedId && onRemove(selectedId)} aria-label="Retirer l'élément">
+          <Trash2 className="size-3.5" aria-hidden />
+          Retirer
+        </button>
         <button type="button" className={`${buttonSecondary} min-h-7 px-2 text-xs`} onClick={() => onZoom(Math.max(16, pixelsPerSecond / 1.5))} aria-label="Dézoomer">
           <Minus className="size-3.5" aria-hidden />
         </button>
@@ -100,7 +124,7 @@ export function MontageTimeline({
         </button>
       </div>
       <div className="flex min-h-0 flex-1 overflow-auto">
-        <div className="sticky left-0 z-10 w-36 shrink-0 bg-surface">
+        <div className="sticky left-0 z-10 shrink-0 bg-surface" style={{ width: LABEL_W }}>
           <div className="h-5 border-b border-line" />
           {TRACK_GUIDE.map((track) => (
             <p key={track.id} className="flex h-7 items-center truncate px-2 text-[10px] text-quiet" title={track.hint}>
@@ -108,11 +132,25 @@ export function MontageTimeline({
             </p>
           ))}
         </div>
-        <div className="min-w-0 flex-1">
-          <div className="relative" style={{ width, minWidth: "100%" }}>
-            <div className="relative h-5 border-b border-line">
+        <div className="relative min-w-0 flex-1">
+          <div ref={axis} className="relative" style={{ width }}>
+            <div
+              className="relative h-5 cursor-ew-resize border-b border-line"
+              onPointerDown={(event) => {
+                (event.target as HTMLElement).setPointerCapture?.(event.pointerId);
+                seekAt(event.clientX);
+              }}
+              onPointerMove={(event) => {
+                if (event.buttons !== 1) return;
+                seekAt(event.clientX);
+              }}
+            >
               {ticks.map((tick) => (
-                <span key={tick} className="absolute top-0 h-full border-l border-line-strong pl-1 text-[10px] text-quiet" style={{ left: tick * pixelsPerSecond }}>
+                <span
+                  key={tick}
+                  className="absolute top-0 h-full border-l border-line-strong pl-1 text-[10px] text-quiet"
+                  style={{ left: playheadX(tick, pixelsPerSecond) }}
+                >
                   {clock(tick).slice(0, 5)}
                 </span>
               ))}
@@ -134,6 +172,11 @@ export function MontageTimeline({
                   onResize={onResize}
                   onGestureEnd={onGestureEnd}
                   onDropLibrary={onDropLibrary}
+                  onContext={(id, clientX, clientY) => {
+                    setMenu({ id, x: clientX, y: clientY });
+                    const row = items.find((item) => item.id === id);
+                    if (row) onSelect(id, row.start);
+                  }}
                 />
               );
             })}
@@ -142,20 +185,66 @@ export function MontageTimeline({
               {" · "}
               Sous-titres : {captionsOn ? "activés" : "désactivés"}
             </p>
-            <div className="pointer-events-none absolute top-0 bottom-6 w-px bg-accent" style={{ left: playhead * pixelsPerSecond }} aria-hidden />
-            <input
-              type="range"
-              min={0}
-              max={Math.max(span, 0.01)}
-              step={1 / 30}
-              value={Math.min(playhead, span)}
+            <div className="pointer-events-none absolute top-0 bottom-6 w-px bg-accent" style={{ left: x }} aria-hidden />
+            <button
+              type="button"
               aria-label="Tête de lecture"
-              className="mt-0.5 w-full"
-              onChange={(event) => onPlayhead(Number(event.target.value))}
+              className="absolute top-0 z-20 h-5 w-3 -translate-x-1/2 cursor-ew-resize rounded-sm bg-accent"
+              style={{ left: x }}
+              onPointerDown={(event) => {
+                event.preventDefault();
+                event.currentTarget.setPointerCapture(event.pointerId);
+                seekAt(event.clientX);
+              }}
+              onPointerMove={(event) => {
+                if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+                seekAt(event.clientX);
+              }}
             />
           </div>
         </div>
       </div>
+      {menu ? (
+        <div
+          className="fixed z-50 min-w-40 rounded-lg border border-line bg-surface py-1 shadow-lg"
+          style={{ left: menu.x, top: menu.y }}
+          onClick={(event) => event.stopPropagation()}
+        >
+          <button
+            type="button"
+            className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs hover:bg-hover"
+            onClick={() => {
+              onSelect(menu.id, items.find((item) => item.id === menu.id)?.start ?? 0);
+              onDuplicate();
+              setMenu(null);
+            }}
+          >
+            Dupliquer
+          </button>
+          <button
+            type="button"
+            className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs hover:bg-hover"
+            onClick={() => {
+              onSelect(menu.id, items.find((item) => item.id === menu.id)?.start ?? 0);
+              onSplit();
+              setMenu(null);
+            }}
+          >
+            Découper
+          </button>
+          <button
+            type="button"
+            className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-danger hover:bg-hover"
+            onClick={() => {
+              onSelect(menu.id, items.find((item) => item.id === menu.id)?.start ?? 0);
+              onRemove(menu.id);
+              setMenu(null);
+            }}
+          >
+            Retirer du montage
+          </button>
+        </div>
+      ) : null}
     </section>
   );
 }
@@ -173,6 +262,7 @@ function TrackLane({
   onResize,
   onGestureEnd,
   onDropLibrary,
+  onContext,
 }: {
   track: { id: TrackId; label: string; hint: string };
   items: TimelineItem[];
@@ -186,6 +276,7 @@ function TrackLane({
   onResize: (id: string, start: number, durationSeconds: number) => void;
   onGestureEnd: () => void;
   onDropLibrary: (libraryId: string, track: TrackId, start: number) => void;
+  onContext: (id: string, x: number, y: number) => void;
 }) {
   const lane = useRef<HTMLDivElement>(null);
   const secondsAt = (clientX: number) => {
@@ -217,6 +308,7 @@ function TrackLane({
           onMove={onMove}
           onResize={onResize}
           onGestureEnd={onGestureEnd}
+          onContext={onContext}
         />
       ))}
     </div>
@@ -243,6 +335,7 @@ function Block({
   onMove,
   onResize,
   onGestureEnd,
+  onContext,
 }: {
   item: TimelineItem;
   label: string;
@@ -253,12 +346,13 @@ function Block({
   onMove: (id: string, start: number) => void;
   onResize: (id: string, start: number, durationSeconds: number) => void;
   onGestureEnd: () => void;
+  onContext: (id: string, x: number, y: number) => void;
 }) {
   const onPointerDown = (event: PointerEvent<HTMLButtonElement>) => {
     if (!interactive) return;
     const rect = event.currentTarget.getBoundingClientRect();
-    const x = event.clientX - rect.left;
-    const mode = x < 8 ? "left" : x > rect.width - 8 ? "right" : "move";
+    const localX = event.clientX - rect.left;
+    const mode = localX < 8 ? "left" : localX > rect.width - 8 ? "right" : "move";
     event.currentTarget.setPointerCapture(event.pointerId);
     event.currentTarget.dataset.drag = JSON.stringify({ mode, originX: event.clientX, start: item.start, duration: item.durationSeconds });
     onSelect(item.id, item.start);
@@ -288,8 +382,12 @@ function Block({
         onGestureEnd();
       }}
       onClick={() => onSelect(item.id, item.start)}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        onContext(item.id, event.clientX, event.clientY);
+      }}
       className={`absolute top-0.5 h-6 overflow-hidden rounded text-left text-[10px] font-medium ${clipTone(item.type)} ${selected ? "ring-2 ring-ink" : ""}`}
-      style={{ left: item.start * pixelsPerSecond, width: Math.max(item.durationSeconds * pixelsPerSecond, 12) }}
+      style={{ left: playheadX(item.start, pixelsPerSecond), width: Math.max(item.durationSeconds * pixelsPerSecond, 12) }}
     >
       {interactive ? <span className="absolute inset-y-0 left-0 w-1.5 cursor-ew-resize" /> : null}
       <span className="block truncate px-2">{label}</span>

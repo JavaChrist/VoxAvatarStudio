@@ -4,6 +4,9 @@ import { NextResponse, type NextRequest } from "next/server";
 const SESSION_COOKIE = "__session";
 
 export function proxy(request: NextRequest) {
+  if (!process.env.VERCEL && process.env.NODE_ENV !== "production" && request.nextUrl.pathname.startsWith("/dev-montage")) {
+    return NextResponse.next();
+  }
   if (request.cookies.has(SESSION_COOKIE)) return NextResponse.next();
   if (request.nextUrl.pathname.startsWith("/api/")) {
     // Accès machine : le jeton est vérifié dans la route (getSessionUser), comme le cookie.

@@ -27,7 +27,7 @@ export default function MontageDemoPage() {
 
   return (
     <div>
-      <div className="fixed top-16 right-4 z-40 flex flex-wrap gap-1 rounded-lg border border-line bg-surface p-1">
+      <div className="fixed top-12 right-4 z-50 flex flex-wrap gap-1 rounded-lg border border-line bg-surface p-1">
         {SCENARIOS.map((row) => (
           <button key={row.id} type="button" className={`${buttonSecondary} min-h-8 px-2 text-[10px] ${scenario === row.id ? "text-accent" : ""}`} onClick={() => setScenario(row.id)}>
             {row.label}

@@ -30,3 +30,8 @@ export function muteBakedVoice(item: TimelineItem, active: readonly TimelineItem
 export function volumeRatio(volume: number): number {
   return Math.min(1, Math.max(0, volume / 100));
 }
+
+/** Position horizontale unique : même formule pour clips, graduations et tête de lecture. */
+export function playheadX(seconds: number, pixelsPerSecond: number): number {
+  return Math.max(0, seconds) * pixelsPerSecond;
+}

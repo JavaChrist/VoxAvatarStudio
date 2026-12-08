@@ -62,8 +62,9 @@ body[data-montage] {
   overflow: hidden;
 }
 
-body[data-montage] [data-app-header] {
-  z-index: 30;
+body[data-montage] [data-app-header],
+body[data-montage] [data-scroll-buttons] {
+  display: none;
 }
 
 [data-montage-workspace] input[type="range"] {
