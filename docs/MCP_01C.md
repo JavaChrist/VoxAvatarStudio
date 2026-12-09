@@ -109,6 +109,8 @@ URL : `https://vox-avatar-studio.vercel.app/api/mcp`. OAuth, compte Firebase hab
 
 Fusion : PR #8, `main` `f679bab`. Issuer Production = `https://vox-avatar-studio.vercel.app`.
 
+Cursor Production : depuis 01C, un **GET** `/api/mcp` sans Bearer recevait `WWW-Authenticate` (absent en 01B.2). Cursor abandonnait alors le Bearer de `mcp.json`. Les 200 Production post-fusion sont des `assistantId` `oauth-*` (ChatGPT). Les 401 Cursor sont des GET puis POST. Correctif : ne pas défier OAuth sur GET/HEAD ; POST sans Bearer conserve le défi ChatGPT. Aucune rotation de secret.
+
 ## Après recette interactive OK — fusion et Production (ne pas exécuter avant feu vert Christian)
 
 Fusion PR #8 (`feat/mcp-01c-oauth` → `main`) : pas de squash destructif des règles ; Preview uniquement jusqu’au merge ; **ne pas** poser OAuth Production dans le même geste que la fusion si Christian veut un redeploy Production séparé.

@@ -252,7 +252,7 @@ Recette ChatGPT Pro (Léo, 9 déc. 2026) : 21 outils ; 36 projets non archivés 
 
 `update_project(notes + showTitle=false)` renvoyait `invalid_input` (les deux drapeaux étaient exigés ensemble). Notes seules OK. Correctif sur `main`.
 
-Cursor Preview 01B.2 : 21 outils inchangés. Cursor Production : Bearer statique 401 après fusion (défi OAuth) — rétablissement sans rotation.
+Cursor Preview 01B.2 : 21 outils inchangés. Cursor Production : 401 après fusion parce que GET `/api/mcp` annonçait OAuth (`WWW-Authenticate`), absent en 01B.2 — correctif sans rotation.
 
 Procédure : `docs/MCP_01C.md`. Pas de WorkOS. MCP 01D.1 non commencé.
 

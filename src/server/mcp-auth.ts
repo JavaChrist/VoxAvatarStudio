@@ -1,5 +1,6 @@
 import "server-only";
 import { oauthAssistantId, mcpPublicOrigin, mcpResourceUrl, oauthGrantorUid, oauthSecret, TRUSTED_OAUTH_ORIGINS } from "@/features/mcp/oauth/config";
+import { shouldAdvertiseOauthChallenge } from "@/features/mcp/oauth/challenge";
 import { oauthWwwAuthenticate } from "@/features/mcp/oauth/metadata";
 import { peekJwtPayload } from "@/features/mcp/oauth/crypto";
 import { readAccessToken } from "@/features/mcp/oauth/tokens";
@@ -124,7 +125,7 @@ export function mcpUnauthorizedResponse(status: 401 | 403, error: string, reques
   };
   if (request && oauthSecret()) {
     const presented = bearerToken(request.headers.get("authorization"));
-    if (!presented || looksLikeMcpAccessJwt(presented)) {
+    if (shouldAdvertiseOauthChallenge(request.method, Boolean(presented), Boolean(presented && looksLikeMcpAccessJwt(presented)))) {
       const origin = mcpPublicOrigin(request);
       headers["www-authenticate"] =
         status === 403

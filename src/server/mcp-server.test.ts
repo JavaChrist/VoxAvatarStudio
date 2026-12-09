@@ -47,6 +47,7 @@ describe("contrat serveur MCP", () => {
     assert.match(auth, /www-authenticate/);
     assert.match(auth, /invalid_token/);
     assert.match(auth, /insufficient_scope/);
+    assert.match(auth, /shouldAdvertiseOauthChallenge/);
     assert.match(server, /MCP_READ_ANNOTATIONS/);
     assert.match(server, /MCP_WRITE_SECURITY/);
     assert.match(server, /MCP_CLIP_REMOVE_ANNOTATIONS/);

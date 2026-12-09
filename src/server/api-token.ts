@@ -14,7 +14,7 @@ const digest = (value: string) => createHash("sha256").update(value).digest();
 
 /** Jeton du header Authorization, ou null. */
 export function bearerToken(authorization: string | null): string | null {
-  const match = authorization?.match(/^Bearer\s+(\S+)$/i);
+  const match = authorization?.trim().match(/^Bearer\s+(\S+)/i);
   return match?.[1] ?? null;
 }
 
