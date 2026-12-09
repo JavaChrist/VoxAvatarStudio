@@ -71,3 +71,10 @@ Copier `docs/mcp-cursor.example.json`. Preview : hôte de branche + jeton Previe
 `.npmrc` contient `legacy-peer-deps=true` pour installer malgré ce conflit. Conséquences : npm n’applique plus les peer deps strictes **sur tout le projet** ; un vrai désaccord de peers futur peut passer inaperçu. Ne pas y ajouter d’autres contournements. À retirer si `mcp-handler` assouplit ces peers ou si OTel Vercel est installé volontairement.
 
 OAuth et `/.well-known/oauth-protected-resource` : volontairement absents (lot 01C). Les sous-titres Studio restent en réserve.
+
+## Clôture Production (9 décembre 2026)
+
+- Fusion PR #5, commit `2593387246a1b1fb7ff9f23be0fb1811f1f1e068`.
+- Recette Preview : révocation effective puis rétablie ; 9 outils ; isolation documentée.
+- Recette Production : initialize `2025-03-26`, 9 outils, `list_projects` / `get_project`, 401 sans auth, séparation REST/MCP, Studio inchangé (`/` → `/connexion`).
+- Cursor Production : URL `https://vox-avatar-studio.vercel.app/api/mcp`, jeton Production, **sans** bypass Preview. Recharger le connecteur après mise à jour de `mcp.json`.

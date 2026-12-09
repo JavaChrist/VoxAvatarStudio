@@ -214,10 +214,22 @@ Validé par Christian le 9 décembre 2026. Aucune implémentation dans ce lot. F
 
 Arbitrages conservés : MCP Next stateless, jeton MCP ≠ `VOX_API_TOKEN`, enveloppe USD, grantor Christian, marge prévisionnelle 20 %, `cancel_job` exclu, tarifs à confirmer avant execute, sous-titres en réserve.
 
-## LOT MCP 01B.1 — lecture (en cours)
+## LOT MCP 01B.1 — lecture (clôturé)
 
-Branche `feat/mcp-01b1-read`. Route `/api/mcp`, Streamable HTTP, neuf outils de lecture, scope `mcp.read`. Pas d’OAuth, pas d’écriture, pas de génération, pas de fusion Production. Procédure : `docs/MCP_01B1.md`. Exemple Cursor : `docs/mcp-cursor.example.json`.
+Validé par Christian (recette Preview) et Léo (avis favorable) le 9 décembre 2026. Fusionné : PR #5, commit `2593387246a1b1fb7ff9f23be0fb1811f1f1e068`. Production `vox-avatar-studio.vercel.app` : `version.json` = ce commit (`dpl_DxinWcuNrw2EqszN8Bax9Yk5aYSX`).
+
+Route `/api/mcp`, Streamable HTTP stateless, scope `mcp.read` uniquement. Neuf outils : `list_projects`, `get_project`, `list_folders`, `list_media`, `get_timeline`, `list_exports`, `get_generation_status`, `get_project_capabilities`, `list_outfits`.
+
+Protocole négocié : `2025-03-26` (client 2025-03-26) ; `2025-11-25` si le client propose `2026-07-28`. Serveur `vox-avatar-studio` 0.1.0.
+
+Jeton MCP Production dédié, distinct du REST et de la Preview. `VOX_MCP_ASSISTANT_ID=grok-cursor`. Pas de bypass Vercel sur Production. Révocation Preview vérifiée (`VOX_MCP_REVOKED=1` → 401, retrait → initialize 200). `list_media.projectId` = contexte de bibliothèque, pas un filtre. `.npmrc` `legacy-peer-deps=true` : conflit peers OTel de `mcp-handler` vs `firebase-admin`. Isolation : lectures bornées à `VOX_MCP_UID` ; jeton MCP refusé sur REST et jeton REST refusé sur `/api/mcp`.
+
+Contrôles : 147 tests, lint, TypeScript, `check:secrets`, build Next.js 16.4.6. Recette Production : initialize 200, 9 outils, `list_projects` / `get_project` OK, sans auth 401, séparation REST/MCP 401, `/` et `/dev-montage` → `/connexion`, `/connexion` 200, pas d’OAuth, pas de dépense fournisseur.
+
+Procédure : `docs/MCP_01B1.md`. Cursor Production : `docs/mcp-cursor.example.json` (recharger le connecteur après changement d’URL/jeton).
+
+Retour arrière : redéployer `28872b8cf766204c296c24b572880bf0b8934321` (état 01D).
 
 ## Suite
 
-MCP 01B.1 en Preview, fusion après validation Christian et Léo. 01B.2 non commencé. Recette réelle des sous-titres du Studio encore à faire. Motion Control n'est pas commencé.
+MCP 01B.1 clôturé. **01B.2 non commencé** (écriture `mcp.write`, sans dépense). Recette réelle des sous-titres du Studio encore à faire. Motion Control n'est pas commencé.
