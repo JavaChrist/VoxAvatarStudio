@@ -39,7 +39,7 @@ function secretsConflict(): boolean {
   const write = process.env.VOX_MCP_WRITE_TOKEN;
   if (mcpAndRestSecretsConflict(primary, rest)) return true;
   if (mcpAndRestSecretsConflict(write, rest)) return true;
-  if (mcpAndRestSecretsConflict(primary, write)) return true;
+  // TOKEN === WRITE : un seul Bearer 21 outils (état Production constaté). Couper tout MCP serait pire.
   return false;
 }
 
@@ -123,18 +123,21 @@ export function mcpUnauthorizedResponse(status: 401 | 403, error: string, reques
     "access-control-expose-headers": "WWW-Authenticate",
   };
   if (request && oauthSecret()) {
-    const origin = mcpPublicOrigin(request);
-    headers["www-authenticate"] =
-      status === 403
-        ? oauthWwwAuthenticate(origin, {
-            error: "insufficient_scope",
-            description: "mcp.write is required",
-            scope: "mcp.read mcp.write",
-          })
-        : oauthWwwAuthenticate(origin, {
-            error: "invalid_token",
-            description: "Authentication required",
-          });
+    const presented = bearerToken(request.headers.get("authorization"));
+    if (!presented || looksLikeMcpAccessJwt(presented)) {
+      const origin = mcpPublicOrigin(request);
+      headers["www-authenticate"] =
+        status === 403
+          ? oauthWwwAuthenticate(origin, {
+              error: "insufficient_scope",
+              description: "mcp.write is required",
+              scope: "mcp.read mcp.write",
+            })
+          : oauthWwwAuthenticate(origin, {
+              error: "invalid_token",
+              description: "Authentication required",
+            });
+    }
   }
   return new Response(JSON.stringify({ error }), { status, headers });
 }

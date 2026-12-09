@@ -1,6 +1,6 @@
 # VoxAvatar Studio — état et reprise
 
-Dernière mise à jour : 9 décembre 2026, LOT MCP 01C **recette Preview** sur PR #8. Issuer OAuth ignore les query ChatGPT. Pas de fusion ni Production. Recette ChatGPT Production **non autorisée**.
+Dernière mise à jour : 9 décembre 2026, LOT MCP 01C **fusionné** (PR #8, `f679bab`). Recette ChatGPT Pro Production validée par Léo (21 outils, lecture, écriture `MCP-01C-RECETTE-LEO`, archive). 01D.1 non commencé.
 
 ## Décisions retenues (LOT 00, validées par Léo, en attente de Christian)
 
@@ -244,12 +244,18 @@ Projets de recette archivés (pas de suppression) : `UoMvB4FfFoYQ9NSWikz5`, `XUr
 
 REST historique sans `expectedUpdatedAt` : risque résiduel dans `docs/MCP_01B2.md`. Cursor write Production : `docs/mcp-cursor-production-write.example.json`. Retour arrière : redéployer `2593387246a1b1fb7ff9f23be0fb1811f1f1e068` (01B.1).
 
-## LOT MCP 01C — OAuth ChatGPT (en revue, non fusionné)
+## LOT MCP 01C — OAuth ChatGPT (recette ChatGPT OK, clôture en préparation)
 
-Branche `feat/mcp-01c-oauth`, PR brouillon #8, recette Preview `2e9c938`. Six variables MCP sur la branche. Cursor Production + Preview 01B.2 : 21 outils. OAuth Preview : métadonnées/DCR/login 401 OK. ChatGPT bloqué par la protection Vercel Preview. Pas d’OAuth Production. Procédure : `docs/MCP_01C.md`.
+Fusionné : PR [#8](https://github.com/JavaChrist/VoxAvatarStudio/pull/8), `main` `f679bab`. Production `version.json` aligné. Variables Production : les quatre MCP 01B plus `VOX_MCP_OAUTH_SECRET` (coffre distinct de la Preview) et `VOX_MCP_PUBLIC_ORIGIN=https://vox-avatar-studio.vercel.app`.
 
-Procédure exacte : `docs/MCP_01C.md`. Pas de WorkOS. Pas de 01D. Pas de Production. Recette ChatGPT = autorisation ultérieure.
+Recette ChatGPT Pro (Léo, 9 déc. 2026) : 21 outils ; 36 projets non archivés ; montage `MCP-01C-RECETTE-LEO` (`5ec6a7d130c589c875a2bc8959211991f830c589`) créé, notes, archivé. Pas de dépense fournisseur.
+
+`update_project(notes + showTitle=false)` renvoyait `invalid_input` (les deux drapeaux étaient exigés ensemble). Notes seules OK. Correctif sur `main`.
+
+Cursor Preview 01B.2 : 21 outils inchangés. Cursor Production : Bearer statique 401 après fusion (défi OAuth) — rétablissement sans rotation.
+
+Procédure : `docs/MCP_01C.md`. Pas de WorkOS. MCP 01D.1 non commencé.
 
 ## Suite
 
-Recette ChatGPT 01C sur Production après validation Christian/Léo et pose des variables. Recette réelle des sous-titres du Studio encore à faire. Motion Control n'est pas commencé. MCP 01D non commencé.
+Recette réelle des sous-titres du Studio encore à faire. Motion Control n'est pas commencé. MCP 01D.1 attend validation Christian/Léo.

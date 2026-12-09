@@ -27,8 +27,8 @@ Christian accepte plusieurs branches Git, mais refuse leur multiplication à cha
 | `VOX_MCP_SCOPES` | absent | Scopes du jeton principal |
 | `VOX_MCP_REVOKED` | absent | Révocation MCP sans rotation |
 | `VOX_MCP_ALLOWED_ORIGINS` | absent | Origines MCP supplémentaires |
-| `VOX_MCP_PUBLIC_ORIGIN` | Preview `feat/mcp-01c-oauth` (paramètre public) | Origine publique MCP / issuer OAuth |
-| `VOX_MCP_OAUTH_SECRET` | Preview `feat/mcp-01c-oauth` seulement — **absent en Production** | Secret de signature HS256 de l’AS MCP |
+| `VOX_MCP_PUBLIC_ORIGIN` | Production ; Preview `feat/mcp-01c-oauth` (paramètre public) | Origine publique MCP / issuer OAuth |
+| `VOX_MCP_OAUTH_SECRET` | Production ; Preview `feat/mcp-01c-oauth` — **valeurs distinctes** | Secret de signature HS256 de l’AS MCP |
 | `VOX_API_TOKEN` | Production ; Preview (toutes branches) | Jeton REST machine |
 | `VOX_API_UID` | Production + Preview | Compte Firebase REST machine |
 | `ALLOWED_EMAILS` | Production + Preview | Allowlist de connexion |
@@ -129,7 +129,7 @@ Le Bypass Preview n’est jamais copié sur Production.
 
 - **Variables techniques :** `VOX_MCP_ALLOWED_ORIGINS`, `VOX_MCP_PUBLIC_ORIGIN`
 - **Coffre-fort :** `VOX_MCP_ALLOWED_ORIGINS` seulement si utilisée. **`VOX_MCP_PUBLIC_ORIGIN` n’est pas un secret** : pas d’entrée coffre-fort secrète. Noms définitifs (Léo, 9 déc. 2026).
-- **Environnement :** `VOX_MCP_PUBLIC_ORIGIN` posée en Preview `feat/mcp-01c-oauth`. Valeur à coller : alias HTTPS **sans** query (`utm_source` interdit). Le code ignore query/fragment s’ils sont collés par erreur. Absente en Production. `VOX_MCP_ALLOWED_ORIGINS` toujours absente.
+- **Environnement :** `VOX_MCP_PUBLIC_ORIGIN` posée en Production (`https://vox-avatar-studio.vercel.app`) et Preview `feat/mcp-01c-oauth`. Valeur HTTPS **sans** query (`utm_source` interdit). Le code ignore query/fragment s’ils sont collés par erreur. `VOX_MCP_ALLOWED_ORIGINS` toujours absente.
 - **Fonction :** origines navigateur extra / **issuer OAuth et URL canonique** du serveur MCP. Preview ≠ Production : un jeton émis sur l’une est refusé sur l’autre.
 - **Consommateurs :** `/api/mcp`, `/.well-known/oauth-*`, `/api/oauth/*`, `/oauth/autoriser`
 - **Renouvellement :** si l’origine publique change
@@ -139,7 +139,7 @@ Le Bypass Preview n’est jamais copié sur Production.
 
 - **Variable technique :** `VOX_MCP_OAUTH_SECRET` (nom définitif, Léo, 9 déc. 2026)
 - **Coffre-fort :** deux entrées distinctes, **jamais la même valeur** : `VOX_MCP_OAUTH_SECRET` Preview `feat/mcp-01c-oauth` ; `VOX_MCP_OAUTH_SECRET` Production
-- **Environnement :** Preview `feat/mcp-01c-oauth` **seulement** (constat 9 déc. 2026, posé hors de ce lot de durcissement). **Toujours absent en Production.** Ne pas copier vers Production sans autorisation Christian. Ne pas faire tourner la valeur Preview.
+- **Environnement :** Production **et** Preview `feat/mcp-01c-oauth` (constat 9 déc. 2026, après fusion PR #8). Deux coffres, **jamais** la même valeur. Ne pas copier Preview vers Production. Ne pas faire tourner la valeur Preview ni Production sans autorisation Christian.
 - **Fonction :** secret HS256 (≥ 32 caractères) des JWT OAuth (clients DCR, codes, access, refresh). Distinct de `VOX_MCP_TOKEN`, `VOX_MCP_WRITE_TOKEN`, `VOX_API_TOKEN`. Distinct entre Preview et Production.
 - **Consommateurs :** `/api/oauth/*`, `/oauth/autoriser`, validation Bearer OAuth sur `/api/mcp`
 - **Renouvellement :** autorisation Christian ; invalide toutes les sessions ChatGPT de **cet** environnement ; **ne pas** faire tourner les Bearer Cursor
@@ -221,6 +221,6 @@ Ce n’est **pas** une variable `VOX_*`. C’est le secret « Protection Bypass 
 
 - `VOX_MCP_TOKEN` Preview `feat/mcp-01b1-read` : jeton lecture du lot 01B.1.
 - Variables MCP Preview uniquement sur `feat/mcp-01b2-write` : un Preview d’une autre branche n’a pas `/api/mcp` authentifiable avec ces secrets.
-- Preview `feat/mcp-01c-oauth` : six variables MCP présentes (`TOKEN`, `WRITE_TOKEN`, `UID`, `ASSISTANT_ID`, `OAUTH_SECRET`, `PUBLIC_ORIGIN`). `VOX_MCP_TOKEN` reste aussi sur Preview `feat/mcp-01b2-write` (connecteur Cursor Preview inchangé). Production : pas de `VOX_MCP_OAUTH_SECRET` ni `VOX_MCP_PUBLIC_ORIGIN`.
+- Preview `feat/mcp-01c-oauth` : six variables MCP présentes (`TOKEN`, `WRITE_TOKEN`, `UID`, `ASSISTANT_ID`, `OAUTH_SECRET`, `PUBLIC_ORIGIN`). `VOX_MCP_TOKEN` reste aussi sur Preview `feat/mcp-01b2-write` (connecteur Cursor Preview inchangé). Production : les six aussi, secret OAuth **distinct**.
 
 Références : `docs/MCP_01B1.md`, `docs/MCP_01B2.md`, `.env.example`.

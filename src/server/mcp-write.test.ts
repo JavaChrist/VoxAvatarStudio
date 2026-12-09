@@ -42,6 +42,11 @@ describe("écritures MCP 01B.2", () => {
     assert.doesNotMatch(write, /object-cover|objectFit|crop/);
   });
 
+  it("accepte showTitle sans exiger showCaptions dans le même appel", () => {
+    assert.match(write, /input\.showTitle \?\? project\.showTitle/);
+    assert.match(write, /input\.showCaptions \?\? project\.showCaptions/);
+  });
+
   it("fait participer le Studio au contrôle de version", () => {
     for (const source of [settings, scriptUi, appearanceUi, library]) {
       assert.match(source, /expectedUpdatedAt/);

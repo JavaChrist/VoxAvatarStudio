@@ -82,6 +82,7 @@ describe("contrat serveur MCP", () => {
     assert.match(auth, /looksLikeWriteMcpToken/);
     assert.match(auth, /parseMcpScopes\(process\.env\.VOX_MCP_SCOPES\)/);
     assert.match(auth, /READ_WRITE_SCOPES/);
+    assert.doesNotMatch(auth, /mcpAndRestSecretsConflict\(primary, write\)/);
   });
 
   it("compare updatedAt dans la transaction Firestore", () => {

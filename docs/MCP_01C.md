@@ -96,6 +96,19 @@ La protection Vercel de la Preview bloque ChatGPT (pas d’en-tête bypass). Ne 
 5. Confirmer 21 outils, créer un montage `MCP-01C-…`, puis l’archiver.
 6. Ne pas coller de Bearer dans le chat. Ne pas utiliser Production.
 
+## Recette ChatGPT Pro Production (9 déc. 2026, Léo)
+
+URL : `https://vox-avatar-studio.vercel.app/api/mcp`. OAuth, compte Firebase habilité. Pas de Bearer collé.
+
+- 21 outils (9 lecture, 12 écriture).
+- Lecture : 36 projets non archivés.
+- Création : montage `MCP-01C-RECETTE-LEO`, id `5ec6a7d130c589c875a2bc8959211991f830c589`.
+- `update_project` notes seules : OK. Archivage : OK.
+- Aucune dépense fournisseur. Aucun projet existant modifié.
+- `update_project` avec `notes` + `showTitle=false` : `invalid_input` — le serveur exigeait **les deux** booléens `showTitle` et `showCaptions` dès que l’un était présent (héritage REST Studio). Le schéma MCP les déclare pourtant indépendants. Correctif : conserver la valeur déjà enregistrée pour le drapeau omis.
+
+Fusion : PR #8, `main` `f679bab`. Issuer Production = `https://vox-avatar-studio.vercel.app`.
+
 ## Après recette interactive OK — fusion et Production (ne pas exécuter avant feu vert Christian)
 
 Fusion PR #8 (`feat/mcp-01c-oauth` → `main`) : pas de squash destructif des règles ; Preview uniquement jusqu’au merge ; **ne pas** poser OAuth Production dans le même geste que la fusion si Christian veut un redeploy Production séparé.

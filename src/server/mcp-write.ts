@@ -199,11 +199,13 @@ export async function toolUpdateProject(input: {
   const committed = await commitOwnedProject(identity.uid, input.projectId, input.expectedUpdatedAt, (project) => {
     const patch: Record<string, unknown> = {};
     if (input.showTitle !== undefined || input.showCaptions !== undefined) {
-      if (typeof input.showTitle !== "boolean" || typeof input.showCaptions !== "boolean") {
+      const showTitle = input.showTitle ?? project.showTitle;
+      const showCaptions = input.showCaptions ?? project.showCaptions;
+      if (typeof showTitle !== "boolean" || typeof showCaptions !== "boolean") {
         return { error: "invalid_input", status: 400 };
       }
-      patch.showTitle = input.showTitle;
-      patch.showCaptions = input.showCaptions;
+      patch.showTitle = showTitle;
+      patch.showCaptions = showCaptions;
     }
     if (input.animationPrompt !== undefined) {
       const animationPrompt = readAnimationPrompt(input.animationPrompt);
