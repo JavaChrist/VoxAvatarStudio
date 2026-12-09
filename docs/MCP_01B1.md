@@ -5,39 +5,69 @@ Cadrage MCP 01A clôturé. Ce lot expose `/api/mcp` (Streamable HTTP stateless) 
 ## Versions
 
 - `mcp-handler` 2.5.0
-- `@modelcontextprotocol/server` 2.5.0 (protocole natif 2026-07-28, repli Streamable HTTP 2025)
+- `@modelcontextprotocol/server` 2.5.0
+- Protocole négocié en recette : `2025-03-26` si le client le propose ; `2025-11-25` si le client propose `2026-07-28` (repli Streamable HTTP)
 - `zod` 4.6.x
 - Next.js 16.4.6, Node 24
 
-## Variables (Preview / local, jamais dans le dépôt)
+## Catalogue (`mcp.read`)
 
-Générer un secret distinct de `VOX_API_TOKEN` :
+1. `list_projects`
+2. `get_project`
+3. `list_folders`
+4. `list_media`
+5. `get_timeline`
+6. `list_exports`
+7. `get_generation_status`
+8. `get_project_capabilities`
+9. `list_outfits`
+
+Pas d’outils d’écriture ni d’exécution. Pas d’OAuth. Pas d’appel fournisseur.
+
+### `list_media.projectId`
+
+Ce paramètre **pose un contexte de bibliothèque**, il **ne filtre pas** la liste. S’il est fourni, le serveur vérifie que le projet appartient au compte MCP (`not_found` sinon) puis renvoie la bibliothèque **du compte** (même contrat que `GET /api/media`). Sans `projectId`, la bibliothèque complète du compte est renvoyée. Pagination `limit` / `cursor` ensuite.
+
+## Isolation entre propriétaires
+
+L’identité MCP est `VOX_MCP_UID` (compte Firebase, allowlist). Toutes les lectures passent par `getProject(uid, …)`, `listProjectCards(uid)`, `listFolders(uid)` et `listMediaForUser({ uid })`. Un identifiant d’un autre propriétaire répond `not_found`, identique à un id inexistant. Le jeton MCP est refusé sur les routes REST (`looksLikeMcpToken` → session nulle). Le jeton REST est refusé sur `/api/mcp`.
+
+Couverture : contrat `src/server/mcp-server.test.ts`, vues sans `ownerUid`, `runListMedia` autre propriétaire → 404 (`media.test.ts`), `getProject` si `ownerUid !== uid`.
+
+## Variables (jamais dans le dépôt)
+
+Générer un secret distinct de `VOX_API_TOKEN` **et** distinct entre Preview et Production :
 
 ```
 node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
 ```
 
-À poser sur Vercel Preview (et `.env.local`) :
-
 - `VOX_MCP_TOKEN` — au moins 32 caractères
-- `VOX_MCP_UID` — uid Firebase du compte propriétaire
-- `VOX_MCP_ASSISTANT_ID` — identifiant d’assistant (ex. `cursor`)
+- `VOX_MCP_UID` — uid Firebase du compte propriétaire (Christian)
+- `VOX_MCP_ASSISTANT_ID` — Preview : `cursor` ; Production : `grok-cursor`
 - `VOX_MCP_REVOKED` — laisser vide
-- `VOX_MCP_ALLOWED_ORIGINS` — optionnel, origines navigateur en plus de l’URL du déploiement
-- `VOX_MCP_PUBLIC_ORIGIN` — optionnel, origine publique du MCP (https)
+- `VOX_MCP_ALLOWED_ORIGINS` — optionnel
+- `VOX_MCP_PUBLIC_ORIGIN` — optionnel
 
 Ne pas réutiliser `VOX_API_TOKEN`. Un secret identique est refusé des deux côtés.
 
+Production : ne pas copier le secret Bypass Preview. L’ajouter seulement si Deployment Protection l’exige sur Production.
+
 ## Cursor (sans secret réel)
 
-Copier `docs/mcp-cursor.example.json` vers la config MCP Cursor. Remplacer `PREVIEW-HOST` et `REMPLACER_PAR_VOX_MCP_TOKEN`. Ne jamais committer le jeton.
-
-Claude Code : même URL Streamable HTTP et en-tête `Authorization: Bearer …`.
+Copier `docs/mcp-cursor.example.json`. Preview : hôte de branche + jeton Preview. Production : hôte Production + jeton Production, sans en-tête bypass sauf protection Vercel.
 
 ## Révocation
 
-1. Mettre `VOX_MCP_REVOKED=1` sur le déploiement (indépendant de `VOX_API_TOKEN`).
-2. Ou remplacer `VOX_MCP_TOKEN` par une nouvelle valeur.
-3. Redeploy Preview pour prendre l’env. Les clients reçoivent 401.
+1. Poser `VOX_MCP_REVOKED=1` sur l’environnement visé (indépendant de `VOX_API_TOKEN`).
+2. Ou remplacer `VOX_MCP_TOKEN`.
+3. **Redeploy** pour injecter l’env (Next inline `process.env` au build). Les clients reçoivent 401.
+4. Pour rétablir : retirer `VOX_MCP_REVOKED` (ou poser le nouveau jeton) puis redeploy.
 
-OAuth et métadonnées `/.well-known/oauth-protected-resource` : volontairement absents (lot 01C).
+## `legacy-peer-deps=true`
+
+`mcp-handler` 2.5.0 déclare des peer dependencies optionnelles `@opentelemetry/api` ^1.9.0 et `@vercel/otel` ^2.0.0. npm 10 (`ERESOLVE`) refuse l’arbre à cause du graphe OpenTelemetry déjà tiré par `firebase-admin`, alors que Vox n’utilise pas l’export OTel de `mcp-handler`.
+
+`.npmrc` contient `legacy-peer-deps=true` pour installer malgré ce conflit. Conséquences : npm n’applique plus les peer deps strictes **sur tout le projet** ; un vrai désaccord de peers futur peut passer inaperçu. Ne pas y ajouter d’autres contournements. À retirer si `mcp-handler` assouplit ces peers ou si OTel Vercel est installé volontairement.
+
+OAuth et `/.well-known/oauth-protected-resource` : volontairement absents (lot 01C). Les sous-titres Studio restent en réserve.

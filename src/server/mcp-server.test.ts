@@ -7,6 +7,8 @@ const server = readFileSync(new URL("./mcp-server.ts", import.meta.url), "utf8")
 const read = readFileSync(new URL("./mcp-read.ts", import.meta.url), "utf8");
 const route = readFileSync(new URL("../app/api/mcp/route.ts", import.meta.url), "utf8");
 const auth = readFileSync(new URL("./mcp-auth.ts", import.meta.url), "utf8");
+const session = readFileSync(new URL("./session.ts", import.meta.url), "utf8");
+const projects = readFileSync(new URL("./projects.ts", import.meta.url), "utf8");
 
 describe("contrat serveur MCP 01B.1", () => {
   it("enregistre les neuf outils de lecture", () => {
@@ -31,5 +33,17 @@ describe("contrat serveur MCP 01B.1", () => {
   it("n'expose pas de métadonnées OAuth", () => {
     assert.doesNotMatch(route, /withMcpAuth|oauth-protected-resource|protectedResourceHandler/);
     assert.doesNotMatch(auth, /oauth-protected-resource|WWW-Authenticate/);
+  });
+
+  it("borne toute lecture métier à l'uid MCP", () => {
+    assert.match(read, /listProjectCards\(identity\.uid\)/);
+    assert.match(read, /listFolders\(identity\.uid\)/);
+    assert.match(read, /const \{ uid \} = mcpIdentity\(\);\s*return getProject\(uid, projectId\)/s);
+    assert.match(read, /listMediaForUser\(\{ uid: identity\.uid, email: identity\.email \}/);
+    assert.match(projects, /if \(!snapshot\.exists \|\| snapshot\.get\("ownerUid"\) !== uid\) return null/);
+  });
+
+  it("interdit le jeton MCP sur les routes REST", () => {
+    assert.match(session, /if \(looksLikeMcpToken\(token\)\) return null/);
   });
 });

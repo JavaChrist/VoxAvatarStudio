@@ -58,7 +58,7 @@ export const mcpHttpHandler = createMcpHandler(
       "list_media",
       {
         title: "Lister les médias",
-        description: "Bibliothèque déclarée, sans URL signée.",
+        description: "Bibliothèque du compte, sans URL signée. projectId pose un contexte (404 si étranger) et ne filtre pas la liste.",
         inputSchema: z.object({ projectId: projectId.optional(), ...page }),
       },
       async (args) => toolListMedia(args),

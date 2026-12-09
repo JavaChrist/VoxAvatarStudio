@@ -45,5 +45,6 @@ describe("vues MCP", () => {
     assert.ok(first);
     assert.equal(presentProjectCard(first).id, "1");
     assert.equal("thumbnail" in presentProjectCard(first), false);
+    assert.equal("ownerUid" in presentProjectCard(first), false);
   });
 });
