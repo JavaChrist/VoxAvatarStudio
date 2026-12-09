@@ -1,6 +1,6 @@
 # VoxAvatar Studio — état et reprise
 
-Dernière mise à jour : 7 décembre 2026, LOT CHRIS 04B en production (`d68b552`, `dpl_BgraVbsdpBp1gF9vgRgyWeHEf63x`). Retour arrière immédiat : `3633ada`. Motion Control n'est pas commencé. La recette utilisateur reste à faire.
+Dernière mise à jour : 9 décembre 2026, LOT 01D validé et clôturé en production (`f0203dc`, `dpl_7VK6gV6kH6ARZS3q3SMLyDYG1sWV`). Réserve : sous-titres non testés sur un média réel. Retour arrière immédiat : `6aaba7f`. Le cadrage du LOT MCP 01A peut commencer. Motion Control n'est pas commencé.
 
 ## Décisions retenues (LOT 00, validées par Léo, en attente de Christian)
 
@@ -180,6 +180,25 @@ Après une vidéo réussie, le panneau Vidéo se mettait à jour tout seul. Pers
 
 Validé par Christian et Léo le 7 décembre 2026. Production : `dpl_BgraVbsdpBp1gF9vgRgyWeHEf63x` (`d68b552`). Aucune génération payante. Retour arrière immédiat : `3633ada`.
 
+## LOT 01D — éditeur Studio multi-pistes
+
+Validé par Christian le 9 décembre 2026, avec réserve fonctionnelle sur les sous-titres (aucun média réel avec sous-titres n’a permis un test). Clôturé. PR #4 fusionnée (`f0203dc`). Production Ready : `dpl_7VK6gV6kH6ARZS3q3SMLyDYG1sWV`, alias `https://vox-avatar-studio.vercel.app`. `/version.json` : `f0203dc0da9c5930d68ed1e856689a66a560ceb8`. Dernier commit de la branche avant fusion : `5ce632d`.
+
+Livré :
+
+- Timeline v2 à pistes indépendantes, espaces Création / Studio, import direct.
+- Lecture synchronisée, tête de lecture à 00:00 en fin de montage sans relance automatique.
+- Disposition 20 % / 60 % / 20 % mémorisée dans `localStorage` (`montage.studioLayout.v1`), indépendante de la sauvegarde du montage.
+- Volume réglable par glisser sans refetch des médias.
+- QR de signature d’origine, durées réelles des clips, défilement de page.
+- Harnais `/dev-montage` : local uniquement ; inaccessible en Production (proxy vers `/connexion` sans session ; `notFound()` si `VERCEL` ou production).
+
+Contrôles avant fusion : 128 tests unitaires, lint, TypeScript, `check:secrets`, build Next.js 16.4.6 OK. Preview Vercel Ready. Après fusion, sans session : `/` → `/connexion` (307), `/connexion` 200, `/api/projects` et `/api/folders` 401, `/dev-montage` → `/connexion` (307). Aucune génération Kling ni ElevenLabs.
+
+Les sous-titres du Studio (masquer / afficher des répliques posées) ne sont pas entièrement validés. À retester dès qu’un média avec sous-titres est disponible.
+
+Aucune migration. Aucun connecteur MCP dans ce lot. Retour arrière immédiat : redéployer `6aaba7fe9d4a8ace10ea615c3486d99d80e821d0` (PR #3).
+
 ## Suite
 
-Attendre la recette utilisateur. Motion Control n'est pas commencé.
+LOT 01D clôturé. Prêt pour le cadrage du LOT MCP 01A. Motion Control n'est pas commencé. Recette réelle des sous-titres du Studio encore à faire.
