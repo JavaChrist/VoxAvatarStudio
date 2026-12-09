@@ -18,16 +18,19 @@ type Settings = Pick<ProjectInput, "notes" | "tone" | "duration">;
 
 const SAVE_ERRORS: Record<string, string> = {
   in_progress: "Une génération de script est en cours : attends qu'elle se termine avant d'enregistrer.",
+  conflict: "Le projet a été modifié ailleurs. Recharge la page puis enregistre à nouveau.",
 };
 
 /** Réglages du projet : résumé et notes, modifiables après la création (enregistrement gratuit). */
 export function ProjectSettings({
   projectId,
+  updatedAt,
   input,
   createdOn,
   hasScript,
 }: {
   projectId: string;
+  updatedAt: string;
   input: ProjectInput;
   createdOn: string;
   hasScript: boolean;
@@ -74,7 +77,7 @@ export function ProjectSettings({
       const response = await fetch(`/api/projects/${projectId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ notes, tone, duration }),
+        body: JSON.stringify({ notes, tone, duration, expectedUpdatedAt: updatedAt }),
       });
       if (response.status === 401) {
         router.replace("/connexion");

@@ -5,27 +5,38 @@ import { MCP_EXECUTE_TOOLS, MCP_READ_TOOLS, MCP_WRITE_TOOLS } from "../features/
 
 const server = readFileSync(new URL("./mcp-server.ts", import.meta.url), "utf8");
 const read = readFileSync(new URL("./mcp-read.ts", import.meta.url), "utf8");
+const write = readFileSync(new URL("./mcp-write.ts", import.meta.url), "utf8");
 const route = readFileSync(new URL("../app/api/mcp/route.ts", import.meta.url), "utf8");
 const auth = readFileSync(new URL("./mcp-auth.ts", import.meta.url), "utf8");
 const session = readFileSync(new URL("./session.ts", import.meta.url), "utf8");
 const projects = readFileSync(new URL("./projects.ts", import.meta.url), "utf8");
 
-describe("contrat serveur MCP 01B.1", () => {
+describe("contrat serveur MCP", () => {
   it("enregistre les neuf outils de lecture", () => {
     for (const name of MCP_READ_TOOLS) {
       assert.match(server, new RegExp(`"${name}"`));
     }
   });
 
-  it("n'enregistre ni écriture ni exécution", () => {
-    for (const name of [...MCP_WRITE_TOOLS, ...MCP_EXECUTE_TOOLS]) {
-      assert.doesNotMatch(server, new RegExp(`"${name}"`));
-      assert.doesNotMatch(read, new RegExp(`"${name}"`));
+  it("enregistre les outils d'écriture 01B.2", () => {
+    for (const name of MCP_WRITE_TOOLS) {
+      assert.match(server, new RegExp(`"${name}"`));
+      assert.match(write, new RegExp(`tool${name.split("_").map((part) => part[0]!.toUpperCase() + part.slice(1)).join("")}`));
     }
   });
 
+  it("n'enregistre aucune exécution ni suppression définitive", () => {
+    for (const name of MCP_EXECUTE_TOOLS) {
+      assert.doesNotMatch(server, new RegExp(`"${name}"`));
+      assert.doesNotMatch(read, new RegExp(`"${name}"`));
+      assert.doesNotMatch(write, new RegExp(`"${name}"`));
+    }
+    assert.doesNotMatch(server, /delete_project|delete_folder/);
+    assert.doesNotMatch(write, /deleteProject|deleteFolder|deleteProjects/);
+  });
+
   it("n'importe aucun fournisseur payant", () => {
-    for (const source of [server, read, route, auth]) {
+    for (const source of [server, read, write, route, auth]) {
       assert.doesNotMatch(source, /@fal-ai|@anthropic-ai|elevenlabs|generateScript|generateVoice|startRender|queue\.submit/);
     }
   });
@@ -45,5 +56,23 @@ describe("contrat serveur MCP 01B.1", () => {
 
   it("interdit le jeton MCP sur les routes REST", () => {
     assert.match(session, /if \(looksLikeMcpToken\(token\)\) return null/);
+  });
+
+  it("sépare le catalogue lecture du catalogue écriture", () => {
+    assert.match(route, /hasMcpWrite\(auth\.identity\.scopes\) \? mcpWriteHandler : mcpReadHandler/);
+  });
+
+  it("n'accorde write au jeton principal que via VOX_MCP_SCOPES", () => {
+    assert.match(auth, /looksLikeWriteMcpToken/);
+    assert.match(auth, /parseMcpScopes\(process\.env\.VOX_MCP_SCOPES\)/);
+    assert.match(auth, /READ_WRITE_SCOPES/);
+  });
+
+  it("compare updatedAt dans la transaction Firestore", () => {
+    assert.match(projects, /export async function commitOwnedProject/);
+    assert.match(projects, /if \(project\.updatedAt !== expectedUpdatedAt\)/);
+    assert.match(projects, /runTransaction/);
+    assert.match(write, /commitOwnedProject\(identity\.uid/);
+    assert.match(write, /clientOperationId/);
   });
 });

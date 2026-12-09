@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "vox-avatar-studio-preview-write": {
+      "url": "https://REMPLACER-PREVIEW.vercel.app/api/mcp",
+      "headers": {
+        "Authorization": "Bearer REMPLACER_PAR_VOX_MCP_WRITE_TOKEN_PREVIEW"
+      }
+    }
+  }
+}

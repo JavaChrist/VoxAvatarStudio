@@ -231,6 +231,44 @@ export async function getProject(uid: string, id: string): Promise<Project | nul
   return toProject(snapshot);
 }
 
+export type ProjectCommitResult = { ok: true; project: Project } | { ok: false; error: string; status: number };
+
+/**
+ * Relit le projet, refuse un updatedAt périmé, puis écrit dans la même transaction.
+ * `fields` peut renvoyer { error, status } pour un refus métier sans écriture.
+ */
+export async function commitOwnedProject(
+  uid: string,
+  id: string,
+  expectedUpdatedAt: string,
+  fields: Record<string, unknown> | ((project: Project) => Record<string, unknown> | { error: string; status: number }),
+): Promise<ProjectCommitResult> {
+  if (!isValidId(id)) return { ok: false, error: "not_found", status: 404 };
+  const ref = projects().doc(id);
+  let outcome: { ok: true } | { ok: false; error: string; status: number } = { ok: false, error: "server_error", status: 500 };
+  await adminDb().runTransaction(async (transaction) => {
+    const snapshot = await transaction.get(ref);
+    if (!snapshot.exists || snapshot.get("ownerUid") !== uid) {
+      outcome = { ok: false, error: "not_found", status: 404 };
+      return;
+    }
+    const project = toProject(snapshot);
+    if (project.updatedAt !== expectedUpdatedAt) {
+      outcome = { ok: false, error: "conflict", status: 409 };
+      return;
+    }
+    const next = typeof fields === "function" ? fields(project) : fields;
+    if ("error" in next && typeof (next as { error?: unknown }).error === "string" && "status" in next) {
+      outcome = next as { ok: false; error: string; status: number };
+      return;
+    }
+    transaction.update(ref, { ...(next as Record<string, unknown>), updatedAt: FieldValue.serverTimestamp() });
+    outcome = { ok: true };
+  });
+  if (!outcome.ok) return outcome;
+  return { ok: true, project: toProject(await ref.get()) };
+}
+
 /**
  * Enregistre les réglages modifiables après la création. targetSeconds, si fourni, déplace la cible du script existant
  * sans toucher à son texte. Le propriétaire doit avoir été vérifié par getProject.

@@ -21,5 +21,14 @@ export function mcpSafeMeta(value: unknown): unknown {
 }
 
 export function logMcpCall(identity: McpIdentity, tool: string, extra: Record<string, unknown> = {}): void {
-  console.info("[mcp]", mcpSafeMeta({ assistantId: identity.assistantId, uid: identity.uid, tool, ...extra }));
+  console.info(
+    "[mcp]",
+    mcpSafeMeta({
+      assistantId: identity.assistantId,
+      uid: identity.uid,
+      tool,
+      at: extra.at ?? new Date().toISOString(),
+      ...extra,
+    }),
+  );
 }

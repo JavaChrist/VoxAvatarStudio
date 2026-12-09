@@ -85,7 +85,7 @@ function formatSeconds(seconds: number): string {
   return `${seconds.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} s`;
 }
 
-export function ScriptEditor({ projectId, initialScript }: { projectId: string; initialScript: Script | null }) {
+export function ScriptEditor({ projectId, updatedAt, initialScript }: { projectId: string; updatedAt: string; initialScript: Script | null }) {
   const router = useRouter();
   const modal = useModal();
   // Identifiants HTML stables entre serveur et navigateur (le compteur de clés, lui, sert seulement aux clés React).
@@ -234,7 +234,7 @@ export function ScriptEditor({ projectId, initialScript }: { projectId: string; 
       const response = await fetch(`/api/projects/${projectId}/script`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(local.value),
+        body: JSON.stringify({ ...local.value, expectedUpdatedAt: updatedAt }),
       });
       if (response.status === 401) {
         router.replace("/connexion");

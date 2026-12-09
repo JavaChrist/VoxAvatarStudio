@@ -1,0 +1,35 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { parseMcpScopes, READ_ONLY_SCOPES, READ_WRITE_SCOPES } from "./scopes.ts";
+import { clientOperationId, isVersionConflict } from "./concurrency.ts";
+
+describe("scopes MCP", () => {
+  it("reste en lecture seule par défaut", () => {
+    assert.deepEqual(parseMcpScopes(undefined), READ_ONLY_SCOPES);
+    assert.deepEqual(parseMcpScopes(""), READ_ONLY_SCOPES);
+    assert.deepEqual(parseMcpScopes("mcp.read"), READ_ONLY_SCOPES);
+  });
+
+  it("n'ajoute write que si demandé explicitement", () => {
+    assert.deepEqual(parseMcpScopes("mcp.read,mcp.write"), READ_WRITE_SCOPES);
+    assert.deepEqual(parseMcpScopes("mcp.write"), READ_WRITE_SCOPES);
+  });
+
+  it("ignore mcp.execute", () => {
+    assert.equal(parseMcpScopes("mcp.read,mcp.write,mcp.execute").includes("mcp.execute" as never), false);
+    assert.deepEqual(parseMcpScopes("mcp.execute"), READ_ONLY_SCOPES);
+  });
+});
+
+describe("concurrence et idempotence", () => {
+  it("détecte un updatedAt différent", () => {
+    assert.equal(isVersionConflict("2026-01-01T00:00:00.000Z", "2026-01-01T00:00:00.000Z"), false);
+    assert.equal(isVersionConflict("2026-01-01T00:00:00.000Z", "2026-01-02T00:00:00.000Z"), true);
+  });
+
+  it("accepte une clé d'opération lisible", () => {
+    assert.equal(clientOperationId("recette-01b2-a1"), "recette-01b2-a1");
+    assert.equal(clientOperationId("short"), null);
+    assert.equal(clientOperationId("***"), null);
+  });
+});

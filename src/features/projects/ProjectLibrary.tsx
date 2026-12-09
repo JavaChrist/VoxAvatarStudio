@@ -235,7 +235,7 @@ export function ProjectLibrary({ initialProjects, initialFolders }: { initialPro
     const response = await fetch(`/api/folders/${folder.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name }),
+      body: JSON.stringify({ name, expectedUpdatedAt: folder.updatedAt }),
     });
     if (!response.ok) {
       await modal.error({ title: "Nom refusé", body: await apiError(response, "Le dossier n'a pas pu être renommé.") });
@@ -264,7 +264,7 @@ export function ProjectLibrary({ initialProjects, initialFolders }: { initialPro
     const response = await fetch(`/api/folders/${folder.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ parentId }),
+      body: JSON.stringify({ parentId, expectedUpdatedAt: folder.updatedAt }),
     });
     if (!response.ok) {
       await modal.error({ title: "Déplacement refusé", body: await apiError(response, "Le dossier n'a pas pu être déplacé.") });

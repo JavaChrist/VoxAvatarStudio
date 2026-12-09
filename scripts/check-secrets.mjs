@@ -19,6 +19,7 @@ const SECRET_KEYS = [
   "VOX_API_TOKEN",
   "VOX_MCP_TOKEN",
   "VOX_MCP_UID",
+  "VOX_MCP_WRITE_TOKEN",
 ];
 
 const PATTERNS = [

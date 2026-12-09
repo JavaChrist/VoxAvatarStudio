@@ -1,6 +1,6 @@
 # VoxAvatar Studio — état et reprise
 
-Dernière mise à jour : 9 décembre 2026, LOT MCP 01A clôturé (cadrage validé par Christian). LOT MCP 01B.1 en cours sur `feat/mcp-01b1-read` (Preview seulement). Production inchangée : `/version.json` = `28872b8` (docs 01D), merge 01D `f0203dc`. Réserve sous-titres inchangée. Motion Control n'est pas commencé.
+Dernière mise à jour : 9 décembre 2026, LOT MCP 01B.1 clôturé (PR #5, Production `2593387`). LOT MCP 01B.2 en cours sur `feat/mcp-01b2-write` (Preview seulement, pas de fusion). Production inchangée : lecture MCP uniquement. Réserve sous-titres inchangée. Motion Control n'est pas commencé.
 
 ## Décisions retenues (LOT 00, validées par Léo, en attente de Christian)
 
@@ -230,6 +230,10 @@ Procédure : `docs/MCP_01B1.md`. Cursor Production : `docs/mcp-cursor.example.js
 
 Retour arrière : redéployer `28872b8cf766204c296c24b572880bf0b8934321` (état 01D).
 
+## LOT MCP 01B.2 — écriture (en cours)
+
+Branche `feat/mcp-01b2-write`. Scope `mcp.write` explicite (`VOX_MCP_SCOPES` ou jeton dédié `VOX_MCP_WRITE_TOKEN`). Douze outils d’écriture Firestore, sans génération ni suppression définitive. Concurrence `expectedUpdatedAt` (transaction + Studio). Procédure : `docs/MCP_01B2.md`. Pas de fusion Production dans ce lot.
+
 ## Suite
 
-MCP 01B.1 clôturé. **01B.2 non commencé** (écriture `mcp.write`, sans dépense). Recette réelle des sous-titres du Studio encore à faire. Motion Control n'est pas commencé.
+MCP 01B.2 en Preview, fusion après validation Christian et Léo. 01C non commencé. Recette réelle des sous-titres du Studio encore à faire. Motion Control n'est pas commencé.

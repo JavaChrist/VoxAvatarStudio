@@ -179,7 +179,8 @@ export type FolderPlanError =
   | "too_deep"
   | "too_many_writes"
   | "empty_patch"
-  | "empty_selection";
+  | "empty_selection"
+  | "conflict";
 
 export type FolderPlanFailure = { ok: false; error: FolderPlanError; message: string };
 

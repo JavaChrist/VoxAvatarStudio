@@ -1,4 +1,4 @@
-/** Noms du catalogue 01B.1 — lecture seule. */
+/** Noms du catalogue MCP. */
 
 export const MCP_READ_TOOLS = [
   "list_projects",
@@ -19,10 +19,17 @@ export const MCP_WRITE_TOOLS = [
   "update_project",
   "create_folder",
   "update_folder",
-  "update_script",
-  "update_timeline",
   "archive_project",
+  "update_script",
+  "update_appearance",
+  "update_timeline",
+  "add_clip",
+  "update_clip",
+  "move_clip",
+  "remove_clip",
 ] as const;
+
+export type McpWriteTool = (typeof MCP_WRITE_TOOLS)[number];
 
 export const MCP_EXECUTE_TOOLS = [
   "generate_script",

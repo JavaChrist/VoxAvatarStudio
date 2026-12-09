@@ -109,6 +109,7 @@ export async function updateFolder(
   uid: string,
   id: string,
   patch: { name?: unknown; parentId?: string | null },
+  expectedUpdatedAt?: string,
 ): Promise<Folder> {
   const ref = folders().doc(id);
   await adminDb().runTransaction(async (transaction) => {
@@ -119,6 +120,12 @@ export async function updateFolder(
     });
     const seen = direct.exists ? toOwned(direct) : null;
     const foldersForPlan = seen && seen.ownerUid !== uid ? [seen, ...own] : own;
+    if (expectedUpdatedAt) {
+      const current = direct.exists ? toFolder(direct) : null;
+      if (!current || current.updatedAt !== expectedUpdatedAt) {
+        throw new FolderActionError("conflict", "Ce dossier a été modifié ailleurs.");
+      }
+    }
     const plan = planFolderUpdate(uid, id, patch, foldersForPlan);
     if (!plan.ok) throw new FolderActionError(plan.error, plan.message);
     if (plan.writes === 0 || !seen) return;

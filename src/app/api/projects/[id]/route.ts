@@ -1,7 +1,7 @@
 import { validateProjectInput } from "@/features/projects/schema";
 import { errorCode } from "@/server/firebase-admin";
 import { readAnimationPrompt } from "@/features/projects/animation";
-import { deleteProjects, getProject, saveAnimationPrompt, saveMontageOptions, saveSettings } from "@/server/projects";
+import { commitOwnedProject, deleteProjects, getProject, saveAnimationPrompt, saveMontageOptions, saveSettings } from "@/server/projects";
 import { targetSecondsOf } from "@/server/script-generation";
 import { withScriptLock } from "@/server/script-lock";
 import { getSessionUser } from "@/server/session";
@@ -31,12 +31,28 @@ export async function PATCH(request: Request, { params }: Context) {
   const user = await getSessionUser();
   if (!user) return Response.json({ error: "unauthorized" }, { status: 401 });
   const { id } = await params;
-  const body = (await request.json().catch(() => null)) as { notes?: unknown; tone?: unknown; duration?: unknown; showTitle?: unknown; showCaptions?: unknown; animationPrompt?: unknown } | null;
+  const body = (await request.json().catch(() => null)) as {
+    notes?: unknown;
+    tone?: unknown;
+    duration?: unknown;
+    showTitle?: unknown;
+    showCaptions?: unknown;
+    animationPrompt?: unknown;
+    expectedUpdatedAt?: unknown;
+  } | null;
   if (!body || typeof body !== "object") return Response.json({ error: "invalid_json" }, { status: 400 });
+  const expectedUpdatedAt = typeof body.expectedUpdatedAt === "string" ? body.expectedUpdatedAt : undefined;
   if (body.animationPrompt !== undefined && body.showTitle === undefined && body.notes === undefined && body.tone === undefined && body.duration === undefined) {
     const animationPrompt = readAnimationPrompt(body.animationPrompt);
     if (animationPrompt === null) return Response.json({ error: "invalid_input" }, { status: 400 });
     try {
+      if (expectedUpdatedAt) {
+        const committed = await commitOwnedProject(user.uid, id, expectedUpdatedAt, { animationPrompt });
+        if (!committed.ok) {
+          return Response.json({ error: committed.error }, { status: committed.status });
+        }
+        return Response.json({ project: committed.project });
+      }
       const project = await getProject(user.uid, id);
       if (!project) return Response.json({ error: "not_found" }, { status: 404 });
       return Response.json({ project: await saveAnimationPrompt(id, animationPrompt) });
@@ -50,6 +66,16 @@ export async function PATCH(request: Request, { params }: Context) {
       return Response.json({ error: "invalid_input" }, { status: 400 });
     }
     try {
+      if (expectedUpdatedAt) {
+        const committed = await commitOwnedProject(user.uid, id, expectedUpdatedAt, {
+          showTitle: body.showTitle,
+          showCaptions: body.showCaptions,
+        });
+        if (!committed.ok) {
+          return Response.json({ error: committed.error }, { status: committed.status });
+        }
+        return Response.json({ project: committed.project });
+      }
       const project = await getProject(user.uid, id);
       if (!project) return Response.json({ error: "not_found" }, { status: 404 });
       return Response.json({ project: await saveMontageOptions(id, { showTitle: body.showTitle, showCaptions: body.showCaptions }) });
@@ -65,6 +91,34 @@ export async function PATCH(request: Request, { params }: Context) {
   try {
     // Sous le verrou du script : une génération ou un ajustement en cours réenregistrerait l'ancienne cible.
     const locked = await withScriptLock(id, async () => {
+      if (expectedUpdatedAt) {
+        let fields: Record<string, unknown> | { error: string; status: number } | null = null;
+        const committed = await commitOwnedProject(user.uid, id, expectedUpdatedAt, (project) => {
+          const result = validateProjectInput({
+            topic: project.topic,
+            formats: project.formats,
+            notes: body.notes ?? project.notes,
+            tone: body.tone ?? project.tone,
+            duration: body.duration ?? project.duration,
+          });
+          if (!result.ok) {
+            fields = { error: "invalid_input", status: 400, details: result.errors };
+            return { error: "invalid_input", status: 400 };
+          }
+          const { notes, tone, duration } = result.value;
+          const retarget = project.script && duration !== project.duration;
+          const patch: Record<string, unknown> = { notes, tone, duration };
+          if (retarget) patch["script.targetSeconds"] = targetSecondsOf({ ...project, duration });
+          return patch;
+        });
+        if (!committed.ok) {
+          if (committed.error === "invalid_input" && fields && "details" in fields) {
+            return Response.json({ error: "invalid_input", fields: (fields as { details: unknown }).details }, { status: 400 });
+          }
+          return Response.json({ error: committed.error }, { status: committed.status });
+        }
+        return Response.json({ project: committed.project });
+      }
       const project = await getProject(user.uid, id);
       if (!project) return Response.json({ error: "not_found" }, { status: 404 });
       const result = validateProjectInput({

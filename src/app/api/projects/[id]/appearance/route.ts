@@ -1,7 +1,7 @@
 import { validateAppearanceInput } from "@/features/projects/appearance";
 import { hasActiveAvatar } from "@/features/projects/video";
 import { errorCode } from "@/server/firebase-admin";
-import { getProject, saveAppearance } from "@/server/projects";
+import { commitOwnedProject, getProject, saveAppearance } from "@/server/projects";
 import { isVideoBusy } from "@/server/script-lock";
 import { getSessionUser } from "@/server/session";
 
@@ -19,6 +19,10 @@ export async function PUT(request: Request, { params }: Context) {
   const body = await request.json().catch(() => null);
   const result = validateAppearanceInput(body);
   if (!result.ok) return Response.json({ error: result.error }, { status: 400 });
+  const expectedUpdatedAt =
+    body && typeof body === "object" && typeof (body as { expectedUpdatedAt?: unknown }).expectedUpdatedAt === "string"
+      ? (body as { expectedUpdatedAt: string }).expectedUpdatedAt
+      : undefined;
 
   let project;
   try {
@@ -32,6 +36,14 @@ export async function PUT(request: Request, { params }: Context) {
   if (isVideoBusy(id) || hasActiveAvatar(project.avatars)) return Response.json({ error: "video_in_progress" }, { status: 409 });
 
   try {
+    if (expectedUpdatedAt) {
+      const committed = await commitOwnedProject(user.uid, id, expectedUpdatedAt, (current) => {
+        if (isVideoBusy(id) || hasActiveAvatar(current.avatars)) return { error: "video_in_progress", status: 409 };
+        return { appearance: result.value };
+      });
+      if (!committed.ok) return Response.json({ error: committed.error }, { status: committed.status, headers: NO_STORE });
+      return Response.json({ project: committed.project }, { headers: NO_STORE });
+    }
     return Response.json({ project: await saveAppearance(id, result.value) }, { headers: NO_STORE });
   } catch (error) {
     console.error("[appearance] update failed", errorCode(error));
