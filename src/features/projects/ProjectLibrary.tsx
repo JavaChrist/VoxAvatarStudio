@@ -172,9 +172,21 @@ export function ProjectLibrary({ initialProjects, initialFolders }: { initialPro
   const [deleting, setDeleting] = useState(false);
   const [drag, setDrag] = useState<{ kind: "projects"; ids: string[] } | { kind: "folder"; id: string } | null>(null);
   const [over, setOver] = useState<string | null>(null);
+  const [space, setSpace] = useState<"creation" | "studio">("creation");
 
   const counts = useMemo(() => folderCounts(projects, folders), [projects, folders]);
-  const visible = useMemo(() => visibleProjects(projects, view, query, status, sortKey, direction), [projects, view, query, status, sortKey, direction]);
+  const visible = useMemo(
+    () =>
+      visibleProjects(
+        projects.filter((project) => (space === "studio" ? project.kind === "montage" : project.kind !== "montage")),
+        view,
+        query,
+        status,
+        sortKey,
+        direction,
+      ),
+    [projects, space, view, query, status, sortKey, direction],
+  );
   const visibleIds = visible.map((project) => project.id);
   const chosen = selected.filter((id) => visibleIds.includes(id));
   const crumbs = view.kind === "folder" ? breadcrumb(view.id, folders) : [];
@@ -497,19 +509,40 @@ export function ProjectLibrary({ initialProjects, initialFolders }: { initialPro
     </nav>
   );
 
-  const newHref = view.kind === "folder" ? `/projets/nouveau?dossier=${view.id}&nom=${encodeURIComponent(title)}` : "/projets/nouveau";
+  const newHref =
+    space === "studio"
+      ? view.kind === "folder"
+        ? `/montages/nouveau?dossier=${view.id}&nom=${encodeURIComponent(title)}`
+        : "/montages/nouveau"
+      : view.kind === "folder"
+        ? `/projets/nouveau?dossier=${view.id}&nom=${encodeURIComponent(title)}`
+        : "/projets/nouveau";
 
   return (
     <div>
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-4xl font-normal tracking-[-0.04em] md:text-5xl">Projets</h1>
-          <p className="mt-2 text-sm text-muted">Classe les vidéos de Chris sans toucher à leur contenu.</p>
+          <h1 className="text-4xl font-normal tracking-[-0.04em] md:text-5xl">{space === "studio" ? "Studio de montage" : "Création vidéo"}</h1>
+          <p className="mt-2 text-sm text-muted">
+            {space === "studio"
+              ? "Assemble des médias importés ou existants, sans génération IA."
+              : "Script, voix, avatar et rendu classique."}
+          </p>
+          <div className="mt-3 flex gap-2">
+            <button type="button" className={`${space === "creation" ? buttonPrimary : buttonSecondary} min-h-8 px-3 text-xs`} onClick={() => setSpace("creation")}>
+              Création vidéo
+            </button>
+            <button type="button" className={`${space === "studio" ? buttonPrimary : buttonSecondary} min-h-8 px-3 text-xs`} onClick={() => setSpace("studio")}>
+              Studio de montage
+            </button>
+          </div>
         </div>
-        <Link href={newHref} className={buttonPrimary}>
-          <Plus className="size-4" aria-hidden />
-          Nouveau projet
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <Link href={space === "studio" ? (view.kind === "folder" ? `/montages/nouveau?dossier=${view.id}&nom=${encodeURIComponent(title)}` : "/montages/nouveau") : newHref} className={buttonPrimary}>
+            <Plus className="size-4" aria-hidden />
+            {space === "studio" ? "Nouveau montage" : "Nouveau projet"}
+          </Link>
+        </div>
       </div>
       <div className="lg:grid lg:grid-cols-[16rem_minmax(0,1fr)] lg:gap-8">
         <div className="hidden lg:block">{rail}</div>
@@ -621,6 +654,7 @@ export function ProjectLibrary({ initialProjects, initialFolders }: { initialPro
                     <p className="flex items-center gap-2 truncate text-sm font-medium">
                       {project.favorite ? <Star className="size-3.5 fill-accent text-accent" aria-label="Favori" /> : null}
                       {project.topic}
+                      {project.kind === "montage" ? <span className="rounded-full border border-line px-1.5 text-[10px] font-normal text-muted">Montage</span> : null}
                     </p>
                     <p className="mt-1 truncate text-xs text-muted">{toneLabel(project.tone)} · {durationLabel(project.duration)} · {project.formats.join(", ")} · {formatDate(project.createdAt)}</p>
                   </Link>
@@ -679,7 +713,10 @@ export function ProjectLibrary({ initialProjects, initialFolders }: { initialPro
                       )}
                     </Link>
                     <div className="flex flex-col gap-1 border-t border-line px-2 py-2">
-                      <p className="truncate text-sm font-medium text-ink">{project.topic}</p>
+                      <p className="truncate text-sm font-medium text-ink">
+                        {project.topic}
+                        {project.kind === "montage" ? <span className="ml-2 rounded-full border border-line px-1.5 text-[10px] font-normal text-muted">Montage</span> : null}
+                      </p>
                       <p className="truncate text-xs text-muted">{formatDate(project.updatedAt)}</p>
                       <ProjectStatusBadge status={project.status} />
                     </div>

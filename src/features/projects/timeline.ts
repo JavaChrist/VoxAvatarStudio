@@ -2,10 +2,15 @@
 // Un projet sans ces champs reste un montage simple (composition Short).
 
 export const TIMELINE_VERSION = 1;
+export const TIMELINE_V2 = 2;
 export const TIMELINE_FPS = 30;
 export const TIMELINE_MAX_CLIPS = 30;
+export const TIMELINE_MAX_ITEMS_PER_TRACK = 30;
+export const TIMELINE_MAX_ITEMS = 80;
 export const BACKGROUND_TRACK_MAX_CUES = 30;
 export const TIMELINE_MAX_SECONDS = 180;
+export const TRACK_IDS = ["video", "image", "background", "audio", "music", "overlay", "captions"] as const;
+export type TrackId = (typeof TRACK_IDS)[number];
 export const BACKGROUND_TRANSITIONS = ["cut", "fade"] as const;
 export type BackgroundTransitionType = (typeof BACKGROUND_TRANSITIONS)[number];
 export const CLIP_VOLUME_MIN = 0;
@@ -29,6 +34,14 @@ const MAX_NAME = 40;
 const MAX_CUE_TEXT = 500;
 const MAX_CUES = 200;
 const MAX_SPEAKERS = 12;
+export const TITLE_ALIGNS = ["left", "center", "right"] as const;
+export type TitleAlign = (typeof TITLE_ALIGNS)[number];
+export const TITLE_POSITIONS = ["top", "center", "bottom"] as const;
+export type TitlePosition = (typeof TITLE_POSITIONS)[number];
+export const TITLE_FONT_MIN = 12;
+export const TITLE_FONT_MAX = 96;
+export const TITLE_FONT_DEFAULT = 32;
+export const TITLE_COLOR_DEFAULT = "#ffffff";
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 const HEX = /^#[0-9A-Fa-f]{6}$/;
 const STORAGE_PATH = /^projects\/([A-Za-z0-9]{1,64})\/[A-Za-z0-9._/-]{1,200}$/;
@@ -108,7 +121,7 @@ export interface TimelineClip {
   waveform?: boolean;
 }
 
-export interface Timeline {
+export interface TimelineV1 {
   version: 1;
   fps: 30;
   clips: TimelineClip[];
@@ -126,6 +139,67 @@ export interface Timeline {
   showCaptions?: boolean;
 }
 
+export type TimelineItemType = ClipType | "background" | "music";
+
+/**
+ * Élément positionné sur une piste. `start` est l'horloge commune (30 i/s).
+ * La durée du montage est le maximum des fins, pas la somme des superpositions.
+ */
+export interface TitleStyle {
+  fontSize: number;
+  color: string;
+  align: TitleAlign;
+  position: TitlePosition;
+}
+
+export const DEFAULT_TITLE_STYLE: TitleStyle = {
+  fontSize: TITLE_FONT_DEFAULT,
+  color: TITLE_COLOR_DEFAULT,
+  align: "center",
+  position: "top",
+};
+
+export interface TimelineItem {
+  id: string;
+  track: TrackId;
+  type: TimelineItemType;
+  start: number;
+  durationSeconds: number;
+  volume: number;
+  trim?: { start: number; end: number };
+  media?: MediaRef;
+  title?: string;
+  titleStyle?: TitleStyle;
+  signatureId?: string;
+  backgroundId?: string;
+  solidColor?: string;
+  musicId?: string;
+  transition?: BackgroundCueTransition;
+  speakers?: TimelineSpeaker[];
+  cues?: TimelineCue[];
+  waveform?: boolean;
+  sourceSeconds?: number;
+}
+
+export interface TimelineV2 {
+  version: 2;
+  fps: 30;
+  items: TimelineItem[];
+  soundtrack?: TimelineSoundtrack;
+  compositionFormat?: CompositionFormat;
+  showCaptions?: boolean;
+}
+
+export type Timeline = TimelineV1 | TimelineV2;
+
+export function isTimelineV1(timeline: Timeline): timeline is TimelineV1 {
+  return timeline.version === 1;
+}
+
+export function isTimelineV2(timeline: Timeline): timeline is TimelineV2 {
+  return timeline.version === 2;
+}
+
 export type TimelineRead =
   | { status: "absent" }
   | { status: "invalid"; issues: string[] }
@@ -140,6 +214,23 @@ export function timelineFrames(clips: readonly { durationSeconds: number }[]): n
   return clips.reduce((total, clip) => total + framesOf(clip.durationSeconds), 0);
 }
 
+export function itemSpan(item: Pick<TimelineItem, "start" | "durationSeconds">): { start: number; end: number } {
+  const start = framesOf(item.start);
+  return { start, end: start + framesOf(item.durationSeconds) };
+}
+
+/** Durée du montage v2 : fin du dernier élément, toutes pistes. */
+export function compositionFrames(items: readonly Pick<TimelineItem, "start" | "durationSeconds">[]): number {
+  return items.reduce((max, item) => Math.max(max, itemSpan(item).end), 0);
+}
+
+export function trackForClipType(type: ClipType): TrackId {
+  if (type === "video") return "video";
+  if (type === "image") return "image";
+  if (type === "audio") return "audio";
+  return "overlay";
+}
+
 export function backgroundCueSpan(cue: Pick<BackgroundCue, "start" | "durationSeconds">): { start: number; end: number } {
   const start = framesOf(cue.start);
   return { start, end: start + framesOf(cue.durationSeconds) };
@@ -147,16 +238,23 @@ export function backgroundCueSpan(cue: Pick<BackgroundCue, "start" | "durationSe
 
 /** Fond visible à une image globale : piste d'abord, sinon fond du clip qui contient cette image. */
 export function backgroundAtFrame(
-  timeline: Pick<Timeline, "clips" | "backgroundTrack">,
+  timeline: Timeline | Pick<TimelineV1, "clips" | "backgroundTrack"> | Pick<TimelineV2, "items">,
   frame: number,
-): { backgroundId: string; source: "track" | "clip" } | null {
+): { backgroundId: string; source: "track" | "clip"; solidColor?: string } | null {
   if (!Number.isInteger(frame) || frame < 0) return null;
-  for (const cue of timeline.backgroundTrack ?? []) {
+  if ("items" in timeline && Array.isArray((timeline as Pick<TimelineV2, "items">).items) && !("clips" in timeline)) {
+    return backgroundAtFrameV2((timeline as Pick<TimelineV2, "items">).items, frame);
+  }
+  if ("version" in timeline && (timeline as Timeline).version === 2) {
+    return backgroundAtFrameV2((timeline as TimelineV2).items, frame);
+  }
+  const v1 = timeline as Pick<TimelineV1, "clips" | "backgroundTrack">;
+  for (const cue of v1.backgroundTrack ?? []) {
     const span = backgroundCueSpan(cue);
     if (frame >= span.start && frame < span.end) return { backgroundId: cue.backgroundId, source: "track" };
   }
   let cursor = 0;
-  for (const clip of timeline.clips) {
+  for (const clip of v1.clips) {
     const end = cursor + framesOf(clip.durationSeconds);
     if (frame >= cursor && frame < end) {
       return clip.backgroundId ? { backgroundId: clip.backgroundId, source: "clip" } : null;
@@ -166,11 +264,30 @@ export function backgroundAtFrame(
   return null;
 }
 
+function backgroundAtFrameV2(
+  items: readonly TimelineItem[],
+  frame: number,
+): { backgroundId: string; source: "track" | "clip"; solidColor?: string } | null {
+  for (const item of items) {
+    if (item.track !== "background") continue;
+    const span = itemSpan(item);
+    if (frame < span.start || frame >= span.end) continue;
+    if (item.solidColor) return { backgroundId: `solid:${item.solidColor}`, source: "track", solidColor: item.solidColor };
+    if (item.backgroundId) return { backgroundId: item.backgroundId, source: "track" };
+  }
+  for (const item of items) {
+    if (item.track === "background" || !item.backgroundId) continue;
+    const span = itemSpan(item);
+    if (frame >= span.start && frame < span.end) return { backgroundId: item.backgroundId, source: "clip" };
+  }
+  return null;
+}
+
 export type BackgroundFadeFrom = { kind: "empty" } | { kind: "clip" | "track"; backgroundId: string };
 
 /** Visuel d'entrée d'un fondu : image `start - 1`, ou vide si le cue commence à 0. */
 export function backgroundFadeFrom(
-  timeline: Pick<Timeline, "clips" | "backgroundTrack">,
+  timeline: Timeline | Pick<TimelineV1, "clips" | "backgroundTrack"> | Pick<TimelineV2, "items">,
   cue: Pick<BackgroundCue, "start" | "durationSeconds">,
 ): BackgroundFadeFrom {
   const start = backgroundCueSpan(cue).start;
@@ -417,12 +534,274 @@ function readClip(value: unknown, issues: string[], index: number): TimelineClip
   return clip;
 }
 
+export function convertTimelineV1(timeline: TimelineV1): TimelineV2 {
+  const items: TimelineItem[] = [];
+  let cursor = 0;
+  for (const clip of timeline.clips) {
+    const start = cursor / TIMELINE_FPS;
+    cursor += framesOf(clip.durationSeconds);
+    const item: TimelineItem = {
+      id: clip.id,
+      track: trackForClipType(clip.type),
+      type: clip.type,
+      start,
+      durationSeconds: clip.durationSeconds,
+      volume: clip.volume,
+    };
+    if (clip.trim) item.trim = clip.trim;
+    if (clip.media) item.media = clip.media;
+    if (clip.title) item.title = clip.title;
+    if (clip.signatureId) item.signatureId = clip.signatureId;
+    if (clip.backgroundId) item.backgroundId = clip.backgroundId;
+    if (clip.speakers) item.speakers = clip.speakers;
+    if (clip.cues) item.cues = clip.cues;
+    if (clip.waveform) item.waveform = clip.waveform;
+    items.push(item);
+  }
+  for (const cue of timeline.backgroundTrack ?? []) {
+    items.push({
+      id: cue.id,
+      track: "background",
+      type: "background",
+      start: cue.start,
+      durationSeconds: cue.durationSeconds,
+      volume: CLIP_VOLUME_DEFAULT,
+      backgroundId: cue.backgroundId,
+      ...(cue.transition ? { transition: cue.transition } : {}),
+    });
+  }
+  return {
+    version: 2,
+    fps: 30,
+    items,
+    ...(timeline.soundtrack ? { soundtrack: timeline.soundtrack } : {}),
+    ...(timeline.compositionFormat ? { compositionFormat: timeline.compositionFormat } : {}),
+    ...(timeline.showCaptions === true || timeline.showCaptions === false ? { showCaptions: timeline.showCaptions } : {}),
+  };
+}
+
+export function toTimelineV2(timeline: Timeline): TimelineV2 {
+  return timeline.version === 2 ? timeline : convertTimelineV1(timeline);
+}
+
+function expectedTrack(type: TimelineItemType): TrackId {
+  if (type === "video") return "video";
+  if (type === "image") return "image";
+  if (type === "audio") return "audio";
+  if (type === "background") return "background";
+  if (type === "music") return "music";
+  return "overlay";
+}
+
+function readTitleStyle(value: unknown, issues: string[], label: string): TitleStyle | undefined {
+  if (value === undefined) return undefined;
+  const data = (typeof value === "object" && value && !Array.isArray(value) ? value : null) as Record<string, unknown> | null;
+  if (!data) {
+    issues.push(`${label} : style de titre refusé`);
+    return undefined;
+  }
+  const fontSize = data.fontSize;
+  const color = typeof data.color === "string" && HEX.test(data.color) ? data.color.toLowerCase() : "";
+  const align = data.align;
+  const position = data.position;
+  if (typeof fontSize !== "number" || !Number.isInteger(fontSize) || fontSize < TITLE_FONT_MIN || fontSize > TITLE_FONT_MAX) {
+    issues.push(`${label} : taille de titre refusée`);
+  }
+  if (!color) issues.push(`${label} : couleur de titre refusée`);
+  if (!(TITLE_ALIGNS as readonly string[]).includes(align as string)) issues.push(`${label} : alignement de titre refusé`);
+  if (!(TITLE_POSITIONS as readonly string[]).includes(position as string)) issues.push(`${label} : position de titre refusée`);
+  if (
+    typeof fontSize !== "number" ||
+    !Number.isInteger(fontSize) ||
+    fontSize < TITLE_FONT_MIN ||
+    fontSize > TITLE_FONT_MAX ||
+    !color ||
+    !(TITLE_ALIGNS as readonly string[]).includes(align as string) ||
+    !(TITLE_POSITIONS as readonly string[]).includes(position as string)
+  ) {
+    return undefined;
+  }
+  return { fontSize, color, align: align as TitleAlign, position: position as TitlePosition };
+}
+
+function readItem(value: unknown, issues: string[], index: number): TimelineItem | null {
+  const label = `élément ${index + 1}`;
+  const data = (typeof value === "object" && value && !Array.isArray(value) ? value : null) as Record<string, unknown> | null;
+  if (!data) {
+    issues.push(`${label} : illisible`);
+    return null;
+  }
+  const id = typeof data.id === "string" && ID.test(data.id) ? data.id : "";
+  if (!id) issues.push(`${label} : identifiant refusé`);
+  const type = data.type as TimelineItemType;
+  const allowed: TimelineItemType[] = ["video", "image", "audio", "title", "signature", "background", "music"];
+  if (!allowed.includes(type)) {
+    issues.push(`${label} : type refusé`);
+    return null;
+  }
+  const track = data.track;
+  if (!(TRACK_IDS as readonly string[]).includes(track as string) || track === "captions") {
+    issues.push(`${label} : piste refusée`);
+    return null;
+  }
+  if (track !== expectedTrack(type)) issues.push(`${label} : piste incompatible`);
+  const start = typeof data.start === "number" ? data.start : NaN;
+  if (!Number.isFinite(start) || start < 0) issues.push(`${label} : début invalide`);
+  const durationSeconds = finiteSeconds(data.durationSeconds, issues, label);
+  const volume = data.volume === undefined ? CLIP_VOLUME_DEFAULT : data.volume;
+  if (typeof volume !== "number" || !Number.isInteger(volume) || volume < CLIP_VOLUME_MIN || volume > CLIP_VOLUME_MAX) {
+    issues.push(`${label} : volume hors bornes`);
+  }
+  if (!id || durationSeconds === null || !Number.isFinite(start) || start < 0) return null;
+  const item: TimelineItem = {
+    id,
+    track: track as TrackId,
+    type,
+    start,
+    durationSeconds,
+    volume: typeof volume === "number" && Number.isInteger(volume) ? volume : CLIP_VOLUME_DEFAULT,
+  };
+  const trim = readTrim(data.trim, durationSeconds, issues, label);
+  if (trim) item.trim = trim;
+  if (typeof data.sourceSeconds === "number" && Number.isFinite(data.sourceSeconds) && data.sourceSeconds > 0) {
+    item.sourceSeconds = data.sourceSeconds;
+  }
+  if (type === "video" || type === "image" || type === "audio") {
+    const media = readMediaRef(data.media, issues, label);
+    if (media) item.media = media;
+  }
+  if (type === "title") {
+    const title = typeof data.title === "string" ? data.title.trim() : "";
+    if (!title || title.length > MAX_TITLE) issues.push(`${label} : titre refusé`);
+    else item.title = title;
+    const style = readTitleStyle(data.titleStyle, issues, label);
+    if (style) item.titleStyle = style;
+  }
+  if (type === "signature") {
+    const signatureId = typeof data.signatureId === "string" && ID.test(data.signatureId) ? data.signatureId : "";
+    if (!signatureId) issues.push(`${label} : signature refusée`);
+    else item.signatureId = signatureId;
+  }
+  if (type === "music") {
+    const musicId = typeof data.musicId === "string" && ID.test(data.musicId) ? data.musicId : "";
+    if (!musicId) issues.push(`${label} : musique refusée`);
+    else item.musicId = musicId;
+  }
+  if (type === "background") {
+    const solid = typeof data.solidColor === "string" && HEX.test(data.solidColor) ? data.solidColor.toLowerCase() : "";
+    const backgroundId = typeof data.backgroundId === "string" && ID.test(data.backgroundId) ? data.backgroundId : "";
+    if (solid) item.solidColor = solid;
+    else if (backgroundId) item.backgroundId = backgroundId;
+    else if (data.media) {
+      const media = readMediaRef(data.media, issues, label);
+      if (media) item.media = media;
+    } else issues.push(`${label} : fond incomplet`);
+    const transition = readTransition(data.transition, durationSeconds, issues, label);
+    if (transition) item.transition = transition;
+  }
+  if (data.backgroundId !== undefined && type !== "background") {
+    if (type === "title" || type === "signature" || type === "music") issues.push(`${label} : fond incompatible`);
+    else {
+      const backgroundId = typeof data.backgroundId === "string" && ID.test(data.backgroundId) ? data.backgroundId : "";
+      if (!backgroundId) issues.push(`${label} : fond refusé`);
+      else item.backgroundId = backgroundId;
+    }
+  }
+  if (type === "audio") {
+    item.waveform = data.waveform === true;
+    const speakers = Array.isArray(data.speakers) ? data.speakers : [];
+    if (speakers.length > MAX_SPEAKERS) issues.push(`${label} : trop d'interlocuteurs`);
+    const seen = new Set<string>();
+    item.speakers = [];
+    for (const speaker of speakers.slice(0, MAX_SPEAKERS + 1)) {
+      const row = (typeof speaker === "object" && speaker ? speaker : {}) as Record<string, unknown>;
+      const speakerId = typeof row.id === "string" && ID.test(row.id) ? row.id : "";
+      const name = typeof row.name === "string" ? row.name.trim() : "";
+      const color = typeof row.color === "string" && HEX.test(row.color) ? row.color.toLowerCase() : "";
+      if (!speakerId || !name || name.length > MAX_NAME || !color || seen.has(speakerId)) {
+        issues.push(`${label} : interlocuteur refusé`);
+        continue;
+      }
+      seen.add(speakerId);
+      item.speakers.push({ id: speakerId, name, color });
+    }
+    const cues = Array.isArray(data.cues) ? data.cues : [];
+    if (cues.length > MAX_CUES) issues.push(`${label} : trop de répliques`);
+    item.cues = [];
+    for (const cue of cues.slice(0, MAX_CUES + 1)) {
+      const row = (typeof cue === "object" && cue ? cue : {}) as Record<string, unknown>;
+      const cueStart = typeof row.start === "number" ? row.start : NaN;
+      const cueEnd = typeof row.end === "number" ? row.end : NaN;
+      const text = typeof row.text === "string" ? row.text.trim() : "";
+      const speakerId = typeof row.speakerId === "string" ? row.speakerId : "";
+      if (!Number.isFinite(cueStart) || !Number.isFinite(cueEnd) || framesOf(cueEnd) <= framesOf(cueStart) || framesOf(cueEnd) > framesOf(durationSeconds)) {
+        issues.push(`${label} : réplique hors du clip`);
+        continue;
+      }
+      if (!text || text.length > MAX_CUE_TEXT || !seen.has(speakerId)) {
+        issues.push(`${label} : réplique refusée`);
+        continue;
+      }
+      item.cues.push({ start: cueStart, end: cueEnd, text, speakerId });
+    }
+  }
+  return item;
+}
+
+function readTimelineV2(data: Record<string, unknown>, issues: string[]): TimelineRead {
+  if (data.fps !== TIMELINE_FPS) issues.push("cadence refusée");
+  if (data.compositionFormat !== undefined && !isCompositionFormat(data.compositionFormat)) {
+    issues.push("format de composition refusé");
+  }
+  if (data.showCaptions !== undefined && data.showCaptions !== true && data.showCaptions !== false) {
+    issues.push("interrupteur de sous-titres refusé");
+  }
+  const soundtrack = readSoundtrack(data.soundtrack, issues);
+  const rawItems = Array.isArray(data.items) ? data.items : null;
+  if (!rawItems) issues.push("liste d'éléments manquante");
+  else if (rawItems.length > TIMELINE_MAX_ITEMS) issues.push("trop d'éléments");
+  const items = (rawItems ?? []).slice(0, TIMELINE_MAX_ITEMS + 1).map((item, index) => readItem(item, issues, index));
+  const ready = items.filter((item): item is TimelineItem => item !== null && item.id !== "");
+  const ids = ready.map((item) => item.id);
+  if (new Set(ids).size !== ids.length) issues.push("identifiants d'éléments en double");
+  const perTrack = new Map<TrackId, number>();
+  for (const item of ready) {
+    perTrack.set(item.track, (perTrack.get(item.track) ?? 0) + 1);
+  }
+  for (const [track, count] of perTrack) {
+    if (count > TIMELINE_MAX_ITEMS_PER_TRACK) issues.push(`trop d'éléments sur la piste ${track}`);
+  }
+  const total = compositionFrames(ready);
+  if (total > TIMELINE_MAX_SECONDS * TIMELINE_FPS) issues.push("durée totale au-delà de 180 secondes");
+  const videos = ready.filter((item) => item.track === "video").sort((a, b) => itemSpan(a).start - itemSpan(b).start || a.id.localeCompare(b.id));
+  for (let index = 1; index < videos.length; index += 1) {
+    if (itemSpan(videos[index]!).start < itemSpan(videos[index - 1]!).end) issues.push("chevauchement sur la piste vidéo");
+  }
+  const backgrounds = ready.filter((item) => item.track === "background").sort((a, b) => itemSpan(a).start - itemSpan(b).start || a.id.localeCompare(b.id));
+  for (let index = 1; index < backgrounds.length; index += 1) {
+    if (itemSpan(backgrounds[index]!).start < itemSpan(backgrounds[index - 1]!).end) issues.push("chevauchement sur la piste de fonds");
+  }
+  if (issues.length > 0 || ready.length !== (rawItems?.length ?? 0)) return { status: "invalid", issues };
+  return {
+    status: "valid",
+    timeline: {
+      version: 2,
+      fps: 30,
+      items: ready,
+      ...(soundtrack ? { soundtrack } : {}),
+      ...(isCompositionFormat(data.compositionFormat) ? { compositionFormat: data.compositionFormat } : {}),
+      ...(data.showCaptions === true || data.showCaptions === false ? { showCaptions: data.showCaptions } : {}),
+    },
+  };
+}
+
 /** Absent : le champ n'est pas dans le document. Invalide : il est présent mais refusé, sans réécriture. */
 export function readTimeline(value: unknown): TimelineRead {
   if (value === undefined) return { status: "absent" };
   const issues: string[] = [];
   const data = (typeof value === "object" && value ? value : null) as Record<string, unknown> | null;
   if (!data) return { status: "invalid", issues: ["timeline illisible"] };
+  if (data.version === TIMELINE_V2) return readTimelineV2(data, issues);
   if (data.version !== TIMELINE_VERSION) issues.push("version refusée");
   if (data.fps !== TIMELINE_FPS) issues.push("cadence refusée");
   if (data.compositionFormat !== undefined && !isCompositionFormat(data.compositionFormat)) {

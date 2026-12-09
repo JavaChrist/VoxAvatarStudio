@@ -11,7 +11,7 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "test": "node --test src/features/projects/organization.test.ts src/features/projects/folder-plans.test.ts src/features/projects/project-move.test.ts src/features/projects/library.test.ts src/features/projects/project-flags.test.ts src/features/projects/backdrop.test.ts src/features/projects/animation.test.ts src/features/projects/timeline.test.ts src/features/projects/media.test.ts",
+    "test": "node --test src/features/projects/organization.test.ts src/features/projects/folder-plans.test.ts src/features/projects/project-move.test.ts src/features/projects/library.test.ts src/features/projects/project-flags.test.ts src/features/projects/backdrop.test.ts src/features/projects/animation.test.ts src/features/projects/timeline.test.ts src/features/projects/media.test.ts src/features/montage/edit.test.ts src/features/montage/library-groups.test.ts src/features/montage/imports.test.ts src/features/montage/playback.test.ts src/features/montage/media-duration.test.ts src/features/montage/studio-layout.test.ts src/features/signatures/qr-matrix.test.ts",
     "check:secrets": "node scripts/check-secrets.mjs",
     "check": "npm run lint && npm run typecheck && npm run check:secrets",
     "upload:character": "node --env-file=.env.local scripts/upload-character-refs.mjs",
@@ -25,6 +25,7 @@
     "geist": "^1.9.2",
     "lucide-react": "^1.77.0",
     "next": "^16.4.6",
+    "qrcode": "^1.5.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "server-only": "^0.0.1"
@@ -32,6 +33,7 @@
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.5",
     "@types/node": "^24.19.2",
+    "@types/qrcode": "^1.5.6",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "eslint": "^9.39.5",

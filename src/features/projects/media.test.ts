@@ -64,6 +64,7 @@ const project = (id: string, patch: Partial<Project> = {}): Project => ({
   showCaptions: true,
   signatureOverride: null,
   inserts: {},
+  imports: {},
   appearance: null,
   animationPrompt: "",
   kind: null,
@@ -273,6 +274,32 @@ describe("bibliothèque de médias", () => {
     const lib = compileMediaLibrary([source], [], [], [], null);
     assert.equal(lib.items.find((item) => item.category === "voice")?.referenceStability, "replaceable");
     assert.equal(lib.items.find((item) => item.category === "avatar")?.referenceStability, "replaceable");
+  });
+
+  it("liste un avatar au chemin illisible sans le rendre collable", () => {
+    const source = project("p1", {
+      avatars: {
+        "9:16": {
+          format: "9:16",
+          state: "done",
+          requestId: "r1",
+          voiceGeneratedAt: "t",
+          voiceSeconds: 1,
+          estimatedCostUsd: 1,
+          submittedAt: "t",
+          completedAt: "t",
+          storagePath: "gs://bucket/projects/p1/avatar-9x16.mp4",
+          durationSeconds: 5,
+          costUsd: 1,
+          error: null,
+        },
+      },
+    });
+    const lib = compileMediaLibrary([source], [], [], [], "p1");
+    const avatar = lib.items.find((item) => item.category === "avatar");
+    assert.deepEqual(avatar?.clipTypes, []);
+    assert.equal(Boolean(avatar?.unusableReason), true);
+    assert.equal(avatar?.media, undefined);
   });
 
   it("tronque à 200 éléments", () => {

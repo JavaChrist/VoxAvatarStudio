@@ -13,6 +13,7 @@ const card = (patch: Partial<ProjectCard> & Pick<ProjectCard, "id" | "topic">): 
   favorite: false,
   archivedAt: null,
   thumbnail: null,
+  kind: null,
   ...patch,
 });
 

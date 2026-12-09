@@ -24,7 +24,7 @@ const ALLOWED_CLIP_TYPES = new Set<ClipType>(["video", "image", "audio", "title"
 
 export type ReferenceStability = "replaceable" | "distinct_path";
 export type MediaPresence = "declared" | "verified";
-export type MediaCategory = "voice" | "avatar" | "insert" | "render" | "override_logo" | "music" | "background" | "signature";
+export type MediaCategory = "voice" | "avatar" | "insert" | "render" | "override_logo" | "import" | "music" | "background" | "signature";
 
 export type TimelineRole = "soundtrack" | "sequence_background" | "signature";
 
@@ -62,11 +62,29 @@ export interface MediaLibraryItem {
   /** true : une empreinte GCS peut détecter un remplacement. */
   versionable: boolean;
   sourceProjectId?: string;
+  /** Nom du projet source, pour les dossiers de la bibliothèque Montage. */
+  sourceProjectTopic?: string;
   archived?: boolean;
   voiceStale?: boolean;
   durationSeconds?: number | null;
   media?: MediaRef;
   signatureId?: string;
+  /** Répliques et alignement vocal du projet source, collables comme sous-titres modifiables. */
+  captionCues?: { start: number; end: number; text: string }[];
+  /** Vrai : sous-titres déjà incrustés dans le fichier (rendu / avatar). Le bouton Studio ne les retire pas. */
+  bakedCaptions?: boolean;
+  /** Textes enregistrés de la carte de fin, pour l'aperçu Studio. */
+  signatureContent?: {
+    displayName: string;
+    tagline: string;
+    website: string;
+    handle: string;
+    qrUrl: string;
+  };
+  /** Uniquement si le rendu l'a déclaré. */
+  transparent?: boolean;
+  /** Présent si le MediaRef ne peut pas être résolu (chemin illisible). L'élément reste listé, non collable. */
+  unusableReason?: string;
 }
 
 export interface MediaLibraryResponse {
@@ -134,8 +152,13 @@ interface DeclaredMedia {
   voiceStale?: boolean;
 }
 
-function mediaRef(projectId: string, storagePath: string): MediaRef {
-  return { kind: "ref", projectId, storagePath };
+function declaredRef(projectId: string, storagePath: string): { media?: MediaRef; unusableReason?: string } {
+  const issues: string[] = [];
+  const media = readMediaRef({ kind: "ref", projectId, storagePath }, issues, "média");
+  if (!media) {
+    return { unusableReason: issues[0] ?? "Ce chemin de fichier n'est pas une référence utilisable." };
+  }
+  return { media };
 }
 
 function nameFr(a: string, b: string) {
@@ -196,6 +219,16 @@ export function declaredMedia(project: Project, storagePath: string): DeclaredMe
   if (logo && logo.storagePath === storagePath) {
     return { role: "override_logo", contentType: logo.contentType, stability: "distinct_path" };
   }
+  for (const imported of Object.values(project.imports ?? {})) {
+    if (imported.storagePath === storagePath) {
+      return {
+        role: "import",
+        contentType: imported.contentType,
+        stability: "distinct_path",
+        durationSeconds: imported.durationSeconds,
+      };
+    }
+  }
   for (const render of project.renderLibrary) {
     if (render.state === "done" && render.storagePath === storagePath && isRenderFilePath(project.id, storagePath)) {
       return {
@@ -209,7 +242,14 @@ export function declaredMedia(project: Project, storagePath: string): DeclaredMe
   return null;
 }
 
-export function clipCompatible(clipType: ClipType, role: DeclaredMedia["role"]): boolean {
+export function clipCompatible(clipType: ClipType, role: DeclaredMedia["role"], contentType?: string): boolean {
+  if (role === "import") {
+    if (!contentType) return false;
+    if (clipType === "video") return contentType.startsWith("video/");
+    if (clipType === "image") return contentType.startsWith("image/");
+    if (clipType === "audio") return contentType.startsWith("audio/");
+    return false;
+  }
   if (clipType === "audio") return role === "voice";
   if (clipType === "video") return role === "avatar" || role === "render";
   if (clipType === "image") return role === "insert" || role === "override_logo";
@@ -222,72 +262,104 @@ function projectItems(project: Project): MediaLibraryItem[] {
   const items: MediaLibraryItem[] = [];
   const voice = project.voice;
   if (voice) {
+    const ref = declaredRef(project.id, voice.storagePath);
     items.push({
       id: `voice:${project.id}`,
       category: "voice",
       label: `Voix · ${topic}`,
-      clipTypes: ["audio"],
+      clipTypes: ref.media ? ["audio"] : [],
       presence: "declared",
       referenceStability: "replaceable",
       timelineRoles: [],
       versionable: true,
       sourceProjectId: project.id,
+      sourceProjectTopic: topic,
       archived,
       voiceStale: isVoiceStale(voice, project.script),
       durationSeconds: voice.durationSeconds,
-      media: mediaRef(project.id, voice.storagePath),
+      captionCues: voice.scenes.map((scene, index) => ({
+        start: scene.start,
+        end: scene.end,
+        text: project.script?.scenes[index]?.spokenText ?? `Scène ${index + 1}`,
+      })),
+      ...ref,
     });
   }
   for (const format of VIDEO_FORMATS) {
     const avatar = project.avatars[format];
     if (!avatar || avatar.state !== "done" || !avatar.storagePath) continue;
+    const ref = declaredRef(project.id, avatar.storagePath);
     items.push({
       id: `avatar:${project.id}:${format}`,
       category: "avatar",
       label: `Chris ${format} · ${topic}`,
-      clipTypes: ["video"],
+      clipTypes: ref.media ? ["video"] : [],
       presence: "declared",
       referenceStability: "replaceable",
       timelineRoles: [],
       versionable: true,
       sourceProjectId: project.id,
+      sourceProjectTopic: topic,
       archived,
       durationSeconds: avatar.durationSeconds,
-      media: mediaRef(project.id, avatar.storagePath),
+      bakedCaptions: true,
+      ...ref,
     });
   }
   const scenes = Object.keys(project.inserts).sort((a, b) => Number(a) - Number(b));
   for (const scene of scenes) {
     const insert = project.inserts[scene];
     if (!insert) continue;
+    const ref = declaredRef(project.id, insert.storagePath);
     items.push({
       id: `insert:${project.id}:${scene}`,
       category: "insert",
       label: `Image scène ${Number(scene) + 1} · ${topic}`,
-      clipTypes: ["image"],
+      clipTypes: ref.media ? ["image"] : [],
       presence: "declared",
       referenceStability: "distinct_path",
       timelineRoles: [],
       versionable: false,
       sourceProjectId: project.id,
+      sourceProjectTopic: topic,
       archived,
-      media: mediaRef(project.id, insert.storagePath),
+      ...ref,
     });
   }
   const logo = project.signatureOverride?.logo;
   if (logo) {
+    const ref = declaredRef(project.id, logo.storagePath);
     items.push({
       id: `override_logo:${project.id}`,
       category: "override_logo",
       label: `Logo de la vidéo · ${topic}`,
-      clipTypes: ["image"],
+      clipTypes: ref.media ? ["image"] : [],
       presence: "declared",
       referenceStability: "distinct_path",
       timelineRoles: [],
       versionable: false,
       sourceProjectId: project.id,
+      sourceProjectTopic: topic,
       archived,
-      media: mediaRef(project.id, logo.storagePath),
+      ...ref,
+    });
+  }
+  for (const imported of Object.values(project.imports ?? {})) {
+    const ref = declaredRef(project.id, imported.storagePath);
+    items.push({
+      id: `import:${project.id}:${imported.id}`,
+      category: "import",
+      label: imported.fileName,
+      clipTypes: ref.media ? [imported.kind] : [],
+      presence: "declared",
+      referenceStability: "distinct_path",
+      timelineRoles: [],
+      versionable: false,
+      sourceProjectId: project.id,
+      sourceProjectTopic: topic,
+      archived,
+      durationSeconds: imported.durationSeconds,
+      ...ref,
     });
   }
   const renders = [...project.renderLibrary].filter(
@@ -299,19 +371,23 @@ function projectItems(project: Project): MediaLibraryItem[] {
   for (const render of renders) {
     if (seenRenders.has(render.renderId)) continue;
     seenRenders.add(render.renderId);
+    const ref = declaredRef(project.id, render.storagePath);
     items.push({
       id: `render:${project.id}:${render.renderId}`,
       category: "render",
       label: `Rendu ${render.format} · ${topic}`,
-      clipTypes: ["video"],
+      clipTypes: ref.media ? ["video"] : [],
       presence: "declared",
       referenceStability: renderPathStability(project.id, render.storagePath),
       timelineRoles: [],
       versionable: renderPathStability(project.id, render.storagePath) === "replaceable",
       sourceProjectId: project.id,
+      sourceProjectTopic: topic,
       archived,
       durationSeconds: render.durationSeconds ?? null,
-      media: mediaRef(project.id, render.storagePath),
+      bakedCaptions: render.backdrop !== "transparent",
+      ...ref,
+      ...(render.backdrop === "transparent" ? { transparent: true } : {}),
     });
   }
   return items;
@@ -355,6 +431,13 @@ function libraryAssets(music: Music[], backgrounds: Background[], signatures: Si
       timelineRoles: usable ? ["signature"] : [],
       versionable: false,
       ...(usable ? { signatureId: signature.id } : {}),
+      signatureContent: {
+        displayName: signature.displayName,
+        tagline: signature.tagline,
+        website: signature.website,
+        handle: signature.handle,
+        qrUrl: signature.qrUrl,
+      },
     });
   }
   return items;
@@ -637,7 +720,7 @@ export async function resolveMediaItems(
       if (!loaded.value) return { status: "source_unavailable", clipType: item.clipType };
       const declared = declaredMedia(loaded.value, media.storagePath);
       if (!declared) return { status: "media_unbound", clipType: item.clipType };
-      if (!clipCompatible(item.clipType, declared.role)) {
+      if (!clipCompatible(item.clipType, declared.role, declared.contentType)) {
         return { status: "incompatible", clipType: item.clipType, referenceStability: declared.stability, voiceStale: declared.voiceStale };
       }
       return { pending: true, item, path: media.storagePath, declared };

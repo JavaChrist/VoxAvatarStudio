@@ -1,6 +1,10 @@
 [
   {
-    "origin": ["https://vox-avatar-studio.vercel.app", "http://localhost:3000"],
+    "origin": [
+      "https://vox-avatar-studio.vercel.app",
+      "http://localhost:3000",
+      "https://vox-avatar-studio-git-feat-montage-0-c3a0bd-javachrist-projects.vercel.app"
+    ],
     "method": ["PUT"],
     "responseHeader": ["Content-Type"],
     "maxAgeSeconds": 3600

@@ -69,7 +69,6 @@ export function NewProjectForm() {
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const input = { topic, notes, tone, duration, formats };
-    // Même validation que le serveur : les erreurs s'affichent sans aller-retour.
     const local = validateProjectInput(input);
     if (!local.ok) {
       showErrors(local.errors, setErrors);
@@ -78,10 +77,11 @@ export function NewProjectForm() {
     setErrors({});
     setBusy(true);
     try {
+      const payload = local.value;
       const response = await fetch("/api/projects", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(folderId ? { ...local.value, folderId } : local.value),
+        body: JSON.stringify(folderId ? { ...payload, folderId } : payload),
       });
       if (response.status === 401) {
         router.replace("/connexion");

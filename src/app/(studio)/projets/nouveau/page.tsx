@@ -14,7 +14,7 @@ export default function NewProjectPage() {
         Projets
       </Link>
       <h1 className="mt-6 text-4xl font-normal tracking-[-0.04em]">Nouveau projet</h1>
-      <p className="mt-2 text-sm text-muted">Décris la vidéo. Claude écrira ensuite le script, calé sur la durée choisie.</p>
+      <p className="mt-2 text-sm text-muted">Script, voix, avatar et rendu classique. Le Studio de montage a son propre bouton.</p>
       <div className="mt-10">
         <Suspense>
           <NewProjectForm />
