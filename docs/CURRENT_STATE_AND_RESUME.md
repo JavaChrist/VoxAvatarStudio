@@ -1,6 +1,6 @@
 # VoxAvatar Studio — état et reprise
 
-Dernière mise à jour : 9 décembre 2026, LOT MCP 01B.2 **fusion en cours**. Les quatre variables Production MCP sont de nouveau présentes (`VOX_MCP_TOKEN`, `VOX_MCP_WRITE_TOKEN`, `VOX_MCP_UID`, `VOX_MCP_ASSISTANT_ID`). Pas de `VOX_MCP_SCOPES` write. 01C non commencé.
+Dernière mise à jour : 9 décembre 2026, LOT MCP 01B.2 **clôturé**. PR #6 fusionnée (`288553c`). Production Ready `dpl_CJQE6NRovEMdkovkwuexJB369Vto`, `/version.json` = ce commit. 01C non commencé.
 
 ## Décisions retenues (LOT 00, validées par Léo, en attente de Christian)
 
@@ -230,14 +230,20 @@ Procédure : `docs/MCP_01B1.md`. Cursor Production : `docs/mcp-cursor.example.js
 
 Retour arrière : redéployer `28872b8cf766204c296c24b572880bf0b8934321` (état 01D).
 
-## LOT MCP 01B.2 — écriture (fusion)
+## LOT MCP 01B.2 — écriture (clôturé)
 
-Branche `feat/mcp-01b2-write`. PR [#6](https://github.com/JavaChrist/VoxAvatarStudio/pull/6). Contrôles locaux : 172 tests, lint, TypeScript, `check:secrets`, build OK. Concurrence Studio/MCP : `conflict` sur `XUrigTUkgkYBcpVnh18A`, titre « Test concurrence Christian » conservé.
+Validé pour fusion par Léo puis clôturé le 9 décembre 2026 après restauration des secrets Production. Fusionné : PR [#6](https://github.com/JavaChrist/VoxAvatarStudio/pull/6), commit `288553c1317042a134a5bfb95b65d684047f0b94`. Production `vox-avatar-studio.vercel.app` : `version.json` = ce commit (`dpl_CJQE6NRovEMdkovkwuexJB369Vto`).
 
-Christian a restauré `VOX_MCP_TOKEN` et `VOX_MCP_WRITE_TOKEN` Production (coffre-fort). Présence des quatre variables MCP confirmée par `vercel env ls production`. Les valeurs chiffrées ne sont pas relues en local. Séparation : jeton lecture Cursor Production ≠ jeton Preview write ≠ `VOX_API_TOKEN` (empreintes). `VOX_MCP_SCOPES` absent en Production (lecture seule sur le jeton principal).
+Douze outils d’écriture sans dépense, jeton `VOX_MCP_WRITE_TOKEN` distinct (21 outils). Jeton principal `VOX_MCP_TOKEN` sans `VOX_MCP_SCOPES` write (9 outils). Idempotence atomique, `expectedUpdatedAt` obligatoire côté MCP. Menu Importer : plus de « Tous », défaut « Importés ».
 
-Menu Importer : « Tous » retiré, défaut « Importés ». REST sans `expectedUpdatedAt` : risque résiduel dans `docs/MCP_01B2.md`. 01C non commencé.
+Variables Production présentes : `VOX_MCP_TOKEN`, `VOX_MCP_WRITE_TOKEN`, `VOX_MCP_UID`, `VOX_MCP_ASSISTANT_ID`. Pas de `VOX_MCP_SCOPES`. Séparation vérifiée par empreintes : lecture Cursor historique ≠ write Preview/Production ≠ REST. Le jeton write Preview est accepté en Production (21 outils). L’ancien Bearer lecture Cursor Production est refusé (401) : le remplacer par `VOX_MCP_TOKEN` du coffre, sans le coller dans le chat, puis recharger le connecteur.
+
+Recette Production write : `create_project` / `create_folder` idempotents (`560133e6652c19e49006bc5f9783582e8c4ab9d3`, `5a92fbd41a9781dd567de0abddbefa082c8aa2c9`), `conflict` sur version périmée, script / apparence / timeline / clips titre / archive. GET `/api/mcp` 405. Jeton MCP refusé sur REST (401). Sans session : `/` et `/dev-montage` → `/connexion`, `/connexion` 200. Aucune génération payante.
+
+Projets de recette archivés (pas de suppression) : `UoMvB4FfFoYQ9NSWikz5`, `XUrigTUkgkYBcpVnh18A`, `uYkBKXW1Xoc5NlezOsxh`, `4b850ca3dc2e95d35cc9e593aef72c4a7d67a5dd`, `560133e6652c19e49006bc5f9783582e8c4ab9d3`. Dossiers `MCP-01B2-*` conservés (pas d’outil de suppression).
+
+REST historique sans `expectedUpdatedAt` : risque résiduel dans `docs/MCP_01B2.md`. Cursor write Production : `docs/mcp-cursor-production-write.example.json`. Retour arrière : redéployer `2593387246a1b1fb7ff9f23be0fb1811f1f1e068` (01B.1).
 
 ## Suite
 
-MCP 01B.2 : fusion et recette Production. 01C non commencé. Recette réelle des sous-titres du Studio encore à faire. Motion Control n'est pas commencé.
+LOT MCP 01C (OAuth + ChatGPT) **non commencé**, en attente de lancement officiel. Recette réelle des sous-titres du Studio encore à faire. Motion Control n'est pas commencé.
