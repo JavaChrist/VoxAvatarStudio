@@ -88,10 +88,12 @@ Sur `XUrigTUkgkYBcpVnh18A` : apparence `t-shirt-gris` / `standing` ; le clip ré
 
 ## Recette Production (clôture)
 
-1. Jeton `VOX_MCP_TOKEN` : `tools/list` = 9 outils ; `create_project` absent.
-2. Jeton `VOX_MCP_WRITE_TOKEN` : 21 outils ; créations préfixées `MCP-01B2-…` ; idempotence ; `conflict` sur `expectedUpdatedAt` périmé.
-3. Studio : `/` et `/dev-montage` → `/connexion` sans session ; `/connexion` 200.
-4. Archiver les projets `MCP-01B2-*` après validation (pas de suppression définitive).
+Effectuée le 9 décembre 2026 sur `dpl_CJQE6NRovEMdkovkwuexJB369Vto` (`288553c`).
+
+1. `VOX_MCP_WRITE_TOKEN` (secret Preview write, distinct du REST) : `tools/list` = 21 outils, `create_project` présent. Idempotence `create_project` / `create_folder`. `update_project` version périmée → `conflict`. Script, apparence, timeline, clips titre, archive : OK. GET `/api/mcp` 405. Jeton MCP sur REST : 401.
+2. `VOX_MCP_SCOPES` absent : le jeton principal reste lecture seule. L’ancien Bearer Cursor Production est 401 après restauration du coffre : réaligner `docs/mcp-cursor.example.json` sur `VOX_MCP_TOKEN` puis recharger (9 outils, pas d’écriture).
+3. Studio sans session : `/` et `/dev-montage` → `/connexion` ; `/connexion` 200.
+4. Projets `MCP-01B2-*` archivés, pas de suppression définitive. Dossiers conservés.
 
 ## Recette Preview (après déploiement)
 
