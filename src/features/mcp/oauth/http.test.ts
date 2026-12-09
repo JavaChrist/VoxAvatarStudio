@@ -340,8 +340,8 @@ describe("tentatives de connexion", () => {
       ["email", "a@exemple.test"],
       ["password", "mauvais"],
     ]);
-    let last = 0;
-    for (let i = 0; i < 5; i += 1) {
+    const statuses: number[] = [];
+    for (let i = 0; i < 6; i += 1) {
       const response = await completeAuthorize(
         new Request(`${ORIGIN}/api/oauth/authorize`, {
           method: "POST",
@@ -351,8 +351,40 @@ describe("tentatives de connexion", () => {
         async () => false,
         gate,
       );
-      last = response.status;
+      statuses.push(response.status);
     }
-    assert.equal(last, 429);
+    assert.deepEqual(statuses.slice(0, 5), [401, 401, 401, 401, 401]);
+    assert.equal(statuses[5], 429);
+  });
+
+  it("borne les tentatives simultanées à cinq vérifications", async () => {
+    const clientId = await register(CHATGPT_REDIRECT);
+    const gate = createMemoryLoginGate();
+    const body = new URLSearchParams([
+      ...query(clientId, CHATGPT_REDIRECT),
+      ["decision", "allow"],
+      ["email", "a@exemple.test"],
+      ["password", "mauvais"],
+    ]);
+    let checks = 0;
+    const responses = await Promise.all(
+      Array.from({ length: 10 }, () =>
+        completeAuthorize(
+          new Request(`${ORIGIN}/api/oauth/authorize`, {
+            method: "POST",
+            headers: { "content-type": "application/x-www-form-urlencoded", "x-forwarded-for": "203.0.113.9" },
+            body: new URLSearchParams(body),
+          }),
+          async () => {
+            checks += 1;
+            return false;
+          },
+          gate,
+        ),
+      ),
+    );
+    assert.equal(checks, 5);
+    assert.equal(responses.filter((item) => item.status === 401).length, 5);
+    assert.equal(responses.filter((item) => item.status === 429).length, 5);
   });
 });

@@ -1,5 +1,11 @@
 import "server-only";
-import { decideLogin, recordLoginFailure, type LoginAttempt, type LoginGate } from "@/features/mcp/oauth/login";
+import {
+  consumeLoginAttempt,
+  decideLogin,
+  recordLoginFailure,
+  type LoginAttempt,
+  type LoginGate,
+} from "@/features/mcp/oauth/login";
 import { adminDb } from "./firebase-admin";
 
 const attempts = () => adminDb().collection("mcpOauthLoginAttempts");
@@ -11,6 +17,15 @@ export function firestoreLoginGate(): LoginGate {
       const current = snapshot.exists ? (snapshot.data() as LoginAttempt) : null;
       return decideLogin(current, now);
     },
+    consume: (key, now) =>
+      adminDb().runTransaction(async (transaction) => {
+        const ref = attempts().doc(key);
+        const snapshot = await transaction.get(ref);
+        const current = snapshot.exists ? (snapshot.data() as LoginAttempt) : null;
+        const { next, decision } = consumeLoginAttempt(current, now);
+        transaction.set(ref, next);
+        return decision;
+      }),
     failure: (key, now) =>
       adminDb().runTransaction(async (transaction) => {
         const ref = attempts().doc(key);

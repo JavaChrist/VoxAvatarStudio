@@ -1,0 +1,15 @@
+rules_version = '2';
+
+// Règles réellement déployées sur le projet Firebase `voxavatarstudio` (constat 9 déc. 2026).
+// Le SDK client (et l'API REST Firestore) est refusé partout, y compris
+// `mcpOauthGrants` et `mcpOauthLoginAttempts`. L'Admin SDK contourne ces règles.
+// Ne pas remplacer le catch-all par `request.auth != null` : en Firestore, un
+// `allow` plus large l'emporte (OU des règles). Toute modification = autorisation Christian.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

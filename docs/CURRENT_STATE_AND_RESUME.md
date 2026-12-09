@@ -246,7 +246,7 @@ REST historique sans `expectedUpdatedAt` : risque résiduel dans `docs/MCP_01B2.
 
 ## LOT MCP 01C — OAuth ChatGPT (en revue, non fusionné)
 
-Branche `feat/mcp-01c-oauth`, PR brouillon #8. AS intégré + limitation login Firestore, révocation d’access avant expiration, consommation atomique des codes, `securitySchemes` oauth2 par outil, isolation iss/aud Preview≠Production. Fragment de règles `firestore.mcp-oauth.rules` (non déployé). Bearer Cursor inchangés.
+Branche `feat/mcp-01c-oauth`, PR brouillon #8. Règles Firestore déployées = deny-all client (OAuth collections déjà fermées). Limitation login consommée avant Auth, y compris sous concurrence. Alias Preview : `https://vox-avatar-studio-git-feat-mcp-01c-oauth-javachrist-projects.vercel.app`. Cursor reste sur Production et Preview `feat/mcp-01b2-write`.
 
 Procédure exacte : `docs/MCP_01C.md`. Pas de WorkOS. Pas de 01D. Pas de Production. Recette ChatGPT = autorisation ultérieure.
 

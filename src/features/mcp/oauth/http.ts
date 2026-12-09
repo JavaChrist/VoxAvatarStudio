@@ -147,25 +147,16 @@ export async function completeAuthorize(
   const email = inspection.query.get("email") ?? "";
   const attemptKey = loginAttemptKey(clientIp(request), email);
   if (loginGate) {
-    const allowedNow = await loginGate.allow(attemptKey, new Date());
-    if (!allowedNow.ok) {
+    const slot = await loginGate.consume(attemptKey, new Date());
+    if (!slot.ok) {
       return Response.json(
         { error: "too_many_attempts" },
-        { status: 429, headers: jsonHeaders({ "retry-after": String(allowedNow.retryAfterS) }) },
+        { status: 429, headers: jsonHeaders({ "retry-after": String(slot.retryAfterS) }) },
       );
     }
   }
   const allowed = await verifyIdentity(email, inspection.query.get("password") ?? "");
   if (!allowed) {
-    if (loginGate) {
-      const after = await loginGate.failure(attemptKey, new Date());
-      if (!after.ok) {
-        return Response.json(
-          { error: "too_many_attempts" },
-          { status: 429, headers: jsonHeaders({ "retry-after": String(after.retryAfterS) }) },
-        );
-      }
-    }
     return Response.json({ error: "access_denied" }, { status: 401, headers: jsonHeaders() });
   }
   if (loginGate) await loginGate.success(attemptKey);

@@ -28,7 +28,13 @@ Issuer et audience = `VOX_MCP_PUBLIC_ORIGIN`. Secret OAuth **distinct** par envi
 
 ## Firestore
 
-Collections `mcpOauthGrants` et `mcpOauthLoginAttempts` : Admin SDK seulement. Codes et refresh **ne sont pas stockés** (JWT). Fragment de règles à intégrer (déploiement rules = autorisation distincte, hors pose de ce lot) : `firestore.mcp-oauth.rules`.
+Règles **déployées** (projet `voxavatarstudio`, 9 déc. 2026) : deny-all client.
+
+```
+match /{document=**} { allow read, write: if false; }
+```
+
+Aucun `allow` générique n’ouvre `mcpOauthGrants` ni `mcpOauthLoginAttempts`. L’Admin SDK contourne. **Pas de diff à déployer** pour activer OAuth. Snapshot : `firestore.rules`. Un deny dédié n’empêcherait pas un futur catch-all permissif (OU des `allow` Firestore).
 
 ## Procédure de configuration (ne pas exécuter avant validation Christian)
 
@@ -42,7 +48,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
 
 1. Coffre-fort : entrée **`VOX_MCP_OAUTH_SECRET`** étiquetée Preview / `feat/mcp-01c-oauth` (secret).
 2. Vercel : `VOX_MCP_OAUTH_SECRET` → **Preview**, branche `feat/mcp-01c-oauth` uniquement. Ne pas l’ajouter en Production.
-3. `VOX_MCP_PUBLIC_ORIGIN` : paramètre **public**, pas une entrée secrète du coffre. Valeur = URL d’alias HTTPS de la Preview PR #8, **sans** slash final (ex. `https://vox-avatar-studio-git-feat-mcp-01c-oauth-javachrist-projects.vercel.app`). Vercel Preview, même branche.
+3. `VOX_MCP_PUBLIC_ORIGIN` : paramètre **public**, pas une entrée secrète du coffre. Valeur **exacte** de l’alias Preview PR #8, **sans** slash final : `https://vox-avatar-studio-git-feat-mcp-01c-oauth-javachrist-projects.vercel.app`.
 4. Redeploy **Preview** seulement.
 5. Vérifier : `GET {PUBLIC_ORIGIN}/.well-known/oauth-authorization-server` → `issuer` identique ; Cursor Bearer inchangé ; aucun jeton collé dans un chat.
 

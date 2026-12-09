@@ -43,8 +43,20 @@ export function recordLoginFailure(current: LoginAttempt | null, now: Date): Log
   };
 }
 
+/** Réserve une tentative avant l'appel Auth : les requêtes simultanées sont sérialisées. */
+export function consumeLoginAttempt(
+  current: LoginAttempt | null,
+  now: Date,
+): { next: LoginAttempt; decision: LoginDecision } {
+  const blocked = decideLogin(current, now);
+  if (!blocked.ok) return { next: current as LoginAttempt, decision: blocked };
+  const next = recordLoginFailure(current, now);
+  return { next, decision: { ok: true } };
+}
+
 export interface LoginGate {
   allow(key: string, now: Date): Promise<LoginDecision>;
+  consume(key: string, now: Date): Promise<LoginDecision>;
   failure(key: string, now: Date): Promise<LoginDecision>;
   success(key: string): Promise<void>;
 }
@@ -59,6 +71,12 @@ export function createMemoryLoginGate(): LoginGate & { snapshot(): Map<string, L
   };
   return {
     allow: (key, now) => serial(() => decideLogin(attempts.get(key) ?? null, now)),
+    consume: (key, now) =>
+      serial(() => {
+        const { next, decision } = consumeLoginAttempt(attempts.get(key) ?? null, now);
+        attempts.set(key, next);
+        return decision;
+      }),
     failure: (key, now) =>
       serial(() => {
         const next = recordLoginFailure(attempts.get(key) ?? null, now);
