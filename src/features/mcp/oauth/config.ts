@@ -27,11 +27,23 @@ export function oauthGrantorUid(): string | null {
   return uid || null;
 }
 
+/** Origine https sans chemin, query ni fragment (un lien ChatGPT collé ne doit pas polluer l'issuer). */
+export function canonicalPublicOrigin(value: string): string | null {
+  try {
+    const url = new URL(value.includes("://") ? value : `https://${value}`);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    if (!url.hostname) return null;
+    return `${url.protocol}//${url.host}`;
+  } catch {
+    return null;
+  }
+}
+
 export function mcpPublicOrigin(request: Request): string {
-  const configured = process.env.VOX_MCP_PUBLIC_ORIGIN?.trim().replace(/\/$/, "");
+  const configured = canonicalPublicOrigin(process.env.VOX_MCP_PUBLIC_ORIGIN?.trim() ?? "");
   if (configured) return configured;
-  const vercel = process.env.VERCEL_URL?.trim().replace(/^https?:\/\//, "");
-  if (vercel) return `https://${vercel}`;
+  const vercel = canonicalPublicOrigin(process.env.VERCEL_URL?.trim() ?? "");
+  if (vercel) return vercel;
   return new URL(request.url).origin;
 }
 
@@ -41,10 +53,12 @@ export function mcpResourceUrl(origin: string): string {
 
 export function canonicalResource(value: string, origin: string): string | null {
   const expected = mcpResourceUrl(origin);
+  const cleaned = canonicalPublicOrigin(value);
+  if (!cleaned) return null;
   try {
     const url = new URL(value);
-    url.hash = "";
-    const normalized = url.toString().replace(/\/$/, "");
+    const path = url.pathname.replace(/\/$/, "") || "";
+    const normalized = `${cleaned}${path}`;
     if (normalized.toLowerCase() === expected.toLowerCase()) return expected;
     return null;
   } catch {

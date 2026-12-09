@@ -1,6 +1,6 @@
 # VoxAvatar Studio — état et reprise
 
-Dernière mise à jour : 9 décembre 2026, LOT MCP 01C **durcissement sécurité** sur PR #8 (Preview seulement). Recette ChatGPT Production **non autorisée**. Aucun secret OAuth créé. Noms `VOX_MCP_OAUTH_SECRET` et `VOX_MCP_PUBLIC_ORIGIN` validés par Léo.
+Dernière mise à jour : 9 décembre 2026, LOT MCP 01C **recette Preview** sur PR #8. Issuer OAuth ignore les query ChatGPT. Pas de fusion ni Production. Recette ChatGPT Production **non autorisée**.
 
 ## Décisions retenues (LOT 00, validées par Léo, en attente de Christian)
 
@@ -246,7 +246,7 @@ REST historique sans `expectedUpdatedAt` : risque résiduel dans `docs/MCP_01B2.
 
 ## LOT MCP 01C — OAuth ChatGPT (en revue, non fusionné)
 
-Branche `feat/mcp-01c-oauth`, PR brouillon #8. Règles Firestore déployées = deny-all client (OAuth collections déjà fermées). Limitation login consommée avant Auth, y compris sous concurrence. Alias Preview : `https://vox-avatar-studio-git-feat-mcp-01c-oauth-javachrist-projects.vercel.app`. Cursor reste sur Production et Preview `feat/mcp-01b2-write`.
+Branche `feat/mcp-01c-oauth`, PR brouillon #8. Recette Preview en cours : six variables MCP posées par Christian ; `VOX_MCP_PUBLIC_ORIGIN` doit rester sans query (le code ignore `utm_source`). Cursor Production + Preview 01B.2 non régressés. Pas d’OAuth Production.
 
 Procédure exacte : `docs/MCP_01C.md`. Pas de WorkOS. Pas de 01D. Pas de Production. Recette ChatGPT = autorisation ultérieure.
 
