@@ -56,7 +56,7 @@ export function consumeAuthorizationCode(
       : { ...current, revoked: true, revokedAt: at, revokedReason: "rejeu" };
     return { write: current.revoked ? null : grant, outcome: { ok: false, reason: "rejeu" } };
   }
-  const grant: OauthGrant = {
+  const grant = grantForPersistence({
     id: input.id,
     ...input.seed,
     rotation: 1,
@@ -65,13 +65,33 @@ export function consumeAuthorizationCode(
     origin: "code",
     createdAt: at,
     revoked: Boolean(input.reject),
-    revokedAt: input.reject ? at : undefined,
-    revokedReason: input.reject ? "rejeu" : undefined,
-  };
+    ...(input.reject ? { revokedAt: at, revokedReason: "rejeu" as const } : {}),
+  });
   if (input.reject) {
     return { write: grant, outcome: { ok: false, reason: "rejeu" } };
   }
   return { write: grant, outcome: { ok: true, grant, rotation: grant.rotation } };
+}
+
+/** Firestore refuse `undefined`. Les champs optionnels ne sont posés que s’ils ont une valeur. */
+export function grantForPersistence(grant: OauthGrant): OauthGrant {
+  const next: OauthGrant = {
+    id: grant.id,
+    ownerUid: grant.ownerUid,
+    clientId: grant.clientId,
+    clientName: grant.clientName,
+    redirectHost: grant.redirectHost,
+    scopes: grant.scopes,
+    rotation: grant.rotation,
+    previousRotation: grant.previousRotation,
+    rotatedAt: grant.rotatedAt,
+    origin: grant.origin,
+    createdAt: grant.createdAt,
+    revoked: grant.revoked,
+  };
+  if (grant.revokedAt) next.revokedAt = grant.revokedAt;
+  if (grant.revokedReason) next.revokedReason = grant.revokedReason;
+  return next;
 }
 
 export function advanceRefresh(
@@ -118,13 +138,13 @@ export function createMemoryGrantStore(): GrantStore & { snapshot(): OauthGrant[
     consumeCode: (input) =>
       serial(() => {
         const { write, outcome } = consumeAuthorizationCode(grants.get(input.id) ?? null, input);
-        if (write) grants.set(write.id, structuredClone(write));
+        if (write) grants.set(write.id, structuredClone(grantForPersistence(write)));
         return outcome;
       }),
     refresh: (input) =>
       serial(() => {
         const { write, outcome } = advanceRefresh(grants.get(input.id) ?? null, input);
-        if (write) grants.set(write.id, structuredClone(write));
+        if (write) grants.set(write.id, structuredClone(grantForPersistence(write)));
         return outcome;
       }),
     active: async (id, ownerUid) => {

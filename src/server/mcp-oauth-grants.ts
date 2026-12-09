@@ -1,5 +1,11 @@
 import "server-only";
-import { advanceRefresh, consumeAuthorizationCode, type GrantStore, type OauthGrant } from "@/features/mcp/oauth/grants";
+import {
+  advanceRefresh,
+  consumeAuthorizationCode,
+  grantForPersistence,
+  type GrantStore,
+  type OauthGrant,
+} from "@/features/mcp/oauth/grants";
 import { oauthGrantorUid } from "@/features/mcp/oauth/config";
 import { adminDb } from "./firebase-admin";
 
@@ -21,7 +27,7 @@ export function firestoreGrantStore(): GrantStore {
           return { ok: false, reason: "absente" as const };
         }
         const { write, outcome } = consumeAuthorizationCode(current, input);
-        if (write) transaction.set(ref, write);
+        if (write) transaction.set(ref, grantForPersistence(write));
         return outcome;
       }),
     refresh: (input) =>
@@ -33,7 +39,7 @@ export function firestoreGrantStore(): GrantStore {
           return { ok: false, reason: "absente" as const };
         }
         const { write, outcome } = advanceRefresh(current, input);
-        if (write) transaction.set(ref, write);
+        if (write) transaction.set(ref, grantForPersistence(write));
         return outcome;
       }),
     active: async (id, uid) => {

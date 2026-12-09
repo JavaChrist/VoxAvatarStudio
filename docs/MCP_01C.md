@@ -34,7 +34,7 @@ Règles **déployées** (projet `voxavatarstudio`, 9 déc. 2026) : deny-all clie
 match /{document=**} { allow read, write: if false; }
 ```
 
-Aucun `allow` générique n’ouvre `mcpOauthGrants` ni `mcpOauthLoginAttempts`. L’Admin SDK contourne. **Pas de diff à déployer** pour activer OAuth. Snapshot : `firestore.rules`. Un deny dédié n’empêcherait pas un futur catch-all permissif (OU des `allow` Firestore).
+Aucun `allow` générique n’ouvre `mcpOauthGrants` ni `mcpOauthLoginAttempts`. L’Admin SDK contourne. Les documents grant n’incluent pas de champs `undefined` (`revokedAt` / `revokedReason` seulement si révoqué). **Pas de diff de règles à déployer** pour activer OAuth. Snapshot : `firestore.rules`. Un deny dédié n’empêcherait pas un futur catch-all permissif (OU des `allow` Firestore).
 
 ## Procédure de configuration (ne pas exécuter avant validation Christian)
 

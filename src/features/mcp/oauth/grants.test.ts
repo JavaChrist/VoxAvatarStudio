@@ -60,12 +60,30 @@ describe("autorisations OAuth", () => {
     assert.equal(await store.active(id, "owner"), false);
   });
 
+  it("n'écrit aucun champ undefined (compatible Firestore)", async () => {
+    const store = createMemoryGrantStore();
+    const id = grantIdFor("c", "jti-firestore");
+    const opened = await store.consumeCode({ id, seed, now: new Date("2026-12-09T18:00:00.000Z") });
+    assert.equal(opened.ok, true);
+    const grant = store.snapshot()[0];
+    assert.ok(grant);
+    assert.equal(Object.values(grant).some((value) => value === undefined), false);
+    assert.equal("revokedAt" in grant, false);
+    assert.equal("revokedReason" in grant, false);
+    JSON.parse(JSON.stringify(grant));
+  });
+
   it("invalide le grant si le PKCE est rejeté à la consommation", async () => {
     const store = createMemoryGrantStore();
     const id = grantIdFor("c", "jti-pkce");
     const rejected = await store.consumeCode({ id, seed, now: new Date(), reject: true });
     assert.equal(rejected.ok, false);
     assert.equal(await store.active(id, "owner"), false);
+    const grant = store.snapshot()[0];
+    assert.ok(grant);
+    assert.equal(grant.revoked, true);
+    assert.ok(grant.revokedAt);
+    assert.equal(Object.values(grant).some((value) => value === undefined), false);
   });
 
   it("fait tourner deux refresh simultanés sans double émission hors grâce", async () => {
