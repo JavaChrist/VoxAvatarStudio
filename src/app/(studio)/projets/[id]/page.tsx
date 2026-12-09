@@ -119,14 +119,15 @@ export default async function ProjectPage({ params }: Props) {
 
       <ProjectSettings
         projectId={project.id}
+        updatedAt={project.updatedAt}
         input={{ topic: project.topic, notes: project.notes, tone: project.tone, formats: project.formats, duration: project.duration }}
         createdOn={formatDate(project.createdAt)}
         hasScript={!!project.script}
       />
 
-      <ScriptEditor projectId={project.id} initialScript={project.script} />
+      <ScriptEditor projectId={project.id} updatedAt={project.updatedAt} initialScript={project.script} />
       <VoicePanel projectId={project.id} script={project.script} initialVoice={project.voice} />
-      <CharacterPanel projectId={project.id} appearance={project.appearance} avatars={project.avatars} />
+      <CharacterPanel projectId={project.id} updatedAt={project.updatedAt} appearance={project.appearance} avatars={project.avatars} />
       <VideoPanel projectId={project.id} formats={project.formats} script={project.script} voice={project.voice} appearance={project.appearance} animationPrompt={project.animationPrompt} initialAvatars={project.avatars} />
       <InsertsPanel projectId={project.id} script={project.script} voice={project.voice} initialInserts={inserts} />
       <RenderPanel projectId={project.id} formats={project.formats} voice={project.voice} appearance={project.appearance} animationPrompt={project.animationPrompt} avatars={project.avatars} initialRenders={project.renders} initialTransparent={project.transparentRenders} initialLibrary={project.renderLibrary} showTitle={project.showTitle} showCaptions={project.showCaptions} signatures={signatures} backgrounds={backgrounds} music={music} initialOverride={initialOverride} />

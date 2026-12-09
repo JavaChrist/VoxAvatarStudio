@@ -10,8 +10,7 @@ import { inputClass } from "@/ui/fields";
 import { Select } from "@/ui/Select";
 import { buttonSecondary } from "@/ui/buttons";
 
-const CATEGORIES: { id: "all" | MediaCategory; label: string }[] = [
-  { id: "all", label: "Tous" },
+const CATEGORIES: { id: MediaCategory; label: string }[] = [
   { id: "import", label: "Importés" },
   { id: "render", label: "Rendus" },
   { id: "avatar", label: "Avatars" },
@@ -93,7 +92,7 @@ export function MontageLibraryPanel({
   onCollapse?: () => void;
 }) {
   const [query, setQuery] = useState("");
-  const [category, setCategory] = useState<(typeof CATEGORIES)[number]["id"]>("all");
+  const [category, setCategory] = useState<(typeof CATEGORIES)[number]["id"]>("import");
   const [origin, setOrigin] = useState<"all" | "current" | "others">("all");
   const [open, setOpen] = useState<Record<string, boolean>>(() => {
     const next: Record<string, boolean> = {};

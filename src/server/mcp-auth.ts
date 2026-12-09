@@ -1,5 +1,6 @@
 import "server-only";
 import { mcpOriginAllowed, parseAllowedOrigins } from "@/features/mcp/origin";
+import { parseMcpScopes, READ_WRITE_SCOPES } from "@/features/mcp/scopes";
 import { MCP_SCOPE, type McpScope } from "@/features/mcp/tools";
 import { mcpAndRestSecretsConflict, mcpRevokedFlag, tokensMatch } from "@/features/mcp/token";
 import { bearerToken } from "./api-token";
@@ -7,17 +8,42 @@ import { allowedEmails } from "./env";
 import { adminAuth } from "./firebase-admin";
 import type { McpIdentity } from "./mcp-context";
 
-export function looksLikeMcpToken(token: string): boolean {
+export function looksLikePrimaryMcpToken(token: string): boolean {
   const expected = process.env.VOX_MCP_TOKEN?.trim();
   if (!expected) return false;
   return tokensMatch(token, expected);
 }
 
+export function looksLikeWriteMcpToken(token: string): boolean {
+  const expected = process.env.VOX_MCP_WRITE_TOKEN?.trim();
+  if (!expected) return false;
+  return tokensMatch(token, expected);
+}
+
+export function looksLikeMcpToken(token: string): boolean {
+  return looksLikePrimaryMcpToken(token) || looksLikeWriteMcpToken(token);
+}
+
+function secretsConflict(): boolean {
+  const rest = process.env.VOX_API_TOKEN;
+  const primary = process.env.VOX_MCP_TOKEN;
+  const write = process.env.VOX_MCP_WRITE_TOKEN;
+  if (mcpAndRestSecretsConflict(primary, rest)) return true;
+  if (mcpAndRestSecretsConflict(write, rest)) return true;
+  if (mcpAndRestSecretsConflict(primary, write)) return true;
+  return false;
+}
+
 export function isConfiguredMcpToken(token: string): boolean {
   if (!looksLikeMcpToken(token)) return false;
-  if (mcpAndRestSecretsConflict(process.env.VOX_MCP_TOKEN, process.env.VOX_API_TOKEN)) return false;
+  if (secretsConflict()) return false;
   if (mcpRevokedFlag(process.env.VOX_MCP_REVOKED)) return false;
   return true;
+}
+
+function scopesForToken(token: string): McpScope[] {
+  if (looksLikeWriteMcpToken(token)) return [...READ_WRITE_SCOPES];
+  return parseMcpScopes(process.env.VOX_MCP_SCOPES);
 }
 
 export async function resolveMcpIdentity(token: string): Promise<McpIdentity | null> {
@@ -29,7 +55,7 @@ export async function resolveMcpIdentity(token: string): Promise<McpIdentity | n
     const user = await adminAuth().getUser(uid);
     const email = user.email?.toLowerCase();
     if (user.disabled || !email || !allowedEmails().has(email)) return null;
-    const scopes: McpScope[] = [MCP_SCOPE.read];
+    const scopes = scopesForToken(token);
     return { uid, email, assistantId, scopes };
   } catch {
     return null;

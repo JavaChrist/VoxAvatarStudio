@@ -1,7 +1,7 @@
 import "server-only";
 import { createMcpHandler } from "mcp-handler";
 import { z } from "zod";
-import { MCP_READ_TOOLS } from "@/features/mcp/tools";
+import { MCP_READ_TOOLS, MCP_WRITE_TOOLS } from "@/features/mcp/tools";
 import {
   toolGetGenerationStatus,
   toolGetProject,
@@ -13,15 +13,32 @@ import {
   toolListOutfits,
   toolListProjects,
 } from "./mcp-read";
+import {
+  toolAddClip,
+  toolArchiveProject,
+  toolCreateFolder,
+  toolCreateProject,
+  toolMoveClip,
+  toolRemoveClip,
+  toolUpdateAppearance,
+  toolUpdateClip,
+  toolUpdateFolder,
+  toolUpdateProject,
+  toolUpdateScript,
+  toolUpdateTimeline,
+} from "./mcp-write";
 
 const projectId = z.string().regex(/^[A-Za-z0-9]{1,64}$/);
+const iso = z.string().min(10);
 const page = {
   limit: z.number().int().optional(),
   cursor: z.string().max(16).optional(),
 };
+const opId = z.string().regex(/^[A-Za-z0-9._:-]{8,128}$/);
 
-export const mcpHttpHandler = createMcpHandler(
-  (server) => {
+type ToolHost = { registerTool: (...args: unknown[]) => unknown };
+
+function registerRead(server: ToolHost) {
     server.registerTool(
       "list_projects",
       {
@@ -34,7 +51,7 @@ export const mcpHttpHandler = createMcpHandler(
           ...page,
         }),
       },
-      async (args) => toolListProjects(args),
+      async (args: never) => toolListProjects(args),
     );
     server.registerTool(
       "get_project",
@@ -43,7 +60,7 @@ export const mcpHttpHandler = createMcpHandler(
         description: "Fiche et statuts d'un projet du compte. Pas d'URLs signées.",
         inputSchema: z.object({ projectId }),
       },
-      async (args) => toolGetProject(args),
+      async (args: never) => toolGetProject(args),
     );
     server.registerTool(
       "list_folders",
@@ -52,7 +69,7 @@ export const mcpHttpHandler = createMcpHandler(
         description: "Arbre des dossiers du compte.",
         inputSchema: z.object(page),
       },
-      async (args) => toolListFolders(args),
+      async (args: never) => toolListFolders(args),
     );
     server.registerTool(
       "list_media",
@@ -61,7 +78,7 @@ export const mcpHttpHandler = createMcpHandler(
         description: "Bibliothèque du compte, sans URL signée. projectId pose un contexte (404 si étranger) et ne filtre pas la liste.",
         inputSchema: z.object({ projectId: projectId.optional(), ...page }),
       },
-      async (args) => toolListMedia(args),
+      async (args: never) => toolListMedia(args),
     );
     server.registerTool(
       "get_timeline",
@@ -70,7 +87,7 @@ export const mcpHttpHandler = createMcpHandler(
         description: "Timeline v1/v2 ou absente.",
         inputSchema: z.object({ projectId }),
       },
-      async (args) => toolGetTimeline(args),
+      async (args: never) => toolGetTimeline(args),
     );
     server.registerTool(
       "list_exports",
@@ -79,7 +96,7 @@ export const mcpHttpHandler = createMcpHandler(
         description: "Présence des rendus, sans URL signée.",
         inputSchema: z.object({ projectId, ...page }),
       },
-      async (args) => toolListExports(args),
+      async (args: never) => toolListExports(args),
     );
     server.registerTool(
       "get_generation_status",
@@ -91,7 +108,7 @@ export const mcpHttpHandler = createMcpHandler(
           kind: z.enum(["script", "voice", "avatar", "render", "all"]).optional(),
         }),
       },
-      async (args) => toolGetGenerationStatus(args),
+      async (args: never) => toolGetGenerationStatus(args),
     );
     server.registerTool(
       "get_project_capabilities",
@@ -100,7 +117,7 @@ export const mcpHttpHandler = createMcpHandler(
         description: "Type short ou montage, formats Kling vs composition, drapeaux sous-titres.",
         inputSchema: z.object({ projectId }),
       },
-      async (args) => toolGetProjectCapabilities(args),
+      async (args: never) => toolGetProjectCapabilities(args),
     );
     server.registerTool(
       "list_outfits",
@@ -112,9 +129,195 @@ export const mcpHttpHandler = createMcpHandler(
       async () => toolListOutfits(),
     );
     void MCP_READ_TOOLS;
-  },
-  {
-    serverInfo: { name: "vox-avatar-studio", version: "0.1.0" },
-    verboseLogs: false,
-  },
-);
+}
+
+function registerWrite(server: ToolHost) {
+  server.registerTool(
+    "create_project",
+    {
+      title: "Créer un projet",
+      description: "Crée un short ou un montage. Idempotent via clientOperationId. Aucune génération.",
+      inputSchema: z.object({
+        clientOperationId: opId,
+        kind: z.enum(["short", "montage"]).optional(),
+        topic: z.string(),
+        notes: z.string().optional(),
+        folderId: projectId.nullable().optional(),
+        compositionFormat: z.string().optional(),
+        tone: z.string().optional(),
+        duration: z.string().optional(),
+      }),
+    },
+    async (args: never) => toolCreateProject(args as never),
+  );
+  server.registerTool(
+    "update_project",
+    {
+      title: "Modifier un projet",
+      description: "Notes, ton, durée, options de montage, dossier. expectedUpdatedAt obligatoire.",
+      inputSchema: z.object({
+        projectId,
+        expectedUpdatedAt: iso,
+        notes: z.string().optional(),
+        tone: z.string().optional(),
+        duration: z.string().optional(),
+        showTitle: z.boolean().optional(),
+        showCaptions: z.boolean().optional(),
+        animationPrompt: z.string().optional(),
+        folderId: projectId.nullable().optional(),
+      }),
+    },
+    async (args: never) => toolUpdateProject(args as never),
+  );
+  server.registerTool(
+    "create_folder",
+    {
+      title: "Créer un dossier",
+      description: "Crée un dossier. Idempotent via clientOperationId. Pas de suppression.",
+      inputSchema: z.object({
+        clientOperationId: opId,
+        name: z.string(),
+        parentId: projectId.nullable().optional(),
+      }),
+    },
+    async (args: never) => toolCreateFolder(args),
+  );
+  server.registerTool(
+    "update_folder",
+    {
+      title: "Renommer ou déplacer un dossier",
+      description: "Renomme ou déplace un dossier. expectedUpdatedAt obligatoire.",
+      inputSchema: z.object({
+        folderId: projectId,
+        expectedUpdatedAt: iso,
+        name: z.string().optional(),
+        parentId: projectId.nullable().optional(),
+      }),
+    },
+    async (args: never) => toolUpdateFolder(args),
+  );
+  server.registerTool(
+    "archive_project",
+    {
+      title: "Archiver ou restaurer un projet",
+      description: "Archive ou désarchive. Pas de suppression définitive.",
+      inputSchema: z.object({
+        projectId,
+        expectedUpdatedAt: iso,
+        archived: z.boolean(),
+      }),
+    },
+    async (args: never) => toolArchiveProject(args),
+  );
+  server.registerTool(
+    "update_script",
+    {
+      title: "Écrire le script manuellement",
+      description: "Script manuel (model=manual). N'appelle pas Claude.",
+      inputSchema: z.object({
+        projectId,
+        expectedUpdatedAt: iso,
+        title: z.string(),
+        scenes: z.array(
+          z.object({
+            spokenText: z.string(),
+            visualIntent: z.string(),
+            shot: z.string().optional(),
+          }),
+        ),
+      }),
+    },
+    async (args: never) => toolUpdateScript(args),
+  );
+  server.registerTool(
+    "update_appearance",
+    {
+      title: "Choisir tenue et pose",
+      description: "Tenues et poses existantes. Ne lance pas Kling.",
+      inputSchema: z.object({
+        projectId,
+        expectedUpdatedAt: iso,
+        outfit: z.string(),
+        pose: z.enum(["standing", "seated"]),
+      }),
+    },
+    async (args: never) => toolUpdateAppearance(args),
+  );
+  server.registerTool(
+    "update_timeline",
+    {
+      title: "Enregistrer la timeline",
+      description: "Remplace la timeline v2. Médias déjà déclarés seulement.",
+      inputSchema: z.object({
+        projectId,
+        expectedUpdatedAt: iso,
+        timeline: z.unknown(),
+      }),
+    },
+    async (args: never) => toolUpdateTimeline(args),
+  );
+  server.registerTool(
+    "add_clip",
+    {
+      title: "Ajouter un clip",
+      description: "Ajoute un clip sur médias déclarés. expectedUpdatedAt obligatoire.",
+      inputSchema: z.object({
+        projectId,
+        expectedUpdatedAt: iso,
+        clip: z.unknown(),
+      }),
+    },
+    async (args: never) => toolAddClip(args),
+  );
+  server.registerTool(
+    "update_clip",
+    {
+      title: "Modifier un clip",
+      description: "Modifie un clip existant sans génération.",
+      inputSchema: z.object({
+        projectId,
+        expectedUpdatedAt: iso,
+        clipId: z.string(),
+        clip: z.unknown(),
+      }),
+    },
+    async (args: never) => toolUpdateClip(args),
+  );
+  server.registerTool(
+    "move_clip",
+    {
+      title: "Déplacer un clip",
+      description: "Change le début d'un clip sur la timeline.",
+      inputSchema: z.object({
+        projectId,
+        expectedUpdatedAt: iso,
+        clipId: z.string(),
+        start: z.number(),
+      }),
+    },
+    async (args: never) => toolMoveClip(args),
+  );
+  server.registerTool(
+    "remove_clip",
+    {
+      title: "Retirer un clip",
+      description: "Retire un clip de la timeline, sans supprimer le média.",
+      inputSchema: z.object({
+        projectId,
+        expectedUpdatedAt: iso,
+        clipId: z.string(),
+      }),
+    },
+    async (args: never) => toolRemoveClip(args),
+  );
+  void MCP_WRITE_TOOLS;
+}
+
+const serverInfo = { serverInfo: { name: "vox-avatar-studio", version: "0.1.0" }, verboseLogs: false as const };
+
+export const mcpReadHandler = createMcpHandler((server) => registerRead(server as ToolHost), serverInfo);
+export const mcpWriteHandler = createMcpHandler((server) => {
+  registerRead(server as ToolHost);
+  registerWrite(server as ToolHost);
+}, serverInfo);
+export const mcpHttpHandler = mcpWriteHandler;

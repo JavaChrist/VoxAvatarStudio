@@ -73,8 +73,16 @@ export async function listFolders(uid: string): Promise<Folder[]> {
 }
 
 /** Crée un dossier à la racine ou sous un parent du même compte. */
-export async function createFolder(uid: string, rawName: unknown, parentId: string | null): Promise<Folder> {
-  const ref = folders().doc();
+export async function createFolder(uid: string, rawName: unknown, parentId: string | null, id?: string): Promise<Folder> {
+  const ref = id ? folders().doc(id) : folders().doc();
+  if (id) {
+    const snapshot = await ref.get();
+    if (snapshot.exists) {
+      const existing = toFolder(snapshot);
+      if (existing && existing.ownerUid === uid) return existing;
+      throw new FolderActionError("conflict", "Identifiant déjà pris.");
+    }
+  }
   await adminDb().runTransaction(async (transaction) => {
     const snapshot = await transaction.get(folders().where("ownerUid", "==", uid));
     const existing = snapshot.docs.flatMap((doc) => {
@@ -109,6 +117,7 @@ export async function updateFolder(
   uid: string,
   id: string,
   patch: { name?: unknown; parentId?: string | null },
+  expectedUpdatedAt?: string,
 ): Promise<Folder> {
   const ref = folders().doc(id);
   await adminDb().runTransaction(async (transaction) => {
@@ -119,6 +128,12 @@ export async function updateFolder(
     });
     const seen = direct.exists ? toOwned(direct) : null;
     const foldersForPlan = seen && seen.ownerUid !== uid ? [seen, ...own] : own;
+    if (expectedUpdatedAt) {
+      const current = direct.exists ? toFolder(direct) : null;
+      if (!current || current.updatedAt !== expectedUpdatedAt) {
+        throw new FolderActionError("conflict", "Ce dossier a été modifié ailleurs.");
+      }
+    }
     const plan = planFolderUpdate(uid, id, patch, foldersForPlan);
     if (!plan.ok) throw new FolderActionError(plan.error, plan.message);
     if (plan.writes === 0 || !seen) return;

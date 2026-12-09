@@ -16,6 +16,7 @@ const APPEARANCE_ERRORS: Record<string, string> = {
   pose_unavailable: "Cette tenue n'existe pas dans cette pose.",
   video_in_progress: "Une vidéo de Chris est en cours. Attends qu'elle soit terminée pour changer de tenue.",
   not_found: "Ce projet n'existe plus.",
+  conflict: "Le projet a été modifié ailleurs. Recharge la page puis choisis à nouveau la tenue.",
 };
 
 const card =
@@ -23,6 +24,7 @@ const card =
 
 interface Props {
   projectId: string;
+  updatedAt: string;
   /** Tenue et pose du projet ; null : projet neuf, la carte est vide. */
   appearance: Appearance | null;
   avatars: AvatarVideos;
@@ -32,7 +34,7 @@ interface Props {
  * Tenue et pose de Chris pour ce projet : une seule carte, qui ouvre le choix.
  * Gratuit, mais une vidéo de Chris faite avec une autre apparence est à refaire.
  */
-export function CharacterPanel({ projectId, appearance, avatars }: Props) {
+export function CharacterPanel({ projectId, updatedAt, appearance, avatars }: Props) {
   const router = useRouter();
   const modal = useModal();
   const [open, setOpen] = useState(false);
@@ -71,7 +73,7 @@ export function CharacterPanel({ projectId, appearance, avatars }: Props) {
       const response = await fetch(`/api/projects/${projectId}/appearance`, {
         method: "PUT",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(next),
+        body: JSON.stringify({ ...next, expectedUpdatedAt: updatedAt }),
       });
       if (response.status === 401) {
         router.replace("/connexion");

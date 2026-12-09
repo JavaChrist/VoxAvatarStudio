@@ -1,6 +1,6 @@
 # VoxAvatar Studio — état et reprise
 
-Dernière mise à jour : 9 décembre 2026, LOT MCP 01A clôturé (cadrage validé par Christian). LOT MCP 01B.1 en cours sur `feat/mcp-01b1-read` (Preview seulement). Production inchangée : `/version.json` = `28872b8` (docs 01D), merge 01D `f0203dc`. Réserve sous-titres inchangée. Motion Control n'est pas commencé.
+Dernière mise à jour : 9 décembre 2026, LOT MCP 01B.2 **fusion en cours**. Les quatre variables Production MCP sont de nouveau présentes (`VOX_MCP_TOKEN`, `VOX_MCP_WRITE_TOKEN`, `VOX_MCP_UID`, `VOX_MCP_ASSISTANT_ID`). Pas de `VOX_MCP_SCOPES` write. 01C non commencé.
 
 ## Décisions retenues (LOT 00, validées par Léo, en attente de Christian)
 
@@ -230,6 +230,14 @@ Procédure : `docs/MCP_01B1.md`. Cursor Production : `docs/mcp-cursor.example.js
 
 Retour arrière : redéployer `28872b8cf766204c296c24b572880bf0b8934321` (état 01D).
 
+## LOT MCP 01B.2 — écriture (fusion)
+
+Branche `feat/mcp-01b2-write`. PR [#6](https://github.com/JavaChrist/VoxAvatarStudio/pull/6). Contrôles locaux : 172 tests, lint, TypeScript, `check:secrets`, build OK. Concurrence Studio/MCP : `conflict` sur `XUrigTUkgkYBcpVnh18A`, titre « Test concurrence Christian » conservé.
+
+Christian a restauré `VOX_MCP_TOKEN` et `VOX_MCP_WRITE_TOKEN` Production (coffre-fort). Présence des quatre variables MCP confirmée par `vercel env ls production`. Les valeurs chiffrées ne sont pas relues en local. Séparation : jeton lecture Cursor Production ≠ jeton Preview write ≠ `VOX_API_TOKEN` (empreintes). `VOX_MCP_SCOPES` absent en Production (lecture seule sur le jeton principal).
+
+Menu Importer : « Tous » retiré, défaut « Importés ». REST sans `expectedUpdatedAt` : risque résiduel dans `docs/MCP_01B2.md`. 01C non commencé.
+
 ## Suite
 
-MCP 01B.1 clôturé. **01B.2 non commencé** (écriture `mcp.write`, sans dépense). Recette réelle des sous-titres du Studio encore à faire. Motion Control n'est pas commencé.
+MCP 01B.2 : fusion et recette Production. 01C non commencé. Recette réelle des sous-titres du Studio encore à faire. Motion Control n'est pas commencé.
