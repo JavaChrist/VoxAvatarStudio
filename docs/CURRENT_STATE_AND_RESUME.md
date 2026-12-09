@@ -1,6 +1,6 @@
 # VoxAvatar Studio — état et reprise
 
-Dernière mise à jour : 9 décembre 2026, LOT MCP 01B.1 clôturé (PR #5, Production `2593387`). LOT MCP 01B.2 en cours sur `feat/mcp-01b2-write` (Preview seulement, pas de fusion). Production inchangée : lecture MCP uniquement. Réserve sous-titres inchangée. Motion Control n'est pas commencé.
+Dernière mise à jour : 9 décembre 2026, LOT MCP 01B.2 **prêt à fusionner, fusion interrompue**. PR brouillon #6 (`9962da1`). Production actuelle `2593387` (01B.1 lecture). Le tableau Vercel **Production n’a plus `VOX_MCP_TOKEN`** (seulement `VOX_MCP_UID` et `VOX_MCP_ASSISTANT_ID`) : un nouveau déploiement casserait `/api/mcp`. Recette Preview et concurrence Studio/MCP OK. 01C non commencé.
 
 ## Décisions retenues (LOT 00, validées par Léo, en attente de Christian)
 
@@ -230,12 +230,16 @@ Procédure : `docs/MCP_01B1.md`. Cursor Production : `docs/mcp-cursor.example.js
 
 Retour arrière : redéployer `28872b8cf766204c296c24b572880bf0b8934321` (état 01D).
 
-## LOT MCP 01B.2 — écriture (en cours, Preview)
+## LOT MCP 01B.2 — écriture (fusion interrompue)
 
-Branche `feat/mcp-01b2-write`. PR brouillon [#6](https://github.com/JavaChrist/VoxAvatarStudio/pull/6). Preview : `https://vox-avatar-studio-git-feat-mcp-01b2-write-javachrist-projects.vercel.app`. **Pas de fusion, Production inchangée** (`2593387`, lecture seule).
+Branche `feat/mcp-01b2-write`. PR brouillon [#6](https://github.com/JavaChrist/VoxAvatarStudio/pull/6), HEAD `9962da1`. Preview Ready. Contrôles locaux : 172 tests, lint, TypeScript, `check:secrets`, build OK. Concurrence Studio/MCP : `conflict` sur `XUrigTUkgkYBcpVnh18A`, titre « Test concurrence Christian » conservé.
 
-Correctifs Léo : idempotence **atomique** (transaction `mcpIdempotency` + id déterministe), empreinte de contenu (`idempotency_conflict`), isolation uid/assistant/outil. REST sans `expectedUpdatedAt` documenté, rétrocompatibilité conservée. Recette visuelle : apparence projet ≠ pixels du clip réutilisé ; pas de recadrage MCP. Procédure : `docs/MCP_01B2.md`. Attente validation Christian et Léo.
+**Blocage Production :** `vercel env pull production` ne contient pas `VOX_MCP_TOKEN` ni `VOX_MCP_WRITE_TOKEN`. Le déploiement actuel (`2593387`) sert encore la lecture MCP. Fusionner maintenant redéploierait sans jeton lecture.
+
+Avant fusion : Christian replace `VOX_MCP_TOKEN` en Production (le même que le connecteur Cursor Production, ≥ 32 caractères, ≠ REST, ≠ Preview) **sans le coller dans le chat**, puis ajoute `VOX_MCP_WRITE_TOKEN` Production distinct. Ensuite : fusion PR #6, recette 21 outils, archive des projets `MCP-01B2-*` (pas de suppression).
+
+Menu Importer : « Tous » retiré, défaut « Importés » (`MontageLibraryPanel.tsx` dans la PR). REST sans `expectedUpdatedAt` : risque résiduel documenté dans `docs/MCP_01B2.md`. 01C non commencé.
 
 ## Suite
 
-MCP 01B.2 en Preview (PR #6 brouillon), fusion après validation Christian et Léo. 01C non commencé. Recette réelle des sous-titres du Studio encore à faire. Motion Control n'est pas commencé.
+MCP 01B.2 : fusion **suspendue** tant que `VOX_MCP_TOKEN` n’est pas de nouveau en Production. 01C non commencé. Recette réelle des sous-titres du Studio encore à faire. Motion Control n'est pas commencé.
