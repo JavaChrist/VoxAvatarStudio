@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 import { createHash } from "node:crypto";
 import { authorizationMetadata, oauthWwwAuthenticate, protectedResourceMetadata } from "./metadata.ts";
 import { createMemoryGrantStore } from "./grants.ts";
-import { completeAuthorize, inspectAuthorize, issueToken, registerClient, revokeToken } from "./http.ts";
+import { authorizationCallbackUrl, completeAuthorize, inspectAuthorize, issueToken, registerClient, revokeToken } from "./http.ts";
 import { signHs256Jwt } from "./crypto.ts";
 import { pkceMatches } from "./crypto.ts";
 import { createMemoryLoginGate } from "./login.ts";
@@ -327,6 +327,83 @@ describe("jeton d'accès", () => {
     assert.equal(revoked.status, 200);
     assert.equal(await grants.active(claims.grantId, UID), false);
     assert.ok(readAccessToken(SECRET, ORIGIN, tokens.access_token, RESOURCE, UID));
+  });
+});
+
+describe("redirection après autorisation", () => {
+  async function authorize(redirectUri: string, accept?: string) {
+    const clientId = await register(redirectUri);
+    const headers: Record<string, string> = { "content-type": "application/x-www-form-urlencoded" };
+    if (accept) headers.accept = accept;
+    return completeAuthorize(
+      new Request(`${ORIGIN}/api/oauth/authorize`, {
+        method: "POST",
+        headers,
+        body: new URLSearchParams([
+          ...query(clientId, redirectUri),
+          ["decision", "allow"],
+          ["email", "a@exemple.test"],
+          ["password", "fictif"],
+        ]),
+      }),
+      async () => true,
+    );
+  }
+
+  it("garde l'hôte ChatGPT et n'ajoute que code, state et iss", () => {
+    const url = new URL(
+      authorizationCallbackUrl(CHATGPT_REDIRECT, { code: "abc", state: "etat", iss: ORIGIN }),
+    );
+    assert.equal(url.origin + url.pathname, CHATGPT_REDIRECT);
+    assert.equal(url.searchParams.get("code"), "abc");
+    assert.equal(url.searchParams.get("state"), "etat");
+    assert.equal(url.searchParams.get("iss"), ORIGIN);
+  });
+
+  it("garde le loopback localhost et 127.0.0.1", () => {
+    const local = new URL(authorizationCallbackUrl(LOOPBACK_REDIRECT, { code: "abc", state: "etat", iss: ORIGIN }));
+    assert.equal(local.origin + local.pathname, LOOPBACK_REDIRECT);
+    const loop = new URL(
+      authorizationCallbackUrl("http://127.0.0.1:4181/callback", { code: "abc", state: "etat", iss: ORIGIN }),
+    );
+    assert.equal(loop.origin, "http://127.0.0.1:4181");
+    assert.equal(loop.pathname, "/callback");
+  });
+
+  it("répond 302 aux clients classiques, sans cache, vers ChatGPT", async () => {
+    const response = await authorize(CHATGPT_REDIRECT);
+    assert.equal(response.status, 302);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    const location = new URL(response.headers.get("location") ?? "");
+    assert.equal(location.origin + location.pathname, CHATGPT_REDIRECT);
+    assert.ok(location.searchParams.get("code"));
+  });
+
+  it("répond 302 loopback aux clients classiques", async () => {
+    const response = await authorize(LOOPBACK_REDIRECT);
+    assert.equal(response.status, 302);
+    const location = new URL(response.headers.get("location") ?? "");
+    assert.equal(location.origin + location.pathname, LOOPBACK_REDIRECT);
+  });
+
+  it("répond JSON 200 au formulaire pour ChatGPT et le loopback", async () => {
+    const chatgpt = await authorize(CHATGPT_REDIRECT, "application/json");
+    assert.equal(chatgpt.status, 200);
+    assert.equal(chatgpt.headers.get("cache-control"), "no-store");
+    const chatBody = (await chatgpt.json()) as { redirect: string };
+    assert.equal(new URL(chatBody.redirect).origin + new URL(chatBody.redirect).pathname, CHATGPT_REDIRECT);
+
+    const loop = await authorize(LOOPBACK_REDIRECT, "application/json");
+    assert.equal(loop.status, 200);
+    assert.equal(loop.headers.get("cache-control"), "no-store");
+    const loopBody = (await loop.json()) as { redirect: string };
+    assert.equal(new URL(loopBody.redirect).origin + new URL(loopBody.redirect).pathname, LOOPBACK_REDIRECT);
+
+    const ipv4 = "http://127.0.0.1:4181/callback";
+    const local = await authorize(ipv4, "application/json");
+    assert.equal(local.status, 200);
+    const localBody = (await local.json()) as { redirect: string };
+    assert.equal(new URL(localBody.redirect).origin + new URL(localBody.redirect).pathname, ipv4);
   });
 });
 

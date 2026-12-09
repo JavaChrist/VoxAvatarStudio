@@ -18,6 +18,16 @@ const HIDDEN = [
   "resource",
 ] as const;
 
+function sameRedirectTarget(expected: string, actual: string): boolean {
+  try {
+    const want = new URL(expected);
+    const got = new URL(actual);
+    return want.origin === got.origin && want.pathname === got.pathname;
+  } catch {
+    return false;
+  }
+}
+
 export function AuthorizeForm({ query }: { query: Record<string, string> }) {
   const modal = useModal();
   const [email, setEmail] = useState("");
@@ -39,18 +49,32 @@ export function AuthorizeForm({ query }: { query: Record<string, string> }) {
     try {
       const response = await fetch("/api/oauth/authorize", {
         method: "POST",
-        headers: { "content-type": "application/x-www-form-urlencoded" },
+        headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
         body,
         redirect: "manual",
       });
-      const location = response.headers.get("location");
-      if (location && (response.status === 302 || response.status === 303 || response.status === 307)) {
-        window.location.assign(location);
-        return;
-      }
       if (response.status === 401) {
         setError("Connexion refusée. Vérifie l'e-mail et le mot de passe du compte habilité.");
         setBusy(false);
+        return;
+      }
+      if (response.status === 429) {
+        setError("Trop de tentatives. Réessaie dans quelques minutes.");
+        setBusy(false);
+        return;
+      }
+      let redirectTo = response.headers.get("location");
+      if (!redirectTo && response.ok) {
+        const payload = (await response.json().catch(() => null)) as { redirect?: string } | null;
+        redirectTo = payload?.redirect ?? null;
+      }
+      const expected = query.redirect_uri ?? "";
+      if (
+        redirectTo &&
+        sameRedirectTarget(expected, redirectTo) &&
+        (response.ok || response.status === 302 || response.status === 303 || response.status === 307)
+      ) {
+        window.location.assign(redirectTo);
         return;
       }
       setError("La demande n'a pas pu aboutir.");

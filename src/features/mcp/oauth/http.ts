@@ -125,7 +125,33 @@ function redirectError(redirectUri: string, origin: string, error: string, state
   location.searchParams.set("error", error);
   location.searchParams.set("state", state);
   location.searchParams.set("iss", origin);
-  return Response.redirect(location);
+  return new Response(null, {
+    status: 302,
+    headers: { location: location.toString(), "cache-control": "no-store" },
+  });
+}
+
+/** N'ajoute que code/state/iss sur le redirect_uri déjà validé. Jamais d'autre hôte. */
+export function authorizationCallbackUrl(
+  redirectUri: string,
+  input: { code: string; state: string; iss: string },
+): string {
+  const location = new URL(redirectUri);
+  location.searchParams.set("code", input.code);
+  location.searchParams.set("state", input.state);
+  location.searchParams.set("iss", input.iss);
+  return location.toString();
+}
+
+function authorizationSuccessResponse(request: Request, target: string): Response {
+  const accept = request.headers.get("accept") ?? "";
+  if (accept.includes("application/json")) {
+    return Response.json({ redirect: target }, { headers: jsonHeaders() });
+  }
+  return new Response(null, {
+    status: 302,
+    headers: { location: target, "cache-control": "no-store" },
+  });
 }
 
 export async function completeAuthorize(
@@ -168,11 +194,12 @@ export async function completeAuthorize(
     resource: mcpResourceUrl(inspection.origin),
     uid: config.uid,
   });
-  const location = new URL(inspection.redirectUri);
-  location.searchParams.set("code", code);
-  location.searchParams.set("state", inspection.query.get("state") ?? "");
-  location.searchParams.set("iss", inspection.origin);
-  return Response.redirect(location);
+  const target = authorizationCallbackUrl(inspection.redirectUri, {
+    code,
+    state: inspection.query.get("state") ?? "",
+    iss: inspection.origin,
+  });
+  return authorizationSuccessResponse(request, target);
 }
 
 async function clientAllowed(
