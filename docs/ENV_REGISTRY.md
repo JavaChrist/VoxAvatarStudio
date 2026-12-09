@@ -116,22 +116,22 @@ Le Bypass Preview n’est jamais copié sur Production.
 ### `VOX_MCP_ALLOWED_ORIGINS` / `VOX_MCP_PUBLIC_ORIGIN`
 
 - **Variables techniques :** `VOX_MCP_ALLOWED_ORIGINS`, `VOX_MCP_PUBLIC_ORIGIN`
-- **Coffre-fort :** mêmes noms
-- **Environnement :** absentes (à poser pour 01C)
-- **Fonction :** origines navigateur extra / **issuer OAuth et URL canonique** du serveur MCP. Production visée : `https://vox-avatar-studio.vercel.app`. Preview : URL d’alias de la branche. Paramètre public, pas un secret.
+- **Coffre-fort :** `VOX_MCP_ALLOWED_ORIGINS` seulement si utilisée. **`VOX_MCP_PUBLIC_ORIGIN` n’est pas un secret** : pas d’entrée coffre-fort secrète. Noms définitifs (Léo, 9 déc. 2026).
+- **Environnement :** absentes (à poser pour 01C). Preview : URL d’alias PR #8. Production : `https://vox-avatar-studio.vercel.app`
+- **Fonction :** origines navigateur extra / **issuer OAuth et URL canonique** du serveur MCP. Preview ≠ Production : un jeton émis sur l’une est refusé sur l’autre.
 - **Consommateurs :** `/api/mcp`, `/.well-known/oauth-*`, `/api/oauth/*`, `/oauth/autoriser`
 - **Renouvellement :** si l’origine publique change
 - **Vérification :** métadonnées `issuer` et `resource` = cette origine + `/api/mcp`
 
 ### `VOX_MCP_OAUTH_SECRET`
 
-- **Variable technique :** `VOX_MCP_OAUTH_SECRET`
-- **Coffre-fort :** `VOX_MCP_OAUTH_SECRET` (une entrée Production, une entrée Preview `feat/mcp-01c-oauth` si recette Preview)
-- **Environnement :** **non créé** au 9 décembre 2026. Attendre validation Christian.
-- **Fonction :** secret HS256 (≥ 32 caractères) des JWT OAuth (clients DCR, codes, access, refresh). Distinct de `VOX_MCP_TOKEN`, `VOX_MCP_WRITE_TOKEN`, `VOX_API_TOKEN`.
+- **Variable technique :** `VOX_MCP_OAUTH_SECRET` (nom définitif, Léo, 9 déc. 2026)
+- **Coffre-fort :** deux entrées distinctes, **jamais la même valeur** : `VOX_MCP_OAUTH_SECRET` Preview `feat/mcp-01c-oauth` ; `VOX_MCP_OAUTH_SECRET` Production
+- **Environnement :** **non créé** au 9 décembre 2026. Attendre validation Christian avant toute pose Vercel.
+- **Fonction :** secret HS256 (≥ 32 caractères) des JWT OAuth (clients DCR, codes, access, refresh). Distinct de `VOX_MCP_TOKEN`, `VOX_MCP_WRITE_TOKEN`, `VOX_API_TOKEN`. Distinct entre Preview et Production.
 - **Consommateurs :** `/api/oauth/*`, `/oauth/autoriser`, validation Bearer OAuth sur `/api/mcp`
-- **Renouvellement :** autorisation Christian ; invalide toutes les sessions ChatGPT ; **ne pas** faire tourner les Bearer Cursor
-- **Vérification :** sans cette variable, OAuth répond 503 ; Cursor Bearer continue de fonctionner ; `initialize` sans Bearer → 401 avec `WWW-Authenticate` seulement si le secret est présent
+- **Renouvellement :** autorisation Christian ; invalide toutes les sessions ChatGPT de **cet** environnement ; **ne pas** faire tourner les Bearer Cursor
+- **Vérification :** sans cette variable, OAuth répond 503 ; Cursor Bearer continue de fonctionner ; `initialize` sans Bearer → 401 avec `WWW-Authenticate` (`error="invalid_token"`) seulement si le secret est présent
 
 ### `VOX_API_TOKEN` / `VOX_API_UID`
 

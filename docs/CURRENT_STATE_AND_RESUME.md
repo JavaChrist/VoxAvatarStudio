@@ -1,6 +1,6 @@
 # VoxAvatar Studio — état et reprise
 
-Dernière mise à jour : 9 décembre 2026, LOT MCP 01C **en revue** (PR brouillon `feat/mcp-01c-oauth`). 01B.2 clôturé. Recette ChatGPT Production **non autorisée**. Aucun secret OAuth créé.
+Dernière mise à jour : 9 décembre 2026, LOT MCP 01C **durcissement sécurité** sur PR #8 (Preview seulement). Recette ChatGPT Production **non autorisée**. Aucun secret OAuth créé. Noms `VOX_MCP_OAUTH_SECRET` et `VOX_MCP_PUBLIC_ORIGIN` validés par Léo.
 
 ## Décisions retenues (LOT 00, validées par Léo, en attente de Christian)
 
@@ -246,9 +246,9 @@ REST historique sans `expectedUpdatedAt` : risque résiduel dans `docs/MCP_01B2.
 
 ## LOT MCP 01C — OAuth ChatGPT (en revue, non fusionné)
 
-Branche `feat/mcp-01c-oauth`. AS intégré (PKCE S256, CIMD, DCR limité, resource indicators, JWT HS256, refresh rotatif, révocation par grant Firestore `mcpOauthGrants`). Login Firebase du seul `VOX_MCP_UID`. Catalogue 21 outils annotés honnêtement. Bearer Cursor inchangés.
+Branche `feat/mcp-01c-oauth`, PR brouillon #8. AS intégré + limitation login Firestore, révocation d’access avant expiration, consommation atomique des codes, `securitySchemes` oauth2 par outil, isolation iss/aud Preview≠Production. Fragment de règles `firestore.mcp-oauth.rules` (non déployé). Bearer Cursor inchangés.
 
-Procédure : `docs/MCP_01C.md`. Variables : `docs/ENV_REGISTRY.md` — **`VOX_MCP_OAUTH_SECRET`** (à valider avant création) et **`VOX_MCP_PUBLIC_ORIGIN`**. Pas de WorkOS. Pas de 01D. Pas de déploiement Production. Recette ChatGPT réelle = autorisation ultérieure.
+Procédure exacte : `docs/MCP_01C.md`. Pas de WorkOS. Pas de 01D. Pas de Production. Recette ChatGPT = autorisation ultérieure.
 
 ## Suite
 

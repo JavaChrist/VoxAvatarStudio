@@ -50,8 +50,10 @@ export async function resolveClient(secret: string, issuer: string, clientId: st
   if (clientId.startsWith("https://")) {
     const body = await fetchClientDocument(clientId);
     if (!body || body.client_id !== clientId || !Array.isArray(body.redirect_uris)) return null;
+    const redirectUris = body.redirect_uris.filter((item): item is string => typeof item === "string" && safeRedirect(item));
+    if (redirectUris.length === 0) return null;
     return {
-      redirectUris: body.redirect_uris.filter((item): item is string => typeof item === "string" && safeRedirect(item)),
+      redirectUris,
       authMethod: body.token_endpoint_auth_method === "client_secret_post" ? "client_secret_post" : "none",
       name: typeof body.client_name === "string" ? body.client_name.slice(0, 80) : "ChatGPT",
     };

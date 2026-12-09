@@ -1,6 +1,7 @@
 import { completeAuthorize } from "@/features/mcp/oauth/http";
 import { mcpPublicOrigin } from "@/features/mcp/oauth/config";
 import { verifyOauthGrantor } from "@/server/mcp-oauth-identity";
+import { firestoreLoginGate } from "@/server/mcp-oauth-login";
 
 export const dynamic = "force-dynamic";
 
@@ -11,5 +12,5 @@ export function GET(request: Request) {
 }
 
 export function POST(request: Request) {
-  return completeAuthorize(request, verifyOauthGrantor);
+  return completeAuthorize(request, verifyOauthGrantor, firestoreLoginGate());
 }

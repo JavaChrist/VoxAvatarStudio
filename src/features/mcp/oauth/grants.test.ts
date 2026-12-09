@@ -46,4 +46,40 @@ describe("autorisations OAuth", () => {
     assert.equal(await store.active(id, "owner"), false);
     assert.equal(await store.active(id, "other"), false);
   });
+
+  it("consomme un code de façon atomique sous concurrence", async () => {
+    const store = createMemoryGrantStore();
+    const id = grantIdFor("c", "jti-race");
+    const now = new Date("2026-12-09T18:00:00.000Z");
+    const results = await Promise.all([
+      store.consumeCode({ id, seed, now }),
+      store.consumeCode({ id, seed, now }),
+    ]);
+    assert.equal(results.filter((item) => item.ok).length, 1);
+    assert.equal(results.filter((item) => !item.ok).length, 1);
+    assert.equal(await store.active(id, "owner"), false);
+  });
+
+  it("invalide le grant si le PKCE est rejeté à la consommation", async () => {
+    const store = createMemoryGrantStore();
+    const id = grantIdFor("c", "jti-pkce");
+    const rejected = await store.consumeCode({ id, seed, now: new Date(), reject: true });
+    assert.equal(rejected.ok, false);
+    assert.equal(await store.active(id, "owner"), false);
+  });
+
+  it("fait tourner deux refresh simultanés sans double émission hors grâce", async () => {
+    const store = createMemoryGrantStore();
+    const id = grantIdFor("c", "jti-refresh-race");
+    const t0 = new Date("2026-12-09T18:00:00.000Z");
+    assert.equal((await store.consumeCode({ id, seed, now: t0 })).ok, true);
+    const results = await Promise.all([
+      store.refresh({ id, presented: 1, clientId: "client", now: t0 }),
+      store.refresh({ id, presented: 1, clientId: "client", now: t0 }),
+    ]);
+    assert.equal(results.every((item) => item.ok), true);
+    const snapshot = store.snapshot();
+    assert.equal(snapshot[0]?.revoked, false);
+    assert.equal(snapshot[0]?.rotation, 2);
+  });
 });

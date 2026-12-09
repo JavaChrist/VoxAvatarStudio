@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { createHash } from "node:crypto";
-import { authorizationMetadata, protectedResourceMetadata } from "./metadata.ts";
+import { authorizationMetadata, oauthWwwAuthenticate, protectedResourceMetadata } from "./metadata.ts";
 import { createMemoryGrantStore } from "./grants.ts";
-import { completeAuthorize, inspectAuthorize, issueToken, registerClient } from "./http.ts";
+import { completeAuthorize, inspectAuthorize, issueToken, registerClient, revokeToken } from "./http.ts";
 import { signHs256Jwt } from "./crypto.ts";
 import { pkceMatches } from "./crypto.ts";
+import { createMemoryLoginGate } from "./login.ts";
 import { safeRedirect } from "./redirect.ts";
+import { readAccessToken, signAccessToken } from "./tokens.ts";
 
 const SECRET = "exemple-oauth-secret-32-caracteres";
 const UID = "uid-autorise";
@@ -97,6 +99,11 @@ describe("métadonnées", () => {
     assert.equal(rs.resource, RESOURCE);
     assert.deepEqual(rs.authorization_servers, [ORIGIN]);
     assert.deepEqual(rs.scopes_supported, ["mcp.read", "mcp.write"]);
+    const challenge = oauthWwwAuthenticate(ORIGIN, { error: "invalid_token", description: "Authentication required" });
+    assert.match(challenge, /resource_metadata="/);
+    assert.match(challenge, /error="invalid_token"/);
+    assert.match(challenge, /error_description=/);
+    assert.match(challenge, /oauth-protected-resource\/api\/mcp/);
   });
 });
 
@@ -257,5 +264,95 @@ describe("jeton d'accès", () => {
     );
     assert.equal(pkceMatches("a", "b"), false);
     assert.ok(forged);
+  });
+
+  it("refuse un jeton Preview en Production même avec le même secret", async () => {
+    const preview = "https://preview.test";
+    const production = "https://vox-avatar-studio.vercel.app";
+    const token = await signAccessToken(SECRET, preview, {
+      uid: UID,
+      scopes: ["mcp.read", "mcp.write"],
+      resource: `${preview}/api/mcp`,
+      grantId: "g1",
+      clientId: "chatgpt",
+    });
+    assert.equal(readAccessToken(SECRET, production, token, `${production}/api/mcp`, UID), null);
+    assert.ok(readAccessToken(SECRET, preview, token, `${preview}/api/mcp`, UID));
+  });
+
+  it("révoque le grant et invalide l'access token avant expiration", async () => {
+    const grants = createMemoryGrantStore();
+    const clientId = await register(CHATGPT_REDIRECT);
+    const authorized = await completeAuthorize(
+      new Request(`${ORIGIN}/api/oauth/authorize`, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams([
+          ...query(clientId, CHATGPT_REDIRECT),
+          ["decision", "allow"],
+          ["email", "a@exemple.test"],
+          ["password", "fictif"],
+        ]),
+      }),
+      async () => true,
+    );
+    const code = new URL(authorized.headers.get("location") ?? "").searchParams.get("code") ?? "";
+    const issued = await issueToken(
+      new Request(`${ORIGIN}/api/oauth/token`, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          grant_type: "authorization_code",
+          code,
+          client_id: clientId,
+          redirect_uri: CHATGPT_REDIRECT,
+          code_verifier: "verifier-pkce-assez-long-pour-s256",
+          resource: RESOURCE,
+        }),
+      }),
+      grants,
+    );
+    const tokens = (await issued.json()) as { access_token: string };
+    const claims = readAccessToken(SECRET, ORIGIN, tokens.access_token, RESOURCE, UID);
+    assert.ok(claims);
+    assert.equal(await grants.active(claims.grantId, UID), true);
+    const revoked = await revokeToken(
+      new Request(`${ORIGIN}/api/oauth/revoke`, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ token: tokens.access_token }),
+      }),
+      grants,
+    );
+    assert.equal(revoked.status, 200);
+    assert.equal(await grants.active(claims.grantId, UID), false);
+    assert.ok(readAccessToken(SECRET, ORIGIN, tokens.access_token, RESOURCE, UID));
+  });
+});
+
+describe("tentatives de connexion", () => {
+  it("bloque après trop d'échecs", async () => {
+    const clientId = await register(CHATGPT_REDIRECT);
+    const gate = createMemoryLoginGate();
+    const body = new URLSearchParams([
+      ...query(clientId, CHATGPT_REDIRECT),
+      ["decision", "allow"],
+      ["email", "a@exemple.test"],
+      ["password", "mauvais"],
+    ]);
+    let last = 0;
+    for (let i = 0; i < 5; i += 1) {
+      const response = await completeAuthorize(
+        new Request(`${ORIGIN}/api/oauth/authorize`, {
+          method: "POST",
+          headers: { "content-type": "application/x-www-form-urlencoded", "x-forwarded-for": "203.0.113.9" },
+          body: new URLSearchParams(body),
+        }),
+        async () => false,
+        gate,
+      );
+      last = response.status;
+    }
+    assert.equal(last, 429);
   });
 });

@@ -31,4 +31,15 @@ describe("annotations MCP", () => {
   it("n'introduit pas mcp.execute", () => {
     assert.doesNotMatch(server, /mcp\.execute/);
   });
+
+  it("déclare securitySchemes oauth2 par outil, sans noauth", () => {
+    for (const name of MCP_READ_TOOLS) {
+      assert.match(server, new RegExp(`"${name}"[\\s\\S]{0,500}MCP_READ_SECURITY`));
+    }
+    for (const name of MCP_WRITE_TOOLS) {
+      assert.match(server, new RegExp(`"${name}"[\\s\\S]{0,500}MCP_WRITE_SECURITY`));
+      assert.doesNotMatch(server, new RegExp(`"${name}"[\\s\\S]{0,500}MCP_READ_SECURITY`));
+    }
+    assert.doesNotMatch(server, /type:\s*"noauth"/);
+  });
 });

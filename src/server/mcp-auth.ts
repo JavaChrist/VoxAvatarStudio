@@ -120,9 +120,21 @@ export function mcpUnauthorizedResponse(status: 401 | 403, error: string, reques
   const headers: Record<string, string> = {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "no-store",
+    "access-control-expose-headers": "WWW-Authenticate",
   };
-  if (status === 401 && request && oauthSecret()) {
-    headers["www-authenticate"] = oauthWwwAuthenticate(mcpPublicOrigin(request));
+  if (request && oauthSecret()) {
+    const origin = mcpPublicOrigin(request);
+    headers["www-authenticate"] =
+      status === 403
+        ? oauthWwwAuthenticate(origin, {
+            error: "insufficient_scope",
+            description: "mcp.write is required",
+            scope: "mcp.read mcp.write",
+          })
+        : oauthWwwAuthenticate(origin, {
+            error: "invalid_token",
+            description: "Authentication required",
+          });
   }
   return new Response(JSON.stringify({ error }), { status, headers });
 }

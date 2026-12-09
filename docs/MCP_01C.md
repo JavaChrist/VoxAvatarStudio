@@ -1,43 +1,66 @@
 # MCP 01C — OAuth intégré (ChatGPT)
 
-Référence : AS Cadence JavaChrist, réécrit pour Vox (scopes `mcp.read` / `mcp.write`, ressource `/api/mcp`, grantor `VOX_MCP_UID`). Cadence n’est pas modifié. Pas de WorkOS / Auth0.
+Référence : AS Cadence JavaChrist, réécrit pour Vox. Cadence n’est pas modifié. Pas de WorkOS / Auth0.
+
+Noms définitifs (Léo, 9 déc. 2026) : `VOX_MCP_OAUTH_SECRET`, `VOX_MCP_PUBLIC_ORIGIN`.
 
 ## Flux
 
 1. ChatGPT appelle `/api/mcp` sans Bearer.
-2. 401 + `WWW-Authenticate` → `/.well-known/oauth-protected-resource/api/mcp`.
-3. Métadonnées AS : `/.well-known/oauth-authorization-server`.
-4. CIMD (`https://chatgpt.com/…`) ou DCR `POST /api/oauth/register` (redirections `chatgpt.com`, `claude.ai`, loopback seulement).
-5. Autorisation : `/oauth/autoriser` (PKCE S256, `resource` = `https://<origine>/api/mcp`).
-6. Login Firebase du **seul** uid `VOX_MCP_UID`, e-mail vérifié, allowlist.
-7. Code 5 min, usage unique. Access 1 h, refresh 30 j, rotation. Audience = `/api/mcp`.
-8. Chaque requête MCP vérifie signature, iss, aud, exp, scopes, et que le grant Firestore `mcpOauthGrants/{id}` n’est pas révoqué.
+2. 401 + `WWW-Authenticate` (`resource_metadata`, `scope`, `error="invalid_token"`, `error_description`).
+3. Métadonnées ressource : `/.well-known/oauth-protected-resource` et `.../api/mcp`.
+4. Métadonnées AS : `/.well-known/oauth-authorization-server`.
+5. CIMD (`chatgpt.com` / `claude.ai` uniquement, pas de redirection HTTP) ou DCR `POST /api/oauth/register`.
+6. `/oauth/autoriser` : PKCE S256, `resource` = `{origine}/api/mcp`. Login Firebase du seul `VOX_MCP_UID`. Limitation persistante : 5 échecs / 15 min → verrou 15 min (`mcpOauthLoginAttempts`, transaction Firestore).
+7. Code 5 min, **une** consommation atomique (PKCE faux = grant né révoqué). Access 1 h, refresh 30 j rotatif. Audience = `/api/mcp`.
+8. Chaque requête MCP : signature, iss, aud, exp, scopes, **et** grant `mcpOauthGrants/{id}` non révoqué (invalide l’access token avant expiration).
 
-Les Bearer Cursor (`VOX_MCP_TOKEN`, `VOX_MCP_WRITE_TOKEN`) restent valides. REST inchangé. `mcp.execute` n’existe pas.
+Les Bearer Cursor restent valides. REST inchangé. `mcp.execute` n’existe pas.
 
 ## Catalogue
 
-9 lectures : `readOnlyHint=true`. 12 écritures : `readOnlyHint=false` (`remove_clip` : `destructiveHint=true`). Jamais d’écriture annotée en lecture.
+9 lectures : `readOnlyHint=true`, `_meta.securitySchemes` oauth2 `mcp.read`.
+12 écritures : `readOnlyHint=false`, oauth2 `mcp.read` + `mcp.write`. Pas de `noauth`.
 
-## Identité OAuth
+## Isolation Preview / Production
 
-`assistantId` = `oauth-` + 16 hex du `client_id` (idempotence distincte de Cursor).
+Issuer et audience = `VOX_MCP_PUBLIC_ORIGIN`. Secret OAuth **distinct** par environnement. Un JWT Preview est refusé en Production (iss/aud), même si le secret était identique par erreur.
 
-## Configuration (après validation Christian)
+## Firestore
 
-Voir `docs/ENV_REGISTRY.md`. Secret à créer : **`VOX_MCP_OAUTH_SECRET`**. Paramètre public déjà nommé : **`VOX_MCP_PUBLIC_ORIGIN`**. Aucune rotation des Bearer Cursor.
+Collections `mcpOauthGrants` et `mcpOauthLoginAttempts` : Admin SDK seulement. Codes et refresh **ne sont pas stockés** (JWT). Fragment de règles à intégrer (déploiement rules = autorisation distincte, hors pose de ce lot) : `firestore.mcp-oauth.rules`.
 
-Preview : protection Vercel. ChatGPT ne peut pas envoyer le bypass ; la recette ChatGPT se fait **sur Production**, autorisation séparée.
+## Procédure de configuration (ne pas exécuter avant validation Christian)
+
+Générer le secret **hors chat**, deux valeurs différentes :
+
+```
+node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
+```
+
+### Preview (PR #8, branche `feat/mcp-01c-oauth`)
+
+1. Coffre-fort : entrée **`VOX_MCP_OAUTH_SECRET`** étiquetée Preview / `feat/mcp-01c-oauth` (secret).
+2. Vercel : `VOX_MCP_OAUTH_SECRET` → **Preview**, branche `feat/mcp-01c-oauth` uniquement. Ne pas l’ajouter en Production.
+3. `VOX_MCP_PUBLIC_ORIGIN` : paramètre **public**, pas une entrée secrète du coffre. Valeur = URL d’alias HTTPS de la Preview PR #8, **sans** slash final (ex. `https://vox-avatar-studio-git-feat-mcp-01c-oauth-javachrist-projects.vercel.app`). Vercel Preview, même branche.
+4. Redeploy **Preview** seulement.
+5. Vérifier : `GET {PUBLIC_ORIGIN}/.well-known/oauth-authorization-server` → `issuer` identique ; Cursor Bearer inchangé ; aucun jeton collé dans un chat.
+
+### Production (plus tard, autorisation séparée)
+
+1. Coffre-fort : **autre** entrée `VOX_MCP_OAUTH_SECRET` Production (valeur **différente**).
+2. `VOX_MCP_PUBLIC_ORIGIN` = `https://vox-avatar-studio.vercel.app` (public).
+3. Redeploy Production **uniquement** après autorisation de recette ChatGPT.
+
+Ne pas modifier `VOX_MCP_TOKEN`, `VOX_MCP_WRITE_TOKEN`, `VOX_MCP_UID`, `VOX_MCP_ASSISTANT_ID`, `VOX_API_TOKEN`.
 
 ## Recette ChatGPT (Production, plus tard)
 
 1. Variables Production posées + redeploy.
-2. ChatGPT Pro → Applications et connecteurs → ajouter `https://vox-avatar-studio.vercel.app/api/mcp`.
+2. ChatGPT Pro → Applications et connecteurs → `https://vox-avatar-studio.vercel.app/api/mcp`.
 3. Autoriser avec le compte Firebase habilité.
-4. `tools/list` : 21 outils si l’hôte Pro expose l’écriture (confirmé Cadence ; à revérifier ici).
-5. Une lecture (`list_projects`) et une écriture (`create_project` préfixe `MCP-01C-`) puis archive.
-6. Ne pas coller de jeton dans le chat.
+4. Confirmer 21 outils et une écriture `MCP-01C-…`, puis archive.
 
-## Révocation individuelle
+## Révocation
 
-Document `mcpOauthGrants/{grantId}` : `revoked=true`, ou `POST /api/oauth/revoke` avec le refresh. `VOX_MCP_REVOKED=1` coupe Bearer **et** OAuth (redeploy).
+`POST /api/oauth/revoke` avec access **ou** refresh → `mcpOauthGrants.revoked=true`. Les access JWT encore non expirés sont alors refusés. `VOX_MCP_REVOKED=1` coupe Bearer et OAuth (redeploy).

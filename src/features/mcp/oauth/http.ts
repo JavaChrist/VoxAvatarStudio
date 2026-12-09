@@ -2,10 +2,12 @@ import { ACCESS_TTL_S, canonicalResource, mcpPublicOrigin, mcpResourceUrl, oauth
 import { pkceMatches, randomToken, sha256Base64Url, safeEqual } from "./crypto.ts";
 import { resolveClient, type ResolvedClient } from "./clients.ts";
 import { grantIdFor, type GrantOutcome, type GrantStore } from "./grants.ts";
+import { clientIp, loginAttemptKey, type LoginGate } from "./login.ts";
 import { jsonHeaders } from "./metadata.ts";
 import { hostOf, redirectAllowed, safeRedirect } from "./redirect.ts";
 import {
   parseRequestedOAuthScopes,
+  readAccessToken,
   readOauthCode,
   readRefreshToken,
   signAccessToken,
@@ -129,6 +131,7 @@ function redirectError(redirectUri: string, origin: string, error: string, state
 export async function completeAuthorize(
   request: Request,
   verifyIdentity: (email: string, password: string) => Promise<boolean>,
+  loginGate?: LoginGate,
 ): Promise<Response> {
   const config = oauthReady();
   if (config instanceof Response) return config;
@@ -141,10 +144,31 @@ export async function completeAuthorize(
   if (decision === "deny") {
     return redirectError(inspection.redirectUri, inspection.origin, "access_denied", inspection.query.get("state") ?? "");
   }
-  const allowed = await verifyIdentity(inspection.query.get("email") ?? "", inspection.query.get("password") ?? "");
+  const email = inspection.query.get("email") ?? "";
+  const attemptKey = loginAttemptKey(clientIp(request), email);
+  if (loginGate) {
+    const allowedNow = await loginGate.allow(attemptKey, new Date());
+    if (!allowedNow.ok) {
+      return Response.json(
+        { error: "too_many_attempts" },
+        { status: 429, headers: jsonHeaders({ "retry-after": String(allowedNow.retryAfterS) }) },
+      );
+    }
+  }
+  const allowed = await verifyIdentity(email, inspection.query.get("password") ?? "");
   if (!allowed) {
+    if (loginGate) {
+      const after = await loginGate.failure(attemptKey, new Date());
+      if (!after.ok) {
+        return Response.json(
+          { error: "too_many_attempts" },
+          { status: 429, headers: jsonHeaders({ "retry-after": String(after.retryAfterS) }) },
+        );
+      }
+    }
     return Response.json({ error: "access_denied" }, { status: 401, headers: jsonHeaders() });
   }
+  if (loginGate) await loginGate.success(attemptKey);
   const code = await signOauthCode(config.secret, inspection.origin, {
     clientId: inspection.query.get("client_id") ?? "",
     redirectUri: inspection.redirectUri,
@@ -192,21 +216,7 @@ export async function issueToken(request: Request, grants: GrantStore): Promise<
     if (!code || code.clientId !== params.get("client_id") || code.redirectUri !== (params.get("redirect_uri") ?? "")) {
       return invalidGrant();
     }
-    if (!pkceMatches(params.get("code_verifier") ?? "", code.challenge)) {
-      await grants.consumeCode({
-        id: grantIdFor("c", code.jti),
-        seed: {
-          ownerUid: config.uid,
-          clientId: code.clientId,
-          clientName: client.name,
-          redirectHost: hostOf(code.redirectUri),
-          scopes: code.scopes,
-        },
-        now: new Date(),
-      });
-      await grants.revoke(grantIdFor("c", code.jti), new Date());
-      return invalidGrant();
-    }
+    const pkceOk = pkceMatches(params.get("code_verifier") ?? "", code.challenge);
     const outcome = await grants.consumeCode({
       id: grantIdFor("c", code.jti),
       seed: {
@@ -217,7 +227,9 @@ export async function issueToken(request: Request, grants: GrantStore): Promise<
         scopes: code.scopes,
       },
       now: new Date(),
+      reject: !pkceOk,
     });
+    if (!pkceOk || !outcome.ok) return invalidGrant();
     return tokenResponse(config.secret, origin, code.uid, code.scopes, resource, code.clientId, outcome);
   }
   if (grantType === "refresh_token") {
@@ -279,6 +291,8 @@ export async function revokeToken(request: Request, grants: GrantStore): Promise
   const resource = mcpResourceUrl(origin);
   const presented = params.get("token") ?? "";
   const refresh = readRefreshToken(config.secret, origin, presented, resource, config.uid);
-  if (refresh) await grants.revoke(refresh.grantId, new Date());
+  const access = readAccessToken(config.secret, origin, presented, resource, config.uid);
+  const grantId = refresh?.grantId ?? access?.grantId;
+  if (grantId) await grants.revoke(grantId, new Date());
   return new Response(null, { status: 200, headers: jsonHeaders() });
 }

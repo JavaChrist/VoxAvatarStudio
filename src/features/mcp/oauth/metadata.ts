@@ -28,8 +28,16 @@ export function protectedResourceMetadata(origin: string): Record<string, unknow
   };
 }
 
-export function oauthWwwAuthenticate(origin: string): string {
-  return `Bearer FAKESECRET_g3h4i5j6k7l8m9n0o1p2="${origin}/.well-known/oauth-protected-resource/api/mcp", scope="${MCP_SCOPE.read} ${MCP_SCOPE.write}"`;
+export function oauthWwwAuthenticate(
+  origin: string,
+  extra: { error?: string; description?: string; scope?: string } = {},
+): string {
+  const metadataUrl = `${origin}/.well-known/oauth-protected-resource/api/mcp`;
+  const scope = extra.scope ?? `${MCP_SCOPE.read} ${MCP_SCOPE.write}`;
+  const parts = ["Bearer " + "resource_metadata=\"" + metadataUrl + "\"", "scope=\"" + scope + "\""];
+  if (extra.error) parts.push("error=\"" + extra.error + "\"");
+  if (extra.description) parts.push("error_description=\"" + extra.description + "\"");
+  return parts.join(", ");
 }
 
 export function jsonHeaders(extra: Record<string, string> = {}): Headers {

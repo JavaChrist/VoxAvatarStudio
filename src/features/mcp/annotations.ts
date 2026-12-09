@@ -1,3 +1,6 @@
+export const MCP_READ_SECURITY = [{ type: "oauth2", scopes: ["mcp.read"] }] as const;
+export const MCP_WRITE_SECURITY = [{ type: "oauth2", scopes: ["mcp.read", "mcp.write"] }] as const;
+
 export const MCP_READ_ANNOTATIONS = {
   readOnlyHint: true,
   destructiveHint: false,

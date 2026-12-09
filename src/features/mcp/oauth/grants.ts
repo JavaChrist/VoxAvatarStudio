@@ -36,10 +36,18 @@ export function grantIdFor(kind: "c" | "r", jti: string): string {
   return `${kind}-${sha256Hex(jti).slice(0, 40)}`;
 }
 
+export interface ConsumeCodeInput {
+  id: string;
+  seed: GrantSeed;
+  now: Date;
+  /** PKCE invalide : le code est consommé et l'autorisation naît déjà révoquée. */
+  reject?: boolean;
+}
+
 /** Un code d'autorisation n'ouvre l'autorisation qu'une fois. Pas de délai de tolérance. */
 export function consumeAuthorizationCode(
   current: OauthGrant | null,
-  input: { id: string; seed: GrantSeed; now: Date },
+  input: ConsumeCodeInput,
 ): { write: OauthGrant | null; outcome: GrantOutcome } {
   const at = input.now.toISOString();
   if (current) {
@@ -56,8 +64,13 @@ export function consumeAuthorizationCode(
     rotatedAt: at,
     origin: "code",
     createdAt: at,
-    revoked: false,
+    revoked: Boolean(input.reject),
+    revokedAt: input.reject ? at : undefined,
+    revokedReason: input.reject ? "rejeu" : undefined,
   };
+  if (input.reject) {
+    return { write: grant, outcome: { ok: false, reason: "rejeu" } };
+  }
   return { write: grant, outcome: { ok: true, grant, rotation: grant.rotation } };
 }
 
@@ -87,7 +100,7 @@ export function advanceRefresh(
 }
 
 export interface GrantStore {
-  consumeCode(input: { id: string; seed: GrantSeed; now: Date }): Promise<GrantOutcome>;
+  consumeCode(input: ConsumeCodeInput): Promise<GrantOutcome>;
   refresh(input: { id: string; presented: number; clientId: string; now: Date }): Promise<GrantOutcome>;
   active(id: string, ownerUid: string): Promise<boolean>;
   revoke(id: string, now: Date): Promise<boolean>;

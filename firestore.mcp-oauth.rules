@@ -1,0 +1,11 @@
+// Fragment à intégrer dans les règles Firestore du projet (déploiement = autorisation distincte).
+// Admin SDK ignore ces règles. Le client Studio ne doit jamais lire ni écrire ces collections.
+// Codes d'autorisation et refresh tokens ne sont PAS stockés : uniquement des JWT signés.
+
+match /mcpOauthGrants/{id} {
+  allow read, write: if false;
+}
+
+match /mcpOauthLoginAttempts/{id} {
+  allow read, write: if false;
+}
