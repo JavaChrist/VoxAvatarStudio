@@ -246,7 +246,7 @@ REST historique sans `expectedUpdatedAt` : risque résiduel dans `docs/MCP_01B2.
 
 ## LOT MCP 01C — OAuth ChatGPT (en revue, non fusionné)
 
-Branche `feat/mcp-01c-oauth`, PR brouillon #8. Recette Preview en cours : six variables MCP posées par Christian ; `VOX_MCP_PUBLIC_ORIGIN` doit rester sans query (le code ignore `utm_source`). Cursor Production + Preview 01B.2 non régressés. Pas d’OAuth Production.
+Branche `feat/mcp-01c-oauth`, PR brouillon #8, recette Preview `2e9c938`. Six variables MCP sur la branche. Cursor Production + Preview 01B.2 : 21 outils. OAuth Preview : métadonnées/DCR/login 401 OK. ChatGPT bloqué par la protection Vercel Preview. Pas d’OAuth Production. Procédure : `docs/MCP_01C.md`.
 
 Procédure exacte : `docs/MCP_01C.md`. Pas de WorkOS. Pas de 01D. Pas de Production. Recette ChatGPT = autorisation ultérieure.
 

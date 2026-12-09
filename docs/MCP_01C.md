@@ -60,10 +60,34 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
 
 Ne pas modifier `VOX_MCP_TOKEN`, `VOX_MCP_WRITE_TOKEN`, `VOX_MCP_UID`, `VOX_MCP_ASSISTANT_ID`, `VOX_API_TOKEN`.
 
-## Recette ChatGPT (Production, plus tard)
+## Recette Preview (9 déc. 2026, commit `2e9c938`)
 
-1. Variables Production posées + redeploy.
-2. ChatGPT Pro → Applications et connecteurs → `https://vox-avatar-studio.vercel.app/api/mcp`.
+Alias : `https://vox-avatar-studio-git-feat-mcp-01c-oauth-javachrist-projects.vercel.app`
+
+- Six variables MCP présentes sur la branche (inventaire Vercel). `vercel env pull` masque les secrets : ne pas s’en servir pour juger l’absence.
+- Issuer / resource **sans** query après correctif code (un `utm_source=chatgpt.com` collé dans `VOX_MCP_PUBLIC_ORIGIN` est ignoré). Nettoyer la valeur Vercel quand possible, sans rotation.
+- Métadonnées AS, DCR loopback 200, DCR hostile 400, page `/oauth/autoriser` 200, mot de passe faux 401.
+- 21 outils MCP sur cet alias avec le Bearer Cursor Preview. Lecture `list_projects`, écriture `create_project` `MCP-01C-RECETTE` puis `archive_project`.
+- Jeton Cursor Production **refusé** sur 01C (401). REST Production 200. MCP Bearer sur REST 401. REST Bearer sur MCP 401.
+- Cursor Production et Preview `feat/mcp-01b2-write` : 21 outils, inchangés.
+- OAuth Production **absent** (well-known → `/connexion`).
+- Échange code / refresh / révocation d’un **vrai** grant : non joué ici (pas de mot de passe grantor dans l’agent ; secret OAuth chiffré). `revoke` d’un jeton inconnu → 200.
+
+La protection Vercel de la Preview bloque ChatGPT (pas d’en-tête bypass). Ne pas pointer ChatGPT sur cet alias tant que la protection n’est pas levée **ou** que l’on recette en Production.
+
+## Procédure ChatGPT (Preview, si Christian lève la protection Vercel)
+
+1. ChatGPT Pro → Paramètres → Applications et connecteurs → créer un connecteur.
+2. URL du serveur MCP : `https://vox-avatar-studio-git-feat-mcp-01c-oauth-javachrist-projects.vercel.app/api/mcp`
+3. Laisser ChatGPT suivre `WWW-Authenticate` → métadonnées ressource → AS.
+4. Sur `/oauth/autoriser`, se connecter **uniquement** avec le compte Firebase du grantor (`VOX_MCP_UID`, e-mail allowlist, e-mail vérifié).
+5. Confirmer 21 outils, créer un montage `MCP-01C-…`, puis l’archiver.
+6. Ne pas coller de Bearer dans le chat. Ne pas utiliser Production.
+
+## Procédure ChatGPT (Production, plus tard, autorisation séparée)
+
+1. Poser `VOX_MCP_OAUTH_SECRET` **distinct** et `VOX_MCP_PUBLIC_ORIGIN=https://vox-avatar-studio.vercel.app`, redeploy Production.
+2. ChatGPT Pro → connecteur → `https://vox-avatar-studio.vercel.app/api/mcp`.
 3. Autoriser avec le compte Firebase habilité.
 4. Confirmer 21 outils et une écriture `MCP-01C-…`, puis archive.
 
