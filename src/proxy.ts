@@ -17,7 +17,9 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Restent publics : la connexion, la session, les fichiers statiques (icônes, manifest, sw.js, version.json) et les
-  // webhooks, appelés sans cookie par un service qui signe ses appels (vérifiés dans la route).
-  matcher: ["/((?!connexion|api/session|api/webhooks/|_next/|.*\\.[a-z0-9]+$).*)"],
+  // Restent publics : la connexion, OAuth MCP, /api/mcp, les well-known, la session, les fichiers statiques
+  // et les webhooks (vérifiés dans la route).
+  matcher: [
+    "/((?!connexion|oauth/|api/session|api/webhooks/|api/mcp|api/oauth/|\\.well-known/|_next/|.*\\.[a-z0-9]+$).*)",
+  ],
 };

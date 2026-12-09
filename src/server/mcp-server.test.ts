@@ -9,6 +9,7 @@ const write = readFileSync(new URL("./mcp-write.ts", import.meta.url), "utf8");
 const route = readFileSync(new URL("../app/api/mcp/route.ts", import.meta.url), "utf8");
 const auth = readFileSync(new URL("./mcp-auth.ts", import.meta.url), "utf8");
 const session = readFileSync(new URL("./session.ts", import.meta.url), "utf8");
+const proxy = readFileSync(new URL("../proxy.ts", import.meta.url), "utf8");
 const projects = readFileSync(new URL("./projects.ts", import.meta.url), "utf8");
 
 describe("contrat serveur MCP", () => {
@@ -41,9 +42,12 @@ describe("contrat serveur MCP", () => {
     }
   });
 
-  it("n'expose pas de métadonnées OAuth", () => {
-    assert.doesNotMatch(route, /withMcpAuth|oauth-protected-resource|protectedResourceHandler/);
-    assert.doesNotMatch(auth, /oauth-protected-resource|WWW-Authenticate/);
+  it("annonce OAuth via WWW-Authenticate sans withMcpAuth", () => {
+    assert.doesNotMatch(route, /withMcpAuth|protectedResourceHandler/);
+    assert.match(auth, /www-authenticate/);
+    assert.match(server, /MCP_READ_ANNOTATIONS/);
+    assert.match(server, /MCP_WRITE_ANNOTATIONS/);
+    assert.match(server, /MCP_CLIP_REMOVE_ANNOTATIONS/);
   });
 
   it("borne toute lecture métier à l'uid MCP", () => {
@@ -56,6 +60,14 @@ describe("contrat serveur MCP", () => {
 
   it("interdit le jeton MCP sur les routes REST", () => {
     assert.match(session, /if \(looksLikeMcpToken\(token\)\) return null/);
+    assert.match(auth, /looksLikeMcpAccessJwt/);
+  });
+
+  it("laisse publics MCP, OAuth et well-known", () => {
+    assert.match(proxy, /api\/mcp/);
+    assert.match(proxy, /api\/oauth/);
+    assert.match(proxy, /oauth\//);
+    assert.match(proxy, /well-known/);
   });
 
   it("sépare le catalogue lecture du catalogue écriture", () => {

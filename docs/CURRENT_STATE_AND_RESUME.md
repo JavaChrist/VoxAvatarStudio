@@ -1,6 +1,6 @@
 # VoxAvatar Studio — état et reprise
 
-Dernière mise à jour : 9 décembre 2026, LOT MCP 01B.2 **clôturé**. PR #6 fusionnée (`288553c`). Production Ready `dpl_CJQE6NRovEMdkovkwuexJB369Vto`, `/version.json` = ce commit. 01C non commencé.
+Dernière mise à jour : 9 décembre 2026, LOT MCP 01C **en revue** (PR brouillon `feat/mcp-01c-oauth`). 01B.2 clôturé. Recette ChatGPT Production **non autorisée**. Aucun secret OAuth créé.
 
 ## Décisions retenues (LOT 00, validées par Léo, en attente de Christian)
 
@@ -244,6 +244,12 @@ Projets de recette archivés (pas de suppression) : `UoMvB4FfFoYQ9NSWikz5`, `XUr
 
 REST historique sans `expectedUpdatedAt` : risque résiduel dans `docs/MCP_01B2.md`. Cursor write Production : `docs/mcp-cursor-production-write.example.json`. Retour arrière : redéployer `2593387246a1b1fb7ff9f23be0fb1811f1f1e068` (01B.1).
 
+## LOT MCP 01C — OAuth ChatGPT (en revue, non fusionné)
+
+Branche `feat/mcp-01c-oauth`. AS intégré (PKCE S256, CIMD, DCR limité, resource indicators, JWT HS256, refresh rotatif, révocation par grant Firestore `mcpOauthGrants`). Login Firebase du seul `VOX_MCP_UID`. Catalogue 21 outils annotés honnêtement. Bearer Cursor inchangés.
+
+Procédure : `docs/MCP_01C.md`. Variables : `docs/ENV_REGISTRY.md` — **`VOX_MCP_OAUTH_SECRET`** (à valider avant création) et **`VOX_MCP_PUBLIC_ORIGIN`**. Pas de WorkOS. Pas de 01D. Pas de déploiement Production. Recette ChatGPT réelle = autorisation ultérieure.
+
 ## Suite
 
-LOT MCP 01C (OAuth + ChatGPT) **non commencé**, en attente de lancement officiel. Recette réelle des sous-titres du Studio encore à faire. Motion Control n'est pas commencé.
+Recette ChatGPT 01C sur Production après validation Christian/Léo et pose des variables. Recette réelle des sous-titres du Studio encore à faire. Motion Control n'est pas commencé. MCP 01D non commencé.
