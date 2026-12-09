@@ -1,0 +1,14 @@
+---
+description: Règle d'or JavaChrist — branches Git et variables Vercel
+alwaysApply: true
+---
+
+# Git et Vercel (règle d'or)
+
+Christian accepte plusieurs branches Git, mais refuse leur multiplication systématique à chaque lot.
+
+- Anticiper les branches **et** leurs variables dès le cadrage architectural.
+- Réutiliser une branche existante lorsqu'elle convient (même lot, même Preview, même jeu de secrets).
+- Toute branche nouvelle doit être justifiée, avec les conséquences env listées avant création (quelles variables, Preview vs Production, copie vs secret distinct).
+- Éviter toute ressaisie inutile des secrets : rattacher une variable existante à une branche, ne pas régénérer ni coller une valeur déjà en coffre.
+- Ne pas créer de branche « pour le lot » par défaut. Consulter `docs/ENV_REGISTRY.md`.

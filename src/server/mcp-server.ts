@@ -1,6 +1,14 @@
 import "server-only";
 import { createMcpHandler } from "mcp-handler";
 import { z } from "zod";
+import {
+  MCP_CLIP_REMOVE_ANNOTATIONS,
+  MCP_READ_ANNOTATIONS,
+  MCP_READ_SECURITY,
+  MCP_WRITE_ANNOTATIONS,
+  MCP_WRITE_IDEMPOTENT_ANNOTATIONS,
+  MCP_WRITE_SECURITY,
+} from "@/features/mcp/annotations";
 import { MCP_READ_TOOLS, MCP_WRITE_TOOLS } from "@/features/mcp/tools";
 import {
   toolGetGenerationStatus,
@@ -44,6 +52,8 @@ function registerRead(server: ToolHost) {
       {
         title: "Lister les projets",
         description: "Cartes projet du compte, sans secrets ni URLs signées.",
+        annotations: MCP_READ_ANNOTATIONS,
+        _meta: { securitySchemes: MCP_READ_SECURITY },
         inputSchema: z.object({
           folderId: z.string().regex(/^[A-Za-z0-9]{1,64}$/).nullable().optional(),
           favorite: z.boolean().optional(),
@@ -58,6 +68,8 @@ function registerRead(server: ToolHost) {
       {
         title: "Lire un projet",
         description: "Fiche et statuts d'un projet du compte. Pas d'URLs signées.",
+        annotations: MCP_READ_ANNOTATIONS,
+        _meta: { securitySchemes: MCP_READ_SECURITY },
         inputSchema: z.object({ projectId }),
       },
       async (args: never) => toolGetProject(args),
@@ -67,6 +79,8 @@ function registerRead(server: ToolHost) {
       {
         title: "Lister les dossiers",
         description: "Arbre des dossiers du compte.",
+        annotations: MCP_READ_ANNOTATIONS,
+        _meta: { securitySchemes: MCP_READ_SECURITY },
         inputSchema: z.object(page),
       },
       async (args: never) => toolListFolders(args),
@@ -76,6 +90,8 @@ function registerRead(server: ToolHost) {
       {
         title: "Lister les médias",
         description: "Bibliothèque du compte, sans URL signée. projectId pose un contexte (404 si étranger) et ne filtre pas la liste.",
+        annotations: MCP_READ_ANNOTATIONS,
+        _meta: { securitySchemes: MCP_READ_SECURITY },
         inputSchema: z.object({ projectId: projectId.optional(), ...page }),
       },
       async (args: never) => toolListMedia(args),
@@ -85,6 +101,8 @@ function registerRead(server: ToolHost) {
       {
         title: "Lire la timeline",
         description: "Timeline v1/v2 ou absente.",
+        annotations: MCP_READ_ANNOTATIONS,
+        _meta: { securitySchemes: MCP_READ_SECURITY },
         inputSchema: z.object({ projectId }),
       },
       async (args: never) => toolGetTimeline(args),
@@ -94,6 +112,8 @@ function registerRead(server: ToolHost) {
       {
         title: "Lister les exports",
         description: "Présence des rendus, sans URL signée.",
+        annotations: MCP_READ_ANNOTATIONS,
+        _meta: { securitySchemes: MCP_READ_SECURITY },
         inputSchema: z.object({ projectId, ...page }),
       },
       async (args: never) => toolListExports(args),
@@ -103,6 +123,8 @@ function registerRead(server: ToolHost) {
       {
         title: "Statut des générations",
         description: "script, voix, avatar, rendu : absent, pending, ready, error ou stale.",
+        annotations: MCP_READ_ANNOTATIONS,
+        _meta: { securitySchemes: MCP_READ_SECURITY },
         inputSchema: z.object({
           projectId,
           kind: z.enum(["script", "voice", "avatar", "render", "all"]).optional(),
@@ -115,6 +137,8 @@ function registerRead(server: ToolHost) {
       {
         title: "Capacités du projet",
         description: "Type short ou montage, formats Kling vs composition, drapeaux sous-titres.",
+        annotations: MCP_READ_ANNOTATIONS,
+        _meta: { securitySchemes: MCP_READ_SECURITY },
         inputSchema: z.object({ projectId }),
       },
       async (args: never) => toolGetProjectCapabilities(args),
@@ -124,6 +148,8 @@ function registerRead(server: ToolHost) {
       {
         title: "Lister les tenues",
         description: "Catalogue Chris (identifiants et poses), sans fichiers.",
+        annotations: MCP_READ_ANNOTATIONS,
+        _meta: { securitySchemes: MCP_READ_SECURITY },
         inputSchema: z.object({}),
       },
       async () => toolListOutfits(),
@@ -137,6 +163,8 @@ function registerWrite(server: ToolHost) {
     {
       title: "Créer un projet",
       description: "Crée un short ou un montage. Idempotent via clientOperationId. Aucune génération.",
+      annotations: MCP_WRITE_IDEMPOTENT_ANNOTATIONS,
+      _meta: { securitySchemes: MCP_WRITE_SECURITY },
       inputSchema: z.object({
         clientOperationId: opId,
         kind: z.enum(["short", "montage"]).optional(),
@@ -155,6 +183,8 @@ function registerWrite(server: ToolHost) {
     {
       title: "Modifier un projet",
       description: "Notes, ton, durée, options de montage, dossier. expectedUpdatedAt obligatoire.",
+      annotations: MCP_WRITE_ANNOTATIONS,
+      _meta: { securitySchemes: MCP_WRITE_SECURITY },
       inputSchema: z.object({
         projectId,
         expectedUpdatedAt: iso,
@@ -174,6 +204,8 @@ function registerWrite(server: ToolHost) {
     {
       title: "Créer un dossier",
       description: "Crée un dossier. Idempotent via clientOperationId. Pas de suppression.",
+      annotations: MCP_WRITE_IDEMPOTENT_ANNOTATIONS,
+      _meta: { securitySchemes: MCP_WRITE_SECURITY },
       inputSchema: z.object({
         clientOperationId: opId,
         name: z.string(),
@@ -187,6 +219,8 @@ function registerWrite(server: ToolHost) {
     {
       title: "Renommer ou déplacer un dossier",
       description: "Renomme ou déplace un dossier. expectedUpdatedAt obligatoire.",
+      annotations: MCP_WRITE_ANNOTATIONS,
+      _meta: { securitySchemes: MCP_WRITE_SECURITY },
       inputSchema: z.object({
         folderId: projectId,
         expectedUpdatedAt: iso,
@@ -201,6 +235,8 @@ function registerWrite(server: ToolHost) {
     {
       title: "Archiver ou restaurer un projet",
       description: "Archive ou désarchive. Pas de suppression définitive.",
+      annotations: MCP_WRITE_IDEMPOTENT_ANNOTATIONS,
+      _meta: { securitySchemes: MCP_WRITE_SECURITY },
       inputSchema: z.object({
         projectId,
         expectedUpdatedAt: iso,
@@ -214,6 +250,8 @@ function registerWrite(server: ToolHost) {
     {
       title: "Écrire le script manuellement",
       description: "Script manuel (model=manual). N'appelle pas Claude.",
+      annotations: MCP_WRITE_ANNOTATIONS,
+      _meta: { securitySchemes: MCP_WRITE_SECURITY },
       inputSchema: z.object({
         projectId,
         expectedUpdatedAt: iso,
@@ -234,6 +272,8 @@ function registerWrite(server: ToolHost) {
     {
       title: "Choisir tenue et pose",
       description: "Tenues et poses existantes. Ne lance pas Kling.",
+      annotations: MCP_WRITE_ANNOTATIONS,
+      _meta: { securitySchemes: MCP_WRITE_SECURITY },
       inputSchema: z.object({
         projectId,
         expectedUpdatedAt: iso,
@@ -248,6 +288,8 @@ function registerWrite(server: ToolHost) {
     {
       title: "Enregistrer la timeline",
       description: "Remplace la timeline v2. Médias déjà déclarés seulement.",
+      annotations: MCP_WRITE_ANNOTATIONS,
+      _meta: { securitySchemes: MCP_WRITE_SECURITY },
       inputSchema: z.object({
         projectId,
         expectedUpdatedAt: iso,
@@ -261,6 +303,8 @@ function registerWrite(server: ToolHost) {
     {
       title: "Ajouter un clip",
       description: "Ajoute un clip sur médias déclarés. expectedUpdatedAt obligatoire.",
+      annotations: MCP_WRITE_ANNOTATIONS,
+      _meta: { securitySchemes: MCP_WRITE_SECURITY },
       inputSchema: z.object({
         projectId,
         expectedUpdatedAt: iso,
@@ -274,6 +318,8 @@ function registerWrite(server: ToolHost) {
     {
       title: "Modifier un clip",
       description: "Modifie un clip existant sans génération.",
+      annotations: MCP_WRITE_ANNOTATIONS,
+      _meta: { securitySchemes: MCP_WRITE_SECURITY },
       inputSchema: z.object({
         projectId,
         expectedUpdatedAt: iso,
@@ -288,6 +334,8 @@ function registerWrite(server: ToolHost) {
     {
       title: "Déplacer un clip",
       description: "Change le début d'un clip sur la timeline.",
+      annotations: MCP_WRITE_ANNOTATIONS,
+      _meta: { securitySchemes: MCP_WRITE_SECURITY },
       inputSchema: z.object({
         projectId,
         expectedUpdatedAt: iso,
@@ -302,6 +350,8 @@ function registerWrite(server: ToolHost) {
     {
       title: "Retirer un clip",
       description: "Retire un clip de la timeline, sans supprimer le média.",
+      annotations: MCP_CLIP_REMOVE_ANNOTATIONS,
+      _meta: { securitySchemes: MCP_WRITE_SECURITY },
       inputSchema: z.object({
         projectId,
         expectedUpdatedAt: iso,

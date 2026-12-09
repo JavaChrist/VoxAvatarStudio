@@ -1,0 +1,14 @@
+// Les collections OAuth sont déjà couvertes par le catch-all déployé
+// (`match /{document=**} { allow read, write: if false; }`, firestore.rules).
+// En Firestore, un `allow … if false` dédié n'empêche pas un futur catch-all
+// permissif : si les règles générales changeaient, il faudrait retirer tout
+// `allow` qui matche ces chemins, pas seulement ajouter un deny.
+// Ne pas déployer de changement sans autorisation Christian.
+
+match /mcpOauthGrants/{id} {
+  allow read, write: if false;
+}
+
+match /mcpOauthLoginAttempts/{id} {
+  allow read, write: if false;
+}

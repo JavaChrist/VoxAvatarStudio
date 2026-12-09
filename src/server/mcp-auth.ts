@@ -1,4 +1,8 @@
 import "server-only";
+import { oauthAssistantId, mcpPublicOrigin, mcpResourceUrl, oauthGrantorUid, oauthSecret, TRUSTED_OAUTH_ORIGINS } from "@/features/mcp/oauth/config";
+import { oauthWwwAuthenticate } from "@/features/mcp/oauth/metadata";
+import { peekJwtPayload } from "@/features/mcp/oauth/crypto";
+import { readAccessToken } from "@/features/mcp/oauth/tokens";
 import { mcpOriginAllowed, parseAllowedOrigins } from "@/features/mcp/origin";
 import { parseMcpScopes, READ_WRITE_SCOPES } from "@/features/mcp/scopes";
 import { MCP_SCOPE, type McpScope } from "@/features/mcp/tools";
@@ -7,6 +11,7 @@ import { bearerToken } from "./api-token";
 import { allowedEmails } from "./env";
 import { adminAuth } from "./firebase-admin";
 import type { McpIdentity } from "./mcp-context";
+import { firestoreGrantStore } from "./mcp-oauth-grants";
 
 export function looksLikePrimaryMcpToken(token: string): boolean {
   const expected = process.env.VOX_MCP_TOKEN?.trim();
@@ -20,8 +25,12 @@ export function looksLikeWriteMcpToken(token: string): boolean {
   return tokensMatch(token, expected);
 }
 
+export function looksLikeMcpAccessJwt(token: string): boolean {
+  return peekJwtPayload(token)?.typ === "vox-mcp-access";
+}
+
 export function looksLikeMcpToken(token: string): boolean {
-  return looksLikePrimaryMcpToken(token) || looksLikeWriteMcpToken(token);
+  return looksLikePrimaryMcpToken(token) || looksLikeWriteMcpToken(token) || looksLikeMcpAccessJwt(token);
 }
 
 function secretsConflict(): boolean {
@@ -35,7 +44,7 @@ function secretsConflict(): boolean {
 }
 
 export function isConfiguredMcpToken(token: string): boolean {
-  if (!looksLikeMcpToken(token)) return false;
+  if (!looksLikePrimaryMcpToken(token) && !looksLikeWriteMcpToken(token)) return false;
   if (secretsConflict()) return false;
   if (mcpRevokedFlag(process.env.VOX_MCP_REVOKED)) return false;
   return true;
@@ -46,29 +55,50 @@ function scopesForToken(token: string): McpScope[] {
   return parseMcpScopes(process.env.VOX_MCP_SCOPES);
 }
 
-export async function resolveMcpIdentity(token: string): Promise<McpIdentity | null> {
-  if (!isConfiguredMcpToken(token)) return null;
-  const uid = process.env.VOX_MCP_UID?.trim();
-  const assistantId = process.env.VOX_MCP_ASSISTANT_ID?.trim() || "default";
+async function identityForUid(uid: string, assistantId: string, scopes: McpScope[]): Promise<McpIdentity | null> {
   if (!uid || !/^[A-Za-z0-9_-]{1,128}$/.test(assistantId)) return null;
   try {
     const user = await adminAuth().getUser(uid);
     const email = user.email?.toLowerCase();
     if (user.disabled || !email || !allowedEmails().has(email)) return null;
-    const scopes = scopesForToken(token);
     return { uid, email, assistantId, scopes };
   } catch {
     return null;
   }
 }
 
-export async function authenticateMcpRequest(request: Request): Promise<{ ok: true; identity: McpIdentity } | { ok: false; status: 401 | 403; error: string }> {
+export async function resolveMcpIdentity(token: string): Promise<McpIdentity | null> {
+  if (!isConfiguredMcpToken(token)) return null;
+  const uid = process.env.VOX_MCP_UID?.trim();
+  const assistantId = process.env.VOX_MCP_ASSISTANT_ID?.trim() || "default";
+  if (!uid) return null;
+  return identityForUid(uid, assistantId, scopesForToken(token));
+}
+
+async function resolveOauthIdentity(token: string, request: Request): Promise<McpIdentity | null> {
+  if (mcpRevokedFlag(process.env.VOX_MCP_REVOKED)) return null;
+  const secret = oauthSecret();
+  const uid = oauthGrantorUid();
+  if (!secret || !uid || !looksLikeMcpAccessJwt(token)) return null;
+  const origin = mcpPublicOrigin(request);
+  const resource = mcpResourceUrl(origin);
+  const claims = readAccessToken(secret, origin, token, resource, uid);
+  if (!claims || !claims.scopes.includes(MCP_SCOPE.read)) return null;
+  const active = await firestoreGrantStore().active(claims.grantId, uid);
+  if (!active) return null;
+  return identityForUid(uid, oauthAssistantId(claims.clientId), claims.scopes);
+}
+
+export async function authenticateMcpRequest(
+  request: Request,
+): Promise<{ ok: true; identity: McpIdentity } | { ok: false; status: 401 | 403; error: string }> {
   const token = bearerToken(request.headers.get("authorization"));
   if (!token) return { ok: false, status: 401, error: "unauthorized" };
   if (tokensMatch(token, process.env.VOX_API_TOKEN?.trim() ?? "")) {
     return { ok: false, status: 401, error: "unauthorized" };
   }
-  const identity = await resolveMcpIdentity(token);
+  const staticIdentity = await resolveMcpIdentity(token);
+  const identity = staticIdentity ?? (await resolveOauthIdentity(token, request));
   if (!identity) return { ok: false, status: 401, error: "unauthorized" };
   if (!identity.scopes.includes(MCP_SCOPE.read)) return { ok: false, status: 403, error: "forbidden" };
   return { ok: true, identity };
@@ -80,17 +110,31 @@ export function mcpRequestOriginAllowed(request: Request): boolean {
   const extras = [
     process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL.replace(/^https?:\/\//, "")}` : "",
     process.env.VOX_MCP_PUBLIC_ORIGIN?.trim() ?? "",
+    ...TRUSTED_OAUTH_ORIGINS,
   ];
   const allowed = parseAllowedOrigins(process.env.VOX_MCP_ALLOWED_ORIGINS, extras);
   return mcpOriginAllowed(origin, allowed, requestOrigin);
 }
 
-export function mcpUnauthorizedResponse(status: 401 | 403, error: string): Response {
-  return new Response(JSON.stringify({ error }), {
-    status,
-    headers: {
-      "content-type": "application/json; charset=utf-8",
-      "cache-control": "no-store",
-    },
-  });
+export function mcpUnauthorizedResponse(status: 401 | 403, error: string, request?: Request): Response {
+  const headers: Record<string, string> = {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+    "access-control-expose-headers": "WWW-Authenticate",
+  };
+  if (request && oauthSecret()) {
+    const origin = mcpPublicOrigin(request);
+    headers["www-authenticate"] =
+      status === 403
+        ? oauthWwwAuthenticate(origin, {
+            error: "insufficient_scope",
+            description: "mcp.write is required",
+            scope: "mcp.read mcp.write",
+          })
+        : oauthWwwAuthenticate(origin, {
+            error: "invalid_token",
+            description: "Authentication required",
+          });
+  }
+  return new Response(JSON.stringify({ error }), { status, headers });
 }

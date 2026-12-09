@@ -26,6 +26,14 @@ const nextConfig: NextConfig = {
     return [
       { source: "/sw.js", headers: noCache },
       { source: "/version.json", headers: noCache },
+      {
+        source: "/oauth/:path*",
+        headers: [
+          { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+          { key: "X-Frame-Options", value: "DENY" },
+          { key: "Cache-Control", value: "no-store" },
+        ],
+      },
     ];
   },
 };
