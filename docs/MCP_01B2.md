@@ -24,7 +24,7 @@ Catalogue : un jeton lecture seule ne voit que les 9 outils de lecture. Un jeton
 3. Redeploy Preview.
 4. Cursor : URL Preview `/api/mcp`, `Authorization: Bearer` du jeton **write**. Exemple : `docs/mcp-cursor-preview-write.example.json`. Bypass Preview seulement si la protection Vercel l’exige.
 
-Production : ne pas poser `VOX_MCP_SCOPES` write ni `VOX_MCP_WRITE_TOKEN` dans ce lot.
+Production : conserver `VOX_MCP_TOKEN` en lecture seule (pas de `VOX_MCP_SCOPES` write). `VOX_MCP_WRITE_TOKEN` est un secret **distinct** (≠ REST, ≠ lecture, ≠ Preview). Cursor lecture : `docs/mcp-cursor.example.json`. Cursor écriture Production : `docs/mcp-cursor-production-write.example.json`.
 
 ## Catalogue write
 
@@ -85,6 +85,13 @@ Sur `XUrigTUkgkYBcpVnh18A` : apparence `t-shirt-gris` / `standing` ; le clip ré
 ## Journal
 
 `[mcp]` : assistantId, uid, outil, resource, operationId, result, date. Pas de jetons ni d’URLs signées.
+
+## Recette Production (clôture)
+
+1. Jeton `VOX_MCP_TOKEN` : `tools/list` = 9 outils ; `create_project` absent.
+2. Jeton `VOX_MCP_WRITE_TOKEN` : 21 outils ; créations préfixées `MCP-01B2-…` ; idempotence ; `conflict` sur `expectedUpdatedAt` périmé.
+3. Studio : `/` et `/dev-montage` → `/connexion` sans session ; `/connexion` 200.
+4. Archiver les projets `MCP-01B2-*` après validation (pas de suppression définitive).
 
 ## Recette Preview (après déploiement)
 
