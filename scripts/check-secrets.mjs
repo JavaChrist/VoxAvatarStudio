@@ -17,6 +17,8 @@ const SECRET_KEYS = [
   "ALLOWED_EMAILS",
   "GITHUB_RENDER_TOKEN",
   "VOX_API_TOKEN",
+  "VOX_MCP_TOKEN",
+  "VOX_MCP_UID",
 ];
 
 const PATTERNS = [
