@@ -3,7 +3,8 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { allowedEmails } from "./env";
 import { adminAuth } from "./firebase-admin";
 
-// Accès machine (connecteur MCP, scripts) : « Authorization: Bearer <VOX_API_TOKEN> » agit au nom du compte VOX_API_UID.
+// Accès machine REST : « Authorization: Bearer <VOX_API_TOKEN> » agit au nom de VOX_API_UID.
+// Le connecteur MCP utilise VOX_MCP_TOKEN (src/server/mcp-auth.ts), jamais ce jeton.
 // Désactivé tant que VOX_API_TOKEN n'est pas défini. Le compte doit rester dans ALLOWED_EMAILS.
 
 /** Longueur minimale du jeton : un secret court se devine. */

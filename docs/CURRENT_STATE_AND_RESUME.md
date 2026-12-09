@@ -1,6 +1,6 @@
 # VoxAvatar Studio — état et reprise
 
-Dernière mise à jour : 9 décembre 2026, LOT 01D validé et clôturé en production (`f0203dc`, `dpl_7VK6gV6kH6ARZS3q3SMLyDYG1sWV`). Réserve : sous-titres non testés sur un média réel. Retour arrière immédiat : `6aaba7f`. Le cadrage du LOT MCP 01A peut commencer. Motion Control n'est pas commencé.
+Dernière mise à jour : 9 décembre 2026, LOT MCP 01A clôturé (cadrage validé par Christian). LOT MCP 01B.1 en cours sur `feat/mcp-01b1-read` (Preview seulement). Production inchangée : `/version.json` = `28872b8` (docs 01D), merge 01D `f0203dc`. Réserve sous-titres inchangée. Motion Control n'est pas commencé.
 
 ## Décisions retenues (LOT 00, validées par Léo, en attente de Christian)
 
@@ -199,6 +199,25 @@ Les sous-titres du Studio (masquer / afficher des répliques posées) ne sont pa
 
 Aucune migration. Aucun connecteur MCP dans ce lot. Retour arrière immédiat : redéployer `6aaba7fe9d4a8ace10ea615c3486d99d80e821d0` (PR #3).
 
+## LOT MCP 01A — cadrage (clôturé)
+
+Validé par Christian le 9 décembre 2026. Aucune implémentation dans ce lot. Feuille de route :
+
+| Lot | Périmètre |
+|---|---|
+| 01B.1 | Infra `/api/mcp`, jeton MCP dédié, lecture (`mcp.read`) |
+| 01B.2 | Écriture sans dépense (`mcp.write`) |
+| 01C | OAuth + ChatGPT lecture et écriture |
+| 01D.1 | Enveloppe budgétaire native |
+| 01D.2 | Générations et exports contrôlés (`mcp.execute`) |
+| 01E | Multi-assistants et recette finale |
+
+Arbitrages conservés : MCP Next stateless, jeton MCP ≠ `VOX_API_TOKEN`, enveloppe USD, grantor Christian, marge prévisionnelle 20 %, `cancel_job` exclu, tarifs à confirmer avant execute, sous-titres en réserve.
+
+## LOT MCP 01B.1 — lecture (en cours)
+
+Branche `feat/mcp-01b1-read`. Route `/api/mcp`, Streamable HTTP, neuf outils de lecture, scope `mcp.read`. Pas d’OAuth, pas d’écriture, pas de génération, pas de fusion Production. Procédure : `docs/MCP_01B1.md`. Exemple Cursor : `docs/mcp-cursor.example.json`.
+
 ## Suite
 
-LOT 01D clôturé. Prêt pour le cadrage du LOT MCP 01A. Motion Control n'est pas commencé. Recette réelle des sous-titres du Studio encore à faire.
+MCP 01B.1 en Preview, fusion après validation Christian et Léo. 01B.2 non commencé. Recette réelle des sous-titres du Studio encore à faire. Motion Control n'est pas commencé.

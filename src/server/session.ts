@@ -2,6 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { cookies, headers } from "next/headers";
 import { apiTokenUser, bearerToken } from "./api-token";
+import { looksLikeMcpToken } from "./mcp-auth";
 import { allowedEmails } from "./env";
 import { adminAuth } from "./firebase-admin";
 
@@ -48,7 +49,9 @@ export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
   const value = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!value) {
     const token = bearerToken((await headers()).get("authorization"));
-    return token ? apiTokenUser(token) : null;
+    if (!token) return null;
+    if (looksLikeMcpToken(token)) return null;
+    return apiTokenUser(token);
   }
   try {
     const decoded = await adminAuth().verifySessionCookie(value, true);
