@@ -230,10 +230,12 @@ Procédure : `docs/MCP_01B1.md`. Cursor Production : `docs/mcp-cursor.example.js
 
 Retour arrière : redéployer `28872b8cf766204c296c24b572880bf0b8934321` (état 01D).
 
-## LOT MCP 01B.2 — écriture (en cours)
+## LOT MCP 01B.2 — écriture (en cours, Preview)
 
-Branche `feat/mcp-01b2-write`. Scope `mcp.write` explicite (`VOX_MCP_SCOPES` ou jeton dédié `VOX_MCP_WRITE_TOKEN`). Douze outils d’écriture Firestore, sans génération ni suppression définitive. Concurrence `expectedUpdatedAt` (transaction + Studio). Procédure : `docs/MCP_01B2.md`. Pas de fusion Production dans ce lot.
+Branche `feat/mcp-01b2-write`. Commit `be43cc2`. PR brouillon [#6](https://github.com/JavaChrist/VoxAvatarStudio/pull/6). Preview Ready : `https://vox-avatar-studio-git-feat-mcp-01b2-write-javachrist-projects.vercel.app`. **Pas de fusion, Production inchangée** (`2593387`, lecture seule).
+
+Scope `mcp.write` explicite (`VOX_MCP_SCOPES` ou jeton dédié `VOX_MCP_WRITE_TOKEN`). Douze outils d’écriture Firestore, sans génération ni suppression définitive. Concurrence `expectedUpdatedAt` (transaction + Studio). Contrôles : 161 tests, lint, TypeScript, `check:secrets`, build Next.js 16.4.6. Procédure : `docs/MCP_01B2.md`. Attente validation Christian et Léo.
 
 ## Suite
 
-MCP 01B.2 en Preview, fusion après validation Christian et Léo. 01C non commencé. Recette réelle des sous-titres du Studio encore à faire. Motion Control n'est pas commencé.
+MCP 01B.2 en Preview (PR #6 brouillon), fusion après validation Christian et Léo. 01C non commencé. Recette réelle des sous-titres du Studio encore à faire. Motion Control n'est pas commencé.
