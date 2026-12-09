@@ -69,9 +69,16 @@ export async function createProject(
   user: SessionUser,
   input: ProjectInput,
   rawFolderId?: unknown,
-  extra?: { kind?: "montage"; timeline?: Record<string, unknown> },
+  extra?: { kind?: "montage"; timeline?: Record<string, unknown>; id?: string },
 ): Promise<Project> {
-  const ref = projects().doc();
+  const ref = extra?.id && isValidId(extra.id) ? projects().doc(extra.id) : projects().doc();
+  if (extra?.id && isValidId(extra.id)) {
+    const snapshot = await ref.get();
+    if (snapshot.exists) {
+      if (snapshot.get("ownerUid") === user.uid) return toProject(snapshot);
+      throw new FolderActionError("conflict", "Identifiant déjà pris.");
+    }
+  }
   const montage =
     extra?.kind === "montage"
       ? { kind: "montage" as const, ...(extra.timeline ? { timeline: extra.timeline } : {}) }

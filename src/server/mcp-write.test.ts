@@ -17,8 +17,10 @@ describe("écritures MCP 01B.2", () => {
   it("exige expectedUpdatedAt et clientOperationId", () => {
     assert.match(write, /isIsoTimestamp\(input\.expectedUpdatedAt\)/);
     assert.match(write, /clientOperationId/);
-    assert.match(write, /recallMcpOperation/);
+    assert.match(write, /claimMcpOperation/);
+    assert.match(write, /mcpRequestFingerprint/);
     assert.match(idem, /mcpIdempotency/);
+    assert.match(idem, /runTransaction/);
     assert.match(idem, /ownerUid/);
   });
 
@@ -29,8 +31,15 @@ describe("écritures MCP 01B.2", () => {
 
   it("journalise sans secret", () => {
     assert.match(log, /assistantId/);
-    assert.match(log, /SENSITIVE/);
+    assert.match(log, /mcpSafeMeta/);
     assert.doesNotMatch(write, /Authorization|VOX_MCP_TOKEN|signedUrl/);
+  });
+
+  it("aligne un clip MCP sur les défauts Studio sans recadrage", () => {
+    assert.match(write, /snapStart/);
+    assert.match(write, /sourceSeconds/);
+    assert.match(write, /trim/);
+    assert.doesNotMatch(write, /object-cover|objectFit|crop/);
   });
 
   it("fait participer le Studio au contrôle de version", () => {

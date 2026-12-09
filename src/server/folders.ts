@@ -73,8 +73,16 @@ export async function listFolders(uid: string): Promise<Folder[]> {
 }
 
 /** Crée un dossier à la racine ou sous un parent du même compte. */
-export async function createFolder(uid: string, rawName: unknown, parentId: string | null): Promise<Folder> {
-  const ref = folders().doc();
+export async function createFolder(uid: string, rawName: unknown, parentId: string | null, id?: string): Promise<Folder> {
+  const ref = id ? folders().doc(id) : folders().doc();
+  if (id) {
+    const snapshot = await ref.get();
+    if (snapshot.exists) {
+      const existing = toFolder(snapshot);
+      if (existing && existing.ownerUid === uid) return existing;
+      throw new FolderActionError("conflict", "Identifiant déjà pris.");
+    }
+  }
   await adminDb().runTransaction(async (transaction) => {
     const snapshot = await transaction.get(folders().where("ownerUid", "==", uid));
     const existing = snapshot.docs.flatMap((doc) => {

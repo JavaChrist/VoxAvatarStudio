@@ -60,6 +60,8 @@ describe("contrat serveur MCP", () => {
 
   it("sépare le catalogue lecture du catalogue écriture", () => {
     assert.match(route, /hasMcpWrite\(auth\.identity\.scopes\) \? mcpWriteHandler : mcpReadHandler/);
+    assert.match(server, /mcpReadHandler = createMcpHandler\(\(server\) => registerRead/);
+    assert.doesNotMatch(server, /mcpReadHandler = createMcpHandler\(\(server\) => \{\s*registerRead[\s\S]*registerWrite/m);
   });
 
   it("n'accorde write au jeton principal que via VOX_MCP_SCOPES", () => {

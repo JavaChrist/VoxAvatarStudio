@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { parseMcpScopes, READ_ONLY_SCOPES, READ_WRITE_SCOPES } from "./scopes.ts";
+import { hasMcpWrite, parseMcpScopes, READ_ONLY_SCOPES, READ_WRITE_SCOPES } from "./scopes.ts";
 import { clientOperationId, isVersionConflict } from "./concurrency.ts";
 
 describe("scopes MCP", () => {
@@ -18,6 +18,12 @@ describe("scopes MCP", () => {
   it("ignore mcp.execute", () => {
     assert.equal(parseMcpScopes("mcp.read,mcp.write,mcp.execute").includes("mcp.execute" as never), false);
     assert.deepEqual(parseMcpScopes("mcp.execute"), READ_ONLY_SCOPES);
+  });
+
+  it("refuse write tant que le scope n'est pas explicite", () => {
+    assert.equal(hasMcpWrite(READ_ONLY_SCOPES), false);
+    assert.equal(hasMcpWrite(parseMcpScopes(undefined)), false);
+    assert.equal(hasMcpWrite(READ_WRITE_SCOPES), true);
   });
 });
 

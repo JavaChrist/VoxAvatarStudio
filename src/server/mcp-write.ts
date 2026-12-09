@@ -4,8 +4,10 @@ import { FieldValue } from "firebase-admin/firestore";
 import { validateAppearanceInput } from "@/features/projects/appearance";
 import { readAnimationPrompt } from "@/features/projects/animation";
 import { clientOperationId, isIsoTimestamp } from "@/features/mcp/concurrency";
+import { mcpRequestFingerprint } from "@/features/mcp/idempotency";
 import { presentFolder, presentProject, stripSignedUrls } from "@/features/mcp/views";
-import { emptyTimelineV2, applyItemDiagnosed, draftFromProject, draftToPayload, moveItem, parseMontageCreate, parseSaveBody, removeItem, updateItem } from "@/features/montage/edit";
+import { emptyTimelineV2, applyItemDiagnosed, draftFromProject, draftToPayload, moveItem, parseMontageCreate, parseSaveBody, removeItem, snapStart, updateItem } from "@/features/montage/edit";
+import { snapTimelineSeconds } from "@/features/montage/media-duration";
 import { isStoredId } from "@/features/projects/organization";
 import { DURATION_PRESETS, validateProjectInput, type DurationPreset, type Project, type Tone } from "@/features/projects/schema";
 import { toScene, totals, validateScriptEdit, type Script } from "@/features/projects/script";
@@ -13,7 +15,7 @@ import { CLIP_VOLUME_DEFAULT, TRACK_IDS, toTimelineV2, trackForClipType, type Cl
 import { voiceText } from "@/features/projects/voice";
 import { hasActiveAvatar } from "@/features/projects/video";
 import { FolderActionError, createFolder, listFolders, updateFolder } from "./folders";
-import { recallMcpOperation, rememberMcpOperation } from "./mcp-idempotency";
+import { abortMcpOperation, claimMcpOperation, completeMcpOperation } from "./mcp-idempotency";
 import { logMcpCall } from "./mcp-log";
 import { mcpIdentity } from "./mcp-context";
 import { commitOwnedProject, createProject, getProject, saveTimeline } from "./projects";
@@ -35,16 +37,41 @@ function opKey(input: { clientOperationId?: string }): string | null {
   return clientOperationId(input.clientOperationId);
 }
 
-async function withIdempotency(tool: string, key: string | null, resource: string | null, run: () => Promise<ToolJson>): Promise<ToolJson> {
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function withIdempotency(
+  tool: string,
+  key: string,
+  fingerprintPayload: unknown,
+  run: (resourceId: string) => Promise<ToolJson>,
+): Promise<ToolJson> {
   const identity = mcpIdentity();
-  if (!key) return run();
-  const recalled = await recallMcpOperation(identity.uid, identity.assistantId, key);
-  if (recalled) {
-    logMcpCall(identity, tool, { operationId: key, resource: recalled.resource, result: "idempotent_replay" });
-    return json(recalled.result);
+  const fingerprint = mcpRequestFingerprint(fingerprintPayload);
+  const claimInput = {
+    uid: identity.uid,
+    assistantId: identity.assistantId,
+    tool,
+    clientOperationId: key,
+    fingerprint,
+  };
+  let claim = await claimMcpOperation(claimInput);
+  for (let attempt = 0; attempt < 4 && claim.kind === "in_progress"; attempt += 1) {
+    await wait(150);
+    claim = await claimMcpOperation(claimInput);
   }
-  const result = await run();
-  if (!result.isError) {
+  if (claim.kind === "replay") {
+    logMcpCall(identity, tool, { operationId: key, resource: claim.resource, result: "idempotent_replay" });
+    return json(claim.result);
+  }
+  if (claim.kind === "conflict") return json({ error: "idempotency_conflict" }, true);
+  if (claim.kind === "forbidden") return missing();
+  if (claim.kind === "in_progress") return json({ error: "in_progress" }, true);
+  try {
+    const result = await run(claim.resourceId);
+    if (result.isError) {
+      await abortMcpOperation(claimInput);
+      return result;
+    }
     const parsed = JSON.parse(result.content[0]?.text ?? "null") as unknown;
     const fromResult =
       parsed && typeof parsed === "object"
@@ -52,11 +79,15 @@ async function withIdempotency(tool: string, key: string | null, resource: strin
           ? (parsed as { project: { id: string } }).project.id
           : typeof (parsed as { folder?: { id?: unknown } }).folder?.id === "string"
             ? (parsed as { folder: { id: string } }).folder.id
-            : resource
-        : resource;
-    await rememberMcpOperation(identity.uid, identity.assistantId, key, tool, fromResult, parsed);
+            : claim.resourceId
+        : claim.resourceId;
+    const completed = await completeMcpOperation({ ...claimInput, resource: fromResult, result: parsed });
+    if (completed.kind === "conflict") return json({ error: "idempotency_conflict" }, true);
+    return result;
+  } catch (error) {
+    await abortMcpOperation(claimInput);
+    throw error;
   }
-  return result;
 }
 
 function logWrite(tool: string, resource: string | null, result: string, extra: Record<string, unknown> = {}) {
@@ -91,7 +122,19 @@ export async function toolCreateProject(input: {
   const identity = mcpIdentity();
   const key = opKey(input);
   if (!key) return invalid("clientOperationId");
-  return withIdempotency("create_project", key, null, async () => {
+  return withIdempotency(
+    "create_project",
+    key,
+    {
+      kind: input.kind ?? "short",
+      topic: input.topic,
+      notes: input.notes ?? "",
+      folderId: input.folderId ?? null,
+      compositionFormat: input.compositionFormat ?? null,
+      tone: input.tone ?? null,
+      duration: input.duration ?? null,
+    },
+    async (resourceId) => {
     const kind = input.kind === "montage" ? "montage" : "short";
     const rawFolderId = input.folderId === undefined ? undefined : input.folderId;
     if (rawFolderId !== undefined && rawFolderId !== null && !isStoredId(rawFolderId)) return invalid("folderId");
@@ -113,7 +156,7 @@ export async function toolCreateProject(input: {
             formats: ["9:16"],
           },
           rawFolderId,
-          { kind: "montage", timeline: emptyTimelineV2(parsed.compositionFormat) },
+          { kind: "montage", timeline: emptyTimelineV2(parsed.compositionFormat), id: resourceId },
         );
         logWrite("create_project", project.id, "ok", { operationId: key });
         return json({ project: presentProject(project) });
@@ -126,7 +169,7 @@ export async function toolCreateProject(input: {
         formats: ["9:16"],
       });
       if (!parsed.ok) return json({ error: "invalid_input", fields: parsed.errors }, true);
-      const project = await createProject({ uid: identity.uid, email: identity.email }, parsed.value, rawFolderId);
+      const project = await createProject({ uid: identity.uid, email: identity.email }, parsed.value, rawFolderId, { id: resourceId });
       logWrite("create_project", project.id, "ok", { operationId: key });
       return json({ project: presentProject(project) });
     } catch (error) {
@@ -203,11 +246,15 @@ export async function toolCreateFolder(input: { clientOperationId: string; name:
   const identity = mcpIdentity();
   const key = opKey(input);
   if (!key) return invalid("clientOperationId");
-  return withIdempotency("create_folder", key, null, async () => {
+  return withIdempotency(
+    "create_folder",
+    key,
+    { name: input.name, parentId: input.parentId ?? null },
+    async (resourceId) => {
     const parentId = input.parentId === undefined ? null : input.parentId;
     if (parentId !== null && !isStoredId(parentId)) return invalid("parentId");
     try {
-      const folder = await createFolder(identity.uid, input.name, parentId);
+      const folder = await createFolder(identity.uid, input.name, parentId, resourceId);
       logWrite("create_folder", folder.id, "ok", { operationId: key });
       return json({ folder: presentFolder(folder) });
     } catch (error) {
@@ -373,8 +420,8 @@ function asItem(raw: unknown, fallbackId: string): TimelineItem | null {
   if (type !== "video" && type !== "image" && type !== "audio" && type !== "title" && type !== "signature" && type !== "background" && type !== "music") {
     return null;
   }
-  const start = typeof data.start === "number" ? data.start : 0;
-  const durationSeconds = typeof data.durationSeconds === "number" ? data.durationSeconds : 0;
+  const start = snapStart(typeof data.start === "number" ? data.start : 0);
+  const durationSeconds = snapTimelineSeconds(typeof data.durationSeconds === "number" ? data.durationSeconds : 0);
   const volume = typeof data.volume === "number" ? data.volume : CLIP_VOLUME_DEFAULT;
   const track = TRACK_IDS.includes(data.track as TrackId)
     ? (data.track as TrackId)
@@ -397,6 +444,9 @@ function asItem(raw: unknown, fallbackId: string): TimelineItem | null {
   if (typeof data.backgroundId === "string") item.backgroundId = data.backgroundId;
   if (typeof data.musicId === "string") item.musicId = data.musicId;
   if (typeof data.sourceSeconds === "number") item.sourceSeconds = data.sourceSeconds;
+  else if ((type === "video" || type === "audio" || type === "image") && durationSeconds > 0) item.sourceSeconds = durationSeconds;
+  if (data.trim && typeof data.trim === "object") item.trim = data.trim as TimelineItem["trim"];
+  else if ((type === "video" || type === "audio") && durationSeconds > 0) item.trim = { start: 0, end: durationSeconds };
   if (typeof data.solidColor === "string") item.solidColor = data.solidColor;
   return item;
 }

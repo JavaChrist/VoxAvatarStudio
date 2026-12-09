@@ -232,9 +232,9 @@ Retour arrière : redéployer `28872b8cf766204c296c24b572880bf0b8934321` (état 
 
 ## LOT MCP 01B.2 — écriture (en cours, Preview)
 
-Branche `feat/mcp-01b2-write`. Commit `be43cc2`. PR brouillon [#6](https://github.com/JavaChrist/VoxAvatarStudio/pull/6). Preview Ready : `https://vox-avatar-studio-git-feat-mcp-01b2-write-javachrist-projects.vercel.app`. **Pas de fusion, Production inchangée** (`2593387`, lecture seule).
+Branche `feat/mcp-01b2-write`. PR brouillon [#6](https://github.com/JavaChrist/VoxAvatarStudio/pull/6). Preview : `https://vox-avatar-studio-git-feat-mcp-01b2-write-javachrist-projects.vercel.app`. **Pas de fusion, Production inchangée** (`2593387`, lecture seule).
 
-Scope `mcp.write` explicite (`VOX_MCP_SCOPES` ou jeton dédié `VOX_MCP_WRITE_TOKEN`). Douze outils d’écriture Firestore, sans génération ni suppression définitive. Concurrence `expectedUpdatedAt` (transaction + Studio). Contrôles : 161 tests, lint, TypeScript, `check:secrets`, build Next.js 16.4.6. Procédure : `docs/MCP_01B2.md`. Attente validation Christian et Léo.
+Correctifs Léo : idempotence **atomique** (transaction `mcpIdempotency` + id déterministe), empreinte de contenu (`idempotency_conflict`), isolation uid/assistant/outil. REST sans `expectedUpdatedAt` documenté, rétrocompatibilité conservée. Recette visuelle : apparence projet ≠ pixels du clip réutilisé ; pas de recadrage MCP. Procédure : `docs/MCP_01B2.md`. Attente validation Christian et Léo.
 
 ## Suite
 

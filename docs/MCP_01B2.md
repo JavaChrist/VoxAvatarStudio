@@ -46,11 +46,41 @@ Pas de `delete_project` / `delete_folder`. Pas de generate_*. Pas de catalogue E
 
 Créations de recette : préfixer le sujet `MCP-01B2-…` (projets de test, pas les montages de Christian).
 
+## Idempotence atomique
+
+`create_project` et `create_folder` : document `mcpIdempotency/{sha256(uid:assistant:tool:clientOperationId)}` réservé **dans une transaction** avant la création.
+
+- Une seule création : l’identifiant de ressource est cet empreinte (40 hex). Un pending concurrent → `in_progress` (rejeu après complétion).
+- Même clé + même contenu → même id et même JSON.
+- Même clé + contenu différent → `idempotency_conflict`.
+- Même `clientOperationId` entre `create_project` et `create_folder` : **isolé** (le type d’outil entre dans la clé).
+- Isolation `ownerUid` + `assistantId`.
+- Échec de création : le pending est **supprimé** (reprise possible). Pending périmé (> 60 s) : reprise sur le **même** id (pas de doublon).
+- Apparence projet ≠ pixels d’un clip vidéo réutilisé (voir ci-dessous).
+
 ## Concurrence
 
 `commitOwnedProject` : lecture `ownerUid` + `updatedAt` puis écriture dans la **même** transaction Firestore. 409 `conflict` si la version a bougé (Studio ou autre MCP).
 
 Le Studio envoie `expectedUpdatedAt` sur réglages, script, apparence, dossiers (renommer/déplacer) et déjà sur la timeline.
+
+### REST historique sans `expectedUpdatedAt`
+
+Les PATCH/PUT Studio **envoient** `expectedUpdatedAt` et passent alors par `commitOwnedProject`. Si le champ **manque**, les routes REST gardent l’ancien chemin (rétrocompatibilité 01B.2, **non cassée**) : lecture puis `update` hors comparaison de version. Un client REST ancien peut donc écraser une écriture MCP. Mitigation : toujours envoyer `expectedUpdatedAt` (Studio actuel). Ce lot ne rend pas le champ obligatoire sur REST.
+
+### Recette Studio/MCP (Christian)
+
+1. Ouvrir `MCP-01B2-Montage recette` (`XUrigTUkgkYBcpVnh18A`) dans le Studio.
+2. Noter `updatedAt` via MCP `get_project`.
+3. Déplacer un clip dans le Studio et enregistrer.
+4. Relancer MCP `add_clip` / `update_timeline` avec l’**ancien** `expectedUpdatedAt` → `conflict`.
+5. Relire `updatedAt` et réessayer → OK.
+
+## Apparence vs clip (recette visuelle)
+
+`update_appearance` écrit la tenue/pose du **projet** (catalogue Chris, pour une future génération). Un clip `avatar-9x16.mp4` déjà posé **affiche les pixels du fichier source**, pas l’apparence du montage.
+
+Sur `XUrigTUkgkYBcpVnh18A` : apparence `t-shirt-gris` / `standing` ; le clip réutilise `rioID64HLcdtnDRzDHVq` (TEST-01, tenue **blazer marine** dans la vidéo). Ce n’est pas une régénération MCP. Pas de recadrage ajouté : le lecteur Studio utilise `object-contain` dans le cadre de composition (`16:9` vs source `9:16` → bandes). MCP aligne désormais `trim` / `sourceSeconds` / `snapStart` sur le Studio, **sans** `object-cover` ni crop.
 
 ## Journal
 
@@ -58,7 +88,7 @@ Le Studio envoie `expectedUpdatedAt` sur réglages, script, apparence, dossiers 
 
 ## Recette Preview (après déploiement)
 
-1. Jeton lecture : `tools/list` = 9 outils ; `create_project` absent ou rejeté.
+1. Jeton lecture (`VOX_MCP_TOKEN` sans `mcp.write`) : `tools/list` = 9 outils ; `create_project` **absent** du catalogue (refus effectif). Jeton `VOX_MCP_WRITE_TOKEN` : 21 outils.
 2. Jeton write : 21 outils ; `create_project` kind montage topic `MCP-01B2-recette` + `clientOperationId` stable ; rejouer la même clé → même id.
 3. `update_project` avec un `expectedUpdatedAt` périmé → `conflict`.
 4. `add_clip` sur un média déclaré du compte de test ; clip / média étranger → erreur.
