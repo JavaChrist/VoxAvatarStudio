@@ -88,7 +88,7 @@ Filtres : recherche Manager, année, pagination 40, dossiers repliables partagé
 
 ## Livraison et recette (10 déc. 2026)
 
-Poussé sur `main` → Production uniquement. SHA Production : voir `https://vox-avatar-studio.vercel.app/version.json` après Ready.
+Poussé sur `main` → Production Ready `dpl_7RZ2LU592Js8jTeDGpZyxCGthEHV`. SHA Production : `0dd0a2f` (`version.json`).
 
 **Retour arrière :** redeploy Vercel Production de `d90b43e` (première livraison 01D.1). Pas de force-push. Pas de rotation de secrets.
 
