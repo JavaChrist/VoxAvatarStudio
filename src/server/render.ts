@@ -594,7 +594,40 @@ async function cleanupJob(renderId: string) {
  * Met à jour un rendu en cours à partir de son fichier de résultat et de l'exécution GitHub (gratuit).
  * Renvoie null si rien n'a changé. Le propriétaire du projet doit avoir été vérifié par getProject.
  */
+async function outputFileMeta(path: string | null): Promise<{ sizeBytes: number } | null> {
+  if (!path) return null;
+  const file = adminBucket().file(path);
+  const [exists] = await file.exists();
+  if (!exists) return null;
+  const [metadata] = await file.getMetadata();
+  return { sizeBytes: Number(metadata.size ?? 0) };
+}
+
+async function completeFromStorage(render: ProjectRender, projectId: string, renderSeconds: number | null): Promise<ProjectRender> {
+  const expected = render.storagePath ?? renderOutputPath(projectId, render.format, render.backdrop);
+  await cleanupJob(render.renderId);
+  const meta = await outputFileMeta(expected);
+  return {
+    ...render,
+    state: "done",
+    storagePath: expected,
+    sizeBytes: meta?.sizeBytes ?? render.sizeBytes ?? null,
+    renderSeconds,
+    error: null,
+    completedAt: new Date().toISOString(),
+  };
+}
+
 export async function refreshRender(projectId: string, render: ProjectRender): Promise<ProjectRender | null> {
+  if (
+    render.state === "failed" &&
+    typeof render.error === "string" &&
+    render.error.includes("sans résultat")
+  ) {
+    const expected = render.storagePath ?? renderOutputPath(projectId, render.format, render.backdrop);
+    const meta = await outputFileMeta(expected);
+    if (meta) return completeFromStorage({ ...render, storagePath: expected }, projectId, render.renderSeconds ?? null);
+  }
   if (!isRenderPending(render)) return null;
 
   // L'exécution d'abord, le résultat ensuite : le script écrit son résultat avant la fin de l'exécution,
@@ -627,6 +660,14 @@ export async function refreshRender(projectId: string, render: ProjectRender): P
     return failed(render, `Le rendu a échoué (${step}).`);
   }
 
+  if (run?.status === "completed" && run.conclusion === "success") {
+    const expected = render.storagePath ?? renderOutputPath(projectId, render.format, render.backdrop);
+    const meta = await outputFileMeta(expected);
+    if (meta) {
+      console.info("[render] done from storage", { format: render.format, renderId: render.renderId });
+      return completeFromStorage({ ...render, storagePath: expected }, projectId, null);
+    }
+  }
   if (run?.status === "completed") {
     await cleanupJob(render.renderId);
     return failed(render, `Le workflow s'est terminé sans résultat (${run.conclusion ?? "inconnu"}).`);

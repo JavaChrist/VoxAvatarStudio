@@ -15,7 +15,7 @@ import {
 import { isStoredId } from "@/features/projects/organization";
 import { listMediaForUser } from "./media";
 import { listFolders } from "./folders";
-import { hasActiveRenderList } from "@/features/projects/render";
+import { needsRenderRefresh } from "@/features/projects/render";
 import { getProject, listProjectCards, saveRender } from "./projects";
 import { mcpExecuteRegistrationAllowed } from "@/features/mcp/scopes";
 import { logMcpCall } from "./mcp-log";
@@ -42,7 +42,7 @@ async function ownedProject(projectId: string) {
 }
 
 export async function refreshOwnedRenders(project: Project): Promise<Project> {
-  if (!hasEnv("GITHUB_RENDER_TOKEN") || !hasActiveRenderList(project.renderLibrary)) return project;
+  if (!hasEnv("GITHUB_RENDER_TOKEN") || !project.renderLibrary.some(needsRenderRefresh)) return project;
   let next = project;
   await withRenderLock(project.id, async () => {
     for (const render of next.renderLibrary) {

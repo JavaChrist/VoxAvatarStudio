@@ -101,6 +101,11 @@ export const hasActiveRender = (renders: ProjectRenders, now = Date.now()) =>
 export const hasActiveRenderList = (renders: readonly ProjectRender[], now = Date.now()) =>
   renders.some((render) => isRenderPending(render) && !isRenderStalled(render, now));
 
+/** Suivi à relancer : rendus en cours, ou échec « sans résultat » si le MP4 a quand même été écrit. */
+export const needsRenderRefresh = (render: ProjectRender) =>
+  isRenderPending(render) ||
+  (render.state === "failed" && typeof render.error === "string" && render.error.includes("sans résultat"));
+
 /** Signature utilisée par le dernier rendu lancé : choix proposé par défaut au prochain montage. */
 export const lastSignatureId = (renders: ProjectRenders): string | null =>
   Object.values(renders)

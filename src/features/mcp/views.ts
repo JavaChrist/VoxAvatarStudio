@@ -150,6 +150,7 @@ export function presentExports(project: Project) {
     format: render.format,
     state: render.state,
     hasFile: Boolean(render.storagePath),
+    error: render.error ?? null,
     durationSeconds: render.durationSeconds ?? null,
     completedAt: render.completedAt,
     backdrop: render.backdrop ?? null,
