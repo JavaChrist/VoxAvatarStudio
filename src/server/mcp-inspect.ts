@@ -20,6 +20,7 @@ import { adminBucket } from "./firebase-admin";
 import { mcpIdentity } from "./mcp-context";
 import { logMcpCall } from "./mcp-log";
 import { getProject } from "./projects";
+import { refreshOwnedRenders } from "./mcp-read";
 
 type ContentPart =
   | { type: "text"; text: string }
@@ -154,8 +155,9 @@ export async function toolInspectMedia(input: {
 }): Promise<ToolJson> {
   const identity = mcpIdentity();
   logMcpCall(identity, "inspect_media", { projectId: input.projectId, kind: input.kind });
-  const project = await ownedProject(input.projectId);
+  let project = await ownedProject(input.projectId);
   if (!project) return missing();
+  if (input.kind === "export") project = await refreshOwnedRenders(project);
 
   if (input.kind === "voice") {
     const voice = project.voice;

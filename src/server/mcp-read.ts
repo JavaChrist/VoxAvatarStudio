@@ -15,10 +15,15 @@ import {
 import { isStoredId } from "@/features/projects/organization";
 import { listMediaForUser } from "./media";
 import { listFolders } from "./folders";
-import { getProject, listProjectCards } from "./projects";
+import { hasActiveRenderList } from "@/features/projects/render";
+import { getProject, listProjectCards, saveRender } from "./projects";
 import { mcpExecuteRegistrationAllowed } from "@/features/mcp/scopes";
 import { logMcpCall } from "./mcp-log";
 import { mcpIdentity } from "./mcp-context";
+import { hasEnv } from "./env";
+import { refreshRender } from "./render";
+import { withRenderLock } from "./script-lock";
+import type { Project } from "@/features/projects/schema";
 
 type ToolJson = { content: { type: "text"; text: string }[]; isError?: boolean };
 
@@ -34,6 +39,18 @@ async function ownedProject(projectId: string) {
   if (!isStoredId(projectId)) return null;
   const { uid } = mcpIdentity();
   return getProject(uid, projectId);
+}
+
+export async function refreshOwnedRenders(project: Project): Promise<Project> {
+  if (!hasEnv("GITHUB_RENDER_TOKEN") || !hasActiveRenderList(project.renderLibrary)) return project;
+  let next = project;
+  await withRenderLock(project.id, async () => {
+    for (const render of next.renderLibrary) {
+      const updated = await refreshRender(next.id, render);
+      if (updated) next = await saveRender(next.id, updated);
+    }
+  });
+  return next;
 }
 
 export async function toolListProjects(input: {
@@ -107,8 +124,9 @@ export async function toolGetTimeline(input: { projectId: string }): Promise<Too
 export async function toolListExports(input: { projectId: string; limit?: number; cursor?: string }): Promise<ToolJson> {
   const identity = mcpIdentity();
   logMcpCall(identity, "list_exports", { projectId: input.projectId });
-  const project = await ownedProject(input.projectId);
+  let project = await ownedProject(input.projectId);
   if (!project) return missing();
+  project = await refreshOwnedRenders(project);
   const presented = presentExports(project);
   const page = paginate(presented.library, input.limit, input.cursor);
   if ("error" in page) return invalid("pagination");
@@ -121,8 +139,11 @@ export async function toolGetGenerationStatus(input: {
 }): Promise<ToolJson> {
   const identity = mcpIdentity();
   logMcpCall(identity, "get_generation_status", { projectId: input.projectId });
-  const project = await ownedProject(input.projectId);
+  let project = await ownedProject(input.projectId);
   if (!project) return missing();
+  if ((input.kind ?? "all") === "all" || input.kind === "render") {
+    project = await refreshOwnedRenders(project);
+  }
   return json(presentGenerationStatus(project, input.kind ?? "all"));
 }
 
