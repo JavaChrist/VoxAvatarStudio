@@ -1,7 +1,13 @@
 import "server-only";
 import { paginate } from "@/features/mcp/pagination";
 import { clientOperationId } from "@/features/mcp/concurrency";
-import { estimateOperation, estimateProject } from "@/features/budget/estimates";
+import {
+  estimateOperation,
+  estimateProject,
+  isSequenceComplexity,
+  productionOperationsFromProject,
+  resolveSequenceAttempts,
+} from "@/features/budget/estimates";
 import { parseUsdAmount } from "@/features/budget/money";
 import { presentBudget, presentBudgetChange, presentLedger, presentRequest } from "@/features/budget/present";
 import { isStoredId } from "@/features/projects/organization";
@@ -47,24 +53,29 @@ export async function toolEstimateOperationCost(input: {
   imageCount?: number;
   inputTokens?: number;
   outputTokens?: number;
+  attempts?: number;
+  complexity?: string;
 }): Promise<ToolJson> {
   const identity = mcpIdentity();
   logMcpCall(identity, "estimate_operation_cost", { projectId: input.projectId, operation: input.operation });
   if (!isStoredId(input.projectId)) return invalid("projectId");
   const owned = await getProjectBudget(identity.uid, input.projectId);
   if (!owned) return missing();
+  if (input.complexity !== undefined && !isSequenceComplexity(input.complexity)) return invalid("complexity");
+  if (resolveSequenceAttempts(input) == null) return invalid("attempts");
   const estimated = estimateOperation(input.operation, input);
   if (!estimated) return invalid("operation");
   return json({
     projectId: input.projectId,
     ...estimated,
-    note: "Coût estimé, pas un montant facturé. Aucun appel fournisseur. La réserve Studio REST utilise holdMarginBps (Kling 10 % par défaut). mcp.execute reste inactif.",
+    holdMarginBps: owned.snapshot.holdMarginBps,
+    note: "Coût estimé, pas un montant facturé. attempts = prises prévues (provision = tentatives − 1). Distinct de holdMarginBps (Kling 10 %). Aucun appel fournisseur. mcp.execute reste inactif.",
   });
 }
 
 export async function toolEstimateProjectCost(input: {
   projectId: string;
-  operations: {
+  operations?: {
     operation: string;
     quantity?: number;
     voiceSeconds?: number;
@@ -72,7 +83,12 @@ export async function toolEstimateProjectCost(input: {
     imageCount?: number;
     inputTokens?: number;
     outputTokens?: number;
+    attempts?: number;
+    complexity?: string;
   }[];
+  complexity?: string;
+  attempts?: number;
+  imageCount?: number;
   forecastMarginBps?: number;
 }): Promise<ToolJson> {
   const identity = mcpIdentity();
@@ -82,12 +98,28 @@ export async function toolEstimateProjectCost(input: {
   if (!owned) return missing();
   const margin = input.forecastMarginBps ?? owned.snapshot.forecastMarginBps;
   if (!Number.isInteger(margin) || margin < 0 || margin > 10_000) return invalid("forecastMarginBps");
-  const forecast = estimateProject(input.operations ?? [], margin);
+  if (input.complexity !== undefined && !isSequenceComplexity(input.complexity)) return invalid("complexity");
+  if (resolveSequenceAttempts({ complexity: input.complexity, attempts: input.attempts }) == null) return invalid("attempts");
+  const operations =
+    input.operations && input.operations.length > 0
+      ? input.operations
+      : productionOperationsFromProject(owned.project, {
+          complexity: input.complexity,
+          attempts: input.attempts,
+          imageCount: input.imageCount,
+        });
+  const forecast = estimateProject(operations, margin);
   return json({
     projectId: input.projectId,
     ...forecast,
     holdMarginBps: owned.snapshot.holdMarginBps,
-    note: "Lignes en coût estimé, pas facturé. Marge prévisionnelle 20 % = recommendedEnvelope. Réserve Kling 10 % par défaut. Montage et export 0 USD tant que l'hébergement reste public. mcp.execute inactif.",
+    breakdown: {
+      nominalProduction: forecast.nominalMicros,
+      regenerationProvision: forecast.regenerationProvisionMicros,
+      financialMarginBps: forecast.forecastMarginBps,
+      recommendedEnvelope: forecast.recommendedMicros,
+    },
+    note: "Avant génération payante. nominal = une prise. provision = tentatives supplémentaires (références 2/3/4/4–5, modifiables, pas une obligation). Marge financière 20 % = recommendedMicros. Distinct de holdMarginBps Kling 10 %. Montage et export 0 USD si hébergement public. Aucun fournisseur. mcp.execute inactif.",
   });
 }
 

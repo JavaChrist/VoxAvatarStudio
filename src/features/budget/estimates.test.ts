@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { estimateOperation, estimateProject } from "./estimates.ts";
-import { DEFAULT_FORECAST_MARGIN_BPS, usdToMicros } from "./money.ts";
+import {
+  DEFAULT_SEQUENCE_ATTEMPTS,
+  estimateOperation,
+  estimateProject,
+  productionOperationsFromProject,
+} from "./estimates.ts";
+import { applyBps, DEFAULT_FORECAST_MARGIN_BPS, usdToMicros } from "./money.ts";
 import {
   estimateAvatarCostUsd,
   estimateExportCostUsd,
@@ -65,5 +70,41 @@ describe("prévisionnel sans fournisseur", () => {
     const forecast = estimateProject([{ operation: "teleport" }]);
     assert.equal(forecast.lines[0]?.reliability, "unknown");
     assert.equal(forecast.lines[0]?.lineMicros, null);
+  });
+
+  it("sépare nominal, provision de régénération et marge 20 %, sans la réserve Kling 10 %", () => {
+    const one = usdToMicros(estimateAvatarCostUsd(10));
+    assert.ok(one != null);
+    const forecast = estimateProject(
+      [{ operation: "generate_avatar_video", voiceSeconds: 10, attempts: DEFAULT_SEQUENCE_ATTEMPTS.simple_avatar }],
+      DEFAULT_FORECAST_MARGIN_BPS,
+    );
+    assert.equal(forecast.nominalMicros, one);
+    assert.equal(forecast.regenerationProvisionMicros, one);
+    assert.equal(forecast.knownMicros, one * 2);
+    assert.equal(forecast.recommendedMicros, applyBps(one * 2, DEFAULT_FORECAST_MARGIN_BPS));
+    assert.notEqual(forecast.recommendedMicros, applyBps(one, 1000));
+  });
+
+  it("met à 0 un média réutilisé et bâtit un prévisionnel depuis la durée, avant génération", () => {
+    const reused = estimateOperation("generate_avatar_video", { voiceSeconds: 10, complexity: "reused_media" });
+    assert.equal(reused?.line.lineMicros, 0);
+    assert.equal(reused?.line.attempts, 0);
+    const ops = productionOperationsFromProject({
+      duration: "15-30",
+      formats: ["9:16", "4:5"],
+      kind: null,
+      script: null,
+      voice: null,
+    }, { complexity: "directed_gesture" });
+    const avatar = ops.filter((item) => item.operation === "generate_avatar_video");
+    assert.equal(avatar.length, 2);
+    assert.equal(avatar[0]?.attempts, 3);
+    const voice = ops.find((item) => item.operation === "generate_voice");
+    assert.ok((voice?.characters ?? 0) > 0);
+    const forecast = estimateProject(ops);
+    assert.equal(forecast.forecastMarginBps, DEFAULT_FORECAST_MARGIN_BPS);
+    assert.ok(forecast.recommendedMicros != null && forecast.recommendedMicros > forecast.knownMicros);
+    assert.ok(forecast.nominalMicros + forecast.regenerationProvisionMicros === forecast.knownMicros);
   });
 });

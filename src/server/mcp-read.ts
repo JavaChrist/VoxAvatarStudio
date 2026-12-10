@@ -16,6 +16,7 @@ import { isStoredId } from "@/features/projects/organization";
 import { listMediaForUser } from "./media";
 import { listFolders } from "./folders";
 import { getProject, listProjectCards } from "./projects";
+import { mcpExecuteRegistrationAllowed } from "@/features/mcp/scopes";
 import { logMcpCall } from "./mcp-log";
 import { mcpIdentity } from "./mcp-context";
 
@@ -130,7 +131,7 @@ export async function toolGetProjectCapabilities(input: { projectId: string }): 
   logMcpCall(identity, "get_project_capabilities", { projectId: input.projectId });
   const project = await ownedProject(input.projectId);
   if (!project) return missing();
-  return json(presentCapabilities(project));
+  return json({ ...presentCapabilities(project), executeRegistered: mcpExecuteRegistrationAllowed() });
 }
 
 export async function toolListOutfits(): Promise<ToolJson> {

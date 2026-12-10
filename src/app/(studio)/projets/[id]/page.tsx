@@ -23,6 +23,7 @@ import { listMusic, toMusicView } from "@/server/music";
 import { toOverrideView } from "@/server/signature-override";
 import { toInsertViews } from "@/server/inserts";
 import { TimelineEditor } from "@/features/montage/TimelineEditor";
+import { targetSecondsOfDuration } from "@/features/projects/script-prompt";
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -125,7 +126,12 @@ export default async function ProjectPage({ params }: Props) {
         hasScript={!!project.script}
       />
 
-      <ScriptEditor projectId={project.id} updatedAt={project.updatedAt} initialScript={project.script} />
+      <ScriptEditor
+        projectId={project.id}
+        updatedAt={project.updatedAt}
+        initialScript={project.script}
+        targetSeconds={project.script?.targetSeconds ?? targetSecondsOfDuration(project.duration)}
+      />
       <VoicePanel projectId={project.id} script={project.script} initialVoice={project.voice} />
       <CharacterPanel projectId={project.id} updatedAt={project.updatedAt} appearance={project.appearance} avatars={project.avatars} />
       <VideoPanel projectId={project.id} formats={project.formats} script={project.script} voice={project.voice} appearance={project.appearance} animationPrompt={project.animationPrompt} initialAvatars={project.avatars} />

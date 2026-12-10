@@ -2,7 +2,7 @@
 
 import { useId, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Check, FileText, Gauge, LoaderCircle, Plus, RefreshCw, Save, Sparkles, Trash2 } from "lucide-react";
+import { AlertTriangle, Check, FilePen, FileText, Gauge, LoaderCircle, Plus, RefreshCw, Save, Sparkles, Trash2 } from "lucide-react";
 import {
   SCRIPT_LIMITS,
   SHOTS,
@@ -15,6 +15,7 @@ import {
   type Shot,
 } from "@/features/projects/script";
 import { WORDS_PER_SECOND } from "@/features/projects/schema";
+import { parseScriptMode, scriptPersistMethod, type ScriptMode } from "@/features/projects/script-prompt";
 import { buttonPrimary, buttonSecondary } from "@/ui/buttons";
 import { fieldErrorClass, inputClass, textareaClass } from "@/ui/fields";
 import { useModal } from "@/ui/modal/ModalProvider";
@@ -87,7 +88,17 @@ function formatSeconds(seconds: number): string {
   return `${seconds.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} s`;
 }
 
-export function ScriptEditor({ projectId, updatedAt, initialScript }: { projectId: string; updatedAt: string; initialScript: Script | null }) {
+export function ScriptEditor({
+  projectId,
+  updatedAt,
+  initialScript,
+  targetSeconds,
+}: {
+  projectId: string;
+  updatedAt: string;
+  initialScript: Script | null;
+  targetSeconds: number;
+}) {
   const router = useRouter();
   const modal = useModal();
   // Identifiants HTML stables entre serveur et navigateur (le compteur de clés, lui, sert seulement aux clés React).
@@ -97,6 +108,8 @@ export function ScriptEditor({ projectId, updatedAt, initialScript }: { projectI
   const [draft, setDraft] = useState<Draft | null>(() => (initialScript ? toDraft(initialScript) : null));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<Busy>(null);
+  const [sourceText, setSourceText] = useState(initialScript?.sourceText ?? "");
+  const [adaptOpen, setAdaptOpen] = useState(false);
 
   // Durée du projet modifiée : seule la cible du script suit, le brouillon en cours est gardé.
   const projectTarget = initialScript?.targetSeconds;
@@ -116,7 +129,7 @@ export function ScriptEditor({ projectId, updatedAt, initialScript }: { projectI
     return { scenes, totalWords, seconds: estimateSeconds(totalWords) };
   }, [draft]);
 
-  const dirty = Boolean(draft && saved && !sameAsSaved(draft, saved));
+  const dirty = Boolean(draft && (!saved || !sameAsSaved(draft, saved)));
 
   const clearError = (field: string) =>
     setErrors((current) => {
@@ -181,21 +194,36 @@ export function ScriptEditor({ projectId, updatedAt, initialScript }: { projectI
     if (await runAdjust()) router.refresh();
   };
 
-  const generate = async () => {
+  const generate = async (mode: ScriptMode = "automatic") => {
+    if (mode === "manual") return;
+    const source = sourceText.trim();
+    if (mode === "adaptation" && source.length < 3) {
+      await modal.error({
+        title: "Texte source manquant",
+        body: "Colle le discours à adapter. Les notes du projet restent des consignes de réalisation, elles ne remplacent pas ce texte.",
+      });
+      return;
+    }
     if (saved) {
       const ok = await modal.confirm({
-        title: "Régénérer le script ?",
+        title: mode === "adaptation" ? "Adapter le texte source ?" : "Régénérer le script ?",
         body: dirty
           ? "Claude va réécrire tout le script. Tes modifications non enregistrées et le texte actuel seront remplacés. Cet appel est facturé, plus 2 au maximum si la durée doit être ajustée."
-          : "Claude va réécrire tout le script et remplacer le texte actuel. Cet appel est facturé, plus 2 au maximum si la durée doit être ajustée.",
-        confirmLabel: "Régénérer",
+          : mode === "adaptation"
+            ? "Claude respecte le texte source et l'adapte à la durée, sans inventer de faits. Cet appel est facturé."
+            : "Claude rédige à partir du sujet et des notes (consignes, pas forcément le texte parlé). Cet appel est facturé, plus 2 au maximum si la durée doit être ajustée.",
+        confirmLabel: mode === "adaptation" ? "Adapter" : "Régénérer",
         cancelLabel: "Annuler",
       });
       if (!ok) return;
     }
     setBusy("generate");
     try {
-      const response = await fetch(`/api/projects/${projectId}/script`, { method: "POST" });
+      const response = await fetch(`/api/projects/${projectId}/script`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: parseScriptMode(mode), sourceText: source }),
+      });
       if (response.status === 401) {
         router.replace("/connexion");
         return;
@@ -234,7 +262,7 @@ export function ScriptEditor({ projectId, updatedAt, initialScript }: { projectI
     setBusy("save");
     try {
       const response = await fetch(`/api/projects/${projectId}/script`, {
-        method: "PATCH",
+        method: scriptPersistMethod(Boolean(saved)),
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...local.value, expectedUpdatedAt: updatedAt }),
       });
@@ -296,39 +324,94 @@ export function ScriptEditor({ projectId, updatedAt, initialScript }: { projectI
   };
 
   const cancelEdits = () => {
-    if (!saved) return;
+    if (!saved) {
+      setDraft(null);
+      setErrors({});
+      return;
+    }
     setDraft(toDraft(saved));
     setErrors({});
   };
 
-  if (!saved || !draft || !stats) {
+  const startManual = () => {
+    setSaved(null);
+    setDraft({
+      title: "",
+      scenes: [{ key: nextKey(), spokenText: "", visualIntent: "", shot: "" }],
+    });
+    setErrors({});
+  };
+
+  if (!draft || !stats) {
     return (
       <section className="mt-10 rounded-lg border border-line">
         <div className="flex flex-col items-center gap-3 px-6 py-12 text-center">
           <FileText className="size-6 text-quiet" aria-hidden />
           <p className="text-sm font-medium">Script</p>
-          <p className="max-w-sm text-sm text-muted">
-            Claude écrit le texte que Chris va dire, découpé en scènes, à partir du sujet, des notes, du ton et de la durée.
-            Si la durée sort de la cible, elle est ajustée automatiquement (2 appels de plus au maximum).
+          <p className="max-w-md text-sm text-muted">
+            Trois modes : génération automatique (sujet et notes comme consignes), adaptation d&apos;un texte source à la
+            durée, ou écriture manuelle sans Claude. Aucun fait n&apos;est inventé.
           </p>
-          <button type="button" onClick={generate} disabled={busy !== null} className={`${buttonPrimary} mt-2`}>
-            {busy === "generate" ? <LoaderCircle className="size-4 animate-spin" aria-hidden /> : <Sparkles className="size-4" aria-hidden />}
-            {busy === "generate" ? "Génération en cours…" : "Générer le script"}
-          </button>
+          <div className="mt-2 flex flex-col items-stretch gap-2 sm:flex-row sm:flex-wrap sm:justify-center">
+            <button type="button" onClick={() => void generate("automatic")} disabled={busy !== null} className={buttonPrimary}>
+              {busy === "generate" ? <LoaderCircle className="size-4 animate-spin" aria-hidden /> : <Sparkles className="size-4" aria-hidden />}
+              {busy === "generate" ? "Génération en cours…" : "Générer automatiquement"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setAdaptOpen((open) => !open)}
+              disabled={busy !== null}
+              className={buttonSecondary}
+            >
+              Adapter un texte
+            </button>
+            <button type="button" onClick={startManual} disabled={busy !== null} className={buttonSecondary}>
+              <FilePen className="size-4" aria-hidden />
+              Écrire le script à la main
+            </button>
+          </div>
+          {adaptOpen ? (
+            <div className="mt-4 w-full max-w-md text-left">
+              <label htmlFor="script-source" className="text-xs text-quiet">
+                Texte source à adapter (durée cible {targetSeconds.toLocaleString("fr-FR")} s)
+              </label>
+              <textarea
+                id="script-source"
+                value={sourceText}
+                onChange={(event) => setSourceText(event.target.value)}
+                className={`${textareaClass} mt-1.5`}
+                placeholder="Colle ici le discours. Les notes du projet restent des consignes de réalisation."
+              />
+              <button
+                type="button"
+                onClick={() => void generate("adaptation")}
+                disabled={busy !== null}
+                className={`${buttonPrimary} mt-2`}
+              >
+                Adapter à la durée
+              </button>
+            </div>
+          ) : null}
         </div>
       </section>
     );
   }
 
-  const fit = durationFit(stats.seconds, saved.targetSeconds);
-  const savedFit = durationFit(saved.estimatedSeconds, saved.targetSeconds);
+  const target = saved?.targetSeconds ?? targetSeconds;
+  const fit = durationFit(stats.seconds, target);
+  const savedFit = saved ? durationFit(saved.estimatedSeconds, target) : fit;
   const disabled = busy !== null;
-  const origin =
-    saved.editedAt && (!saved.adjustedAt || saved.editedAt > saved.adjustedAt)
+  const origin = !saved
+    ? "Brouillon manuel (non enregistré)"
+    : saved.editedAt && (!saved.adjustedAt || saved.editedAt > saved.adjustedAt)
       ? "Modifié à la main"
       : saved.adjustedAt
-        ? `Durée ajustée par ${saved.model}`
-        : `Écrit par ${saved.model}`;
+        ? `Durée ajustée par ${saved.mode ?? saved.model}`
+        : saved.mode === "manual"
+          ? "Écrit à la main"
+          : saved.mode === "adaptation"
+            ? "Adapté par Claude"
+            : `Écrit par ${saved.model}`;
 
   return (
     <section className="mt-10 flex flex-col gap-6" aria-busy={busy !== null}>
@@ -338,7 +421,7 @@ export function ScriptEditor({ projectId, updatedAt, initialScript }: { projectI
           Script
         </h2>
         <div className="flex flex-wrap gap-2">
-          {(savedFit !== "ok" || busy === "adjust") && (
+          {saved && (savedFit !== "ok" || busy === "adjust") && (
             <button
               type="button"
               onClick={adjust}
@@ -350,7 +433,7 @@ export function ScriptEditor({ projectId, updatedAt, initialScript }: { projectI
               {busy === "adjust" ? "Ajustement en cours…" : "Ajuster la durée"}
             </button>
           )}
-          <button type="button" onClick={generate} disabled={disabled} className={buttonSecondary}>
+          <button type="button" onClick={() => void generate(saved?.mode === "adaptation" ? "adaptation" : "automatic")} disabled={disabled} className={buttonSecondary}>
             {busy === "generate" ? <LoaderCircle className="size-4 animate-spin" aria-hidden /> : <RefreshCw className="size-4" aria-hidden />}
             {busy === "generate" ? "Génération en cours…" : "Régénérer"}
           </button>
@@ -366,7 +449,7 @@ export function ScriptEditor({ projectId, updatedAt, initialScript }: { projectI
         <span className="tabular-nums">
           <span className="text-quiet">Durée estimée </span>
           {formatSeconds(stats.seconds)}
-          <span className="text-quiet"> / cible {formatSeconds(saved.targetSeconds)}</span>
+          <span className="text-quiet"> / cible {formatSeconds(target)}</span>
         </span>
         <span className="tabular-nums">
           <span className="text-quiet">Mots </span>

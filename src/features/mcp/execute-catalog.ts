@@ -35,6 +35,8 @@ export const MCP_EXECUTE_CATALOG: readonly McpExecuteToolSpec[] = [
     params: [
       { name: "projectId", required: true, note: "Projet du compte MCP." },
       { name: "clientOperationId", required: true, note: "Idempotence ; préfixer generate_script:." },
+      { name: "mode", required: false, note: "automatic | adaptation. Le manuel passe par update_script, sans Claude." },
+      { name: "sourceText", required: false, note: "Obligatoire en adaptation : discours à respecter." },
     ],
     effect: "Réserve atomique, appel Claude, settle sur tokens persistés ou uncertain.",
   },

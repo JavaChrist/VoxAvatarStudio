@@ -323,6 +323,8 @@ export async function toolUpdateScript(input: {
         title: parsed.value.title,
         scenes,
         ...totals(scenes),
+        model: "manual",
+        mode: "manual",
         editedAt: now,
       };
       return {
@@ -336,6 +338,7 @@ export async function toolUpdateScript(input: {
       ...totals(scenes),
       targetSeconds: targetSecondsOf(project.duration),
       model: "manual",
+      mode: "manual",
       generatedAt: now,
       editedAt: now,
     };

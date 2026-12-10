@@ -104,6 +104,7 @@ export function presentProject(project: Project) {
       ? {
           title: project.script.title,
           model: project.script.model,
+          mode: project.script.mode ?? (project.script.model === "manual" ? "manual" : "automatic"),
           sceneCount: project.script.scenes.length,
           targetSeconds: project.script.targetSeconds,
           generatedAt: project.script.generatedAt,
@@ -208,6 +209,9 @@ export function presentCapabilities(project: Project) {
     showCaptions: project.showCaptions,
     captionsReserve: true,
     hasScript: Boolean(project.script),
+    scriptModes: ["automatic", "adaptation", "manual"],
+    manualScriptTool: "update_script",
+    estimateTools: ["estimate_operation_cost", "estimate_project_cost"],
     hasVoice: Boolean(project.voice),
     hasTimeline: project.timeline.status === "valid",
     timelineStatus: project.timeline.status,

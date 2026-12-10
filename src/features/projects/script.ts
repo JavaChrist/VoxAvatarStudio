@@ -1,5 +1,5 @@
 // Script d'une vidéo : scènes parlées par Chris. Partagé entre le serveur et le navigateur : aucun secret ici.
-import { WORDS_PER_SECOND } from "./schema";
+import { WORDS_PER_SECOND } from "./schema.ts";
 
 /** Plans possibles d'une scène au montage. */
 export const SHOTS = ["chris", "chris_close", "chris_image", "image_close"] as const;
@@ -13,6 +13,13 @@ export const SHOT_LABELS: Record<Shot, string> = {
 };
 
 export const isShot = (value: unknown): value is Shot => (SHOTS as readonly unknown[]).includes(value);
+
+export const SCRIPT_MODES = ["automatic", "adaptation", "manual"] as const;
+export type ScriptMode = (typeof SCRIPT_MODES)[number];
+
+export function isScriptMode(value: unknown): value is ScriptMode {
+  return typeof value === "string" && (SCRIPT_MODES as readonly string[]).includes(value);
+}
 
 /** Plans qui ne peuvent pas être montés sans image : sans elle, Chris reste en cadrage normal. */
 export const shotNeedsImage = (shot: Shot | undefined) => shot === "chris_image" || shot === "image_close";
@@ -36,6 +43,10 @@ export interface Script {
   estimatedSeconds: number;
   targetSeconds: number;
   model: string;
+  /** automatic | adaptation | manual. Absent : scripts d'avant les trois modes. */
+  mode?: ScriptMode;
+  /** Discours d'origine en mode Adaptation. Absent sinon. */
+  sourceText?: string;
   generatedAt: string;
   /** Date de la dernière modification manuelle, absente si le texte est celui de Claude. */
   editedAt?: string;

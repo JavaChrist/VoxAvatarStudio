@@ -5,6 +5,7 @@ import { voiceText } from "@/features/projects/voice";
 import { commitOwnedProject, getProject, saveScript, updateScript } from "@/server/projects";
 import { conservativeScriptHoldUsd, estimateScriptCostUsd } from "@/features/projects/pricing";
 import { usdToMicros } from "@/features/budget/money";
+import { parseScriptMode } from "@/features/projects/script-prompt";
 import { SCRIPT_ERROR_STATUS, ScriptGenerationError, generateScript, targetSecondsOf } from "@/server/script-generation";
 import { runStudioPaid, SpendBusyError, spendErrorResponse } from "@/server/spend";
 import { isScriptBusy, withScriptLock } from "@/server/script-lock";
@@ -14,11 +15,21 @@ import { getSessionUser } from "@/server/session";
 export const maxDuration = 120;
 
 /** Génère (ou régénère) le script du projet avec Claude, puis l'enregistre. */
-export async function POST(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const user = await getSessionUser();
   if (!user) return Response.json({ error: "unauthorized" }, { status: 401 });
   if (!hasEnv("ANTHROPIC_API_KEY")) return Response.json({ error: "not_configured" }, { status: 503 });
   const { id } = await params;
+  const raw = await request.json().catch(() => ({}));
+  const body = raw && typeof raw === "object" ? (raw as { mode?: unknown; sourceText?: unknown }) : {};
+  const mode = parseScriptMode(body.mode);
+  const sourceText = typeof body.sourceText === "string" ? body.sourceText.trim() : "";
+  if (mode === "manual") {
+    return Response.json({ error: "invalid_input", fields: { mode: "Le mode manuel n'appelle pas Claude : utilise Enregistrer." } }, { status: 400 });
+  }
+  if (mode === "adaptation" && sourceText.length < 3) {
+    return Response.json({ error: "invalid_input", fields: { sourceText: "Colle le texte source à adapter." } }, { status: 400 });
+  }
 
   let project;
   try {
@@ -41,7 +52,9 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
       estimateMicros,
       actor: { type: "session", id: user.uid },
       submit: async ({ markSubmitted }) => {
-        const locked = await withScriptLock(id, async () => saveScript(id, await generateScript(project, { onBilledAttempt: markSubmitted })));
+        const locked = await withScriptLock(id, async () =>
+          saveScript(id, await generateScript(project, { mode, sourceText, onBilledAttempt: markSubmitted })),
+        );
         if (!locked) throw new SpendBusyError();
         return locked.value;
       },
@@ -161,6 +174,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
           ...totals(scenes),
           targetSeconds: targetSecondsOf(project),
           model: "manual",
+          mode: "manual",
           generatedAt: now,
           editedAt: now,
         };
@@ -183,6 +197,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
       ...totals(scenes),
       targetSeconds: targetSecondsOf(project),
       model: "manual",
+      mode: "manual",
       generatedAt: now,
       editedAt: now,
     };
