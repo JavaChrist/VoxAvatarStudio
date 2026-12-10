@@ -14,6 +14,7 @@ export const MCP_READ_TOOLS = [
   "get_project_expenses",
   "estimate_operation_cost",
   "estimate_project_cost",
+  "inspect_media",
 ] as const;
 
 export type McpReadTool = (typeof MCP_READ_TOOLS)[number];

@@ -4,7 +4,7 @@ import { MCP_EXECUTE_TOOLS, MCP_READ_TOOLS, MCP_WRITE_TOOLS } from "./tools.ts";
 
 describe("catalogue MCP", () => {
   it("expose les outils de lecture 01B.1 et le budget 01D.1", () => {
-    assert.equal(MCP_READ_TOOLS.length, 13);
+    assert.equal(MCP_READ_TOOLS.length, 14);
     assert.deepEqual([...MCP_READ_TOOLS], [
       "list_projects",
       "get_project",
@@ -19,6 +19,7 @@ describe("catalogue MCP", () => {
       "get_project_expenses",
       "estimate_operation_cost",
       "estimate_project_cost",
+      "inspect_media",
     ]);
   });
 
@@ -47,8 +48,8 @@ describe("catalogue MCP", () => {
     assert.equal((MCP_WRITE_TOOLS as readonly string[]).includes("delete_folder"), false);
   });
 
-  it("compte 28 outils hors execute", () => {
-    assert.equal(MCP_READ_TOOLS.length + MCP_WRITE_TOOLS.length, 28);
+  it("compte 29 outils hors execute", () => {
+    assert.equal(MCP_READ_TOOLS.length + MCP_WRITE_TOOLS.length, 29);
   });
 
   it("n'offre aucun outil d'auto-autorisation budgétaire", () => {

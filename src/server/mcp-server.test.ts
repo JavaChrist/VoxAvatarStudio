@@ -8,6 +8,7 @@ const read = readFileSync(new URL("./mcp-read.ts", import.meta.url), "utf8");
 const write = readFileSync(new URL("./mcp-write.ts", import.meta.url), "utf8");
 const budget = readFileSync(new URL("./mcp-budget.ts", import.meta.url), "utf8");
 const importTool = readFileSync(new URL("./mcp-import.ts", import.meta.url), "utf8");
+const inspectTool = readFileSync(new URL("./mcp-inspect.ts", import.meta.url), "utf8");
 const budgetServer = readFileSync(new URL("./budget.ts", import.meta.url), "utf8");
 const route = readFileSync(new URL("../app/api/mcp/route.ts", import.meta.url), "utf8");
 const auth = readFileSync(new URL("./mcp-auth.ts", import.meta.url), "utf8");
@@ -44,6 +45,13 @@ describe("contrat serveur MCP", () => {
     }
   });
 
+  it("expose inspect_media en lecture sans fournisseur payant ni FFmpeg", () => {
+    assert.match(server, /"inspect_media"/);
+    assert.match(inspectTool, /MCP_INSPECT_URL_TTL_SECONDS/);
+    assert.match(inspectTool, /ffmpeg_absent_mcp_runtime|contactSheetUnavailable/);
+    assert.doesNotMatch(inspectTool, /@fal-ai|elevenlabs|ffmpeg/);
+  });
+
   it("protège l'import contre le DNS rebinding et nettoie les fichiers incomplets", () => {
     assert.match(importTool, /cleanupStaleMcpImports/);
     assert.match(importTool, /tmp-mcp-imports/);
@@ -54,7 +62,7 @@ describe("contrat serveur MCP", () => {
   });
 
   it("n'importe aucun fournisseur payant", () => {
-    for (const source of [server, read, write, budget, route, auth]) {
+    for (const source of [server, read, write, budget, route, auth, inspectTool]) {
       assert.doesNotMatch(source, /@fal-ai|@anthropic-ai|elevenlabs|generateScript|generateVoice|startRender|queue\.submit/);
     }
   });

@@ -1,8 +1,8 @@
 # LOT finition — import URL + inspection audiovisuelle
 
-État local (avant livraison). Production Inès : **ne pas modifier**. Pas de génération par cet agent. Pas de 01E.
+`inspect_media` livré en Production. Retour arrière : `a591bb5`. Production Inès : **ne pas modifier**. Pas de génération par cet agent. Pas de 01E.
 
-Catalogues cibles après cet outil : lecture **13** ; write **28** ; execute **34**.
+Catalogues Production : lecture **14** ; write **29** ; execute **35**.
 
 ---
 
@@ -12,7 +12,7 @@ Contrat : `projectId`, `url`, `clientOperationId`, `durationSeconds?`. Montage d
 
 Pipeline Studio : sniff `detectImportType`, Storage `projects/{id}/imports/`, `finalizeStagedImport`. PUT signé navigateur conservé au-delà de 20 Mo.
 
-SSRF : HTTPS, pas d’IP littérale, allowlist `javachrist.fr` / `www.javachrist.fr` (code, pas de variable), DNS public A **et** AAAA, refus RFC1918 / loopback / link-local / CGNAT `100.64/10` / multicast / `169.254.169.254`, lookup undici au **connect** (rebinding), ≤ 2 redirections allowlistées, `HEAD` puis `GET` borné, UA Vox, flux GCS sans `arrayBuffer` intégral.
+SSRF : HTTPS, pas d’IP littérale, allowlist `javachrist.fr` / `www.javachrist.fr` (code, pas de variable), DNS public A **et** AAAA, refus RFC1918 / loopback / link-local / CGNAT `100.64/10` / multicast / `169.254.169.254`, lookup HTTPS au **connect** (`importDispatcher`, rebinding), ≤ 2 redirections allowlistées, `HEAD` puis `GET` borné, UA Vox, flux GCS sans `arrayBuffer` intégral.
 
 Nettoyage : préfixe `tmp-mcp-imports/{uid}/` balayé après 1 h ; fichier staged supprimé si `finalizeStagedImport` échoue.
 
@@ -24,15 +24,15 @@ Exemple : `https://javachrist.fr/audio/calls/plombier/01.mp3`.
 
 ## 2. Audit — inspection réelle vs métadonnées
 
-Aujourd’hui MCP **ne montre pas le contenu** : `get_project`, `list_media`, `list_exports`, `get_generation_status` exposent présence, durées, états. `stripSignedUrls` retire toute URL. Léo peut **savoir** qu’un Kling / une voix / un export existe ; il **ne peut pas** l’entendre ni le voir dans ChatGPT.
+`get_project`, `list_media`, `list_exports`, `get_generation_status` exposent présence, durées, états. `stripSignedUrls` retire toute URL de ces listes. L’inspection ciblée passe par `inspect_media`.
 
 | Surface | Métadonnées MCP | Lecture du média |
 |---|---|---|
-| Voix ElevenLabs | durée, stale | Studio `GET /voice` : URL signée 15 min. MCP : non. |
-| Avatar Kling | `state`, `hasFile` | Studio poll : URL signée. MCP : non. |
-| Inserts / images | présence | Studio cartes. MCP : non. |
-| Import / clips | `list_media` | Studio timeline. MCP : non. |
-| Export final | `list_exports` `hasFile` | Studio téléchargement signé. MCP : non. |
+| Voix ElevenLabs | durée, stale | `inspect_media` kind=voice : URL 15 min + transcription si alignement déjà stocké. Pas d’écoute ChatGPT revendiquée. |
+| Avatar Kling | `state`, `hasFile` | `inspect_media` kind=avatar : URL 15 min + sondage MP4. Pas de planche FFmpeg. |
+| Inserts / images | présence | `inspect_media` kind=insert : dimensions ; image MCP si ≤ 48 Ko. |
+| Import / clips | `list_media` | `inspect_media` kind=import. |
+| Export final | `list_exports` `hasFile` | `inspect_media` kind=export. |
 
 ChatGPT (constats 2025–2026, à recetter) :
 
@@ -44,14 +44,16 @@ ChatGPT (constats 2025–2026, à recetter) :
 
 Ne pas mettre d’URL signée dans `list_media` / `get_project` (fuite dans le contexte, TTL, élargissement de lecture).
 
-### Solution minimale proposée (lot suivant, pas ce commit)
+### `inspect_media` (`mcp.read`, 0 USD)
 
-Un seul outil lecture `inspect_media` (`mcp.read`) :
+Entrée : `projectId` + `kind` (`voice` | `avatar` | `insert` | `import` | `export`) + `format` / `scene` / `importId` / `renderId`.
 
-- Entrée : `projectId` + `kind` (`voice` | `avatar` | `insert` | `import` | `export`) + identifiant de format / scène / `importId` / `renderId`.
-- Sortie : métadonnées **et** une URL signée v4 **15 min** (même TTL que la voix Studio), `mimeType`, `expiresAt`.
-- Images d’insert **en plus** : vignette JPEG **≤ 48 Ko** en bloc `image` MCP (composition), fichier plein en URL.
-- Pas de base64 audio/vidéo. Pas de hold. Pas d’élargissement `list_*`.
-- Recette : Léo clique le lien (ou carte `resource_link` si ChatGPT la rend) ; Christian confirme dans le Studio si le client ne joue pas la vidéo.
+Sortie :
+- URL signée v4 **15 min**, `mimeType`, `expiresAt`.
+- Images : dimensions (PNG/JPEG/WebP) ; bloc MCP `image` seulement si le fichier **≤ 48 Ko** (pas de Sharp : pas de vignette recodée).
+- Vidéo : sondage **MP4** (durée `mvhd`, résolution `tkhd`, pistes `hdlr` vide/soun). WebM : durée déclarée seulement.
+- Planche 6–9 images : **indisponible** (`ffmpeg_absent_mcp_runtime`), reportée. FFmpeg n’existe que dans GitHub Actions de rendu, pas dans la fonction MCP Vercel. Les instants suggérés sont renvoyés sans extraction.
+- Transcription horodatée si `voice-alignment.json` est déjà en Storage (scènes + mots). Aucun appel ElevenLabs.
+- `playback.chatgptAudioListenVerified` / `chatgptFullVideoWatchVerified` = **false**.
 
-Tant que `inspect_media` n’est pas livré, la recette artistique Inès se fait **dans le Studio** (Christian / Léo), pas dans le chat.
+Pas de base64 audio/vidéo. Pas de hold. `list_*` restent sans URL. L’écoute audio et le visionnage intégral dans ChatGPT ne sont pas revendiqués tant qu’ils n’ont pas été testés depuis ChatGPT.

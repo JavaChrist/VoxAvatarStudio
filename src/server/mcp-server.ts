@@ -47,6 +47,7 @@ import {
   toolUpdateScript,
   toolUpdateTimeline,
 } from "./mcp-write";
+import { toolInspectMedia } from "./mcp-inspect";
 import { toolImportMediaFromUrl } from "./mcp-import";
 import {
   toolAdjustScript,
@@ -245,6 +246,25 @@ function registerRead(server: ToolHost) {
         }),
       },
       async (args: never) => toolEstimateProjectCost(args),
+    );
+    server.registerTool(
+      "inspect_media",
+      {
+        title: "Inspecter un média",
+        description:
+          "Métadonnées, URL signée 15 min, inspection d'image, sondage MP4 (durée, résolution, piste audio). Pas de planche FFmpeg sur Vercel. Transcription si alignement déjà stocké. L'écoute et le visionnage ChatGPT ne sont pas revendiqués.",
+        annotations: MCP_READ_ANNOTATIONS,
+        _meta: { securitySchemes: MCP_READ_SECURITY },
+        inputSchema: z.object({
+          projectId,
+          kind: z.enum(["voice", "avatar", "insert", "import", "export"]),
+          format: z.enum(["9:16", "4:5", "1:1"]).optional(),
+          scene: z.number().int().min(0).max(20).optional(),
+          importId: z.string().regex(/^[A-Za-z0-9]{1,64}$/).optional(),
+          renderId: z.string().min(8).max(64).optional(),
+        }),
+      },
+      async (args: never) => toolInspectMedia(args),
     );
     void MCP_READ_TOOLS;
 }
