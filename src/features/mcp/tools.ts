@@ -10,6 +10,10 @@ export const MCP_READ_TOOLS = [
   "get_generation_status",
   "get_project_capabilities",
   "list_outfits",
+  "get_project_budget",
+  "get_project_expenses",
+  "estimate_operation_cost",
+  "estimate_project_cost",
 ] as const;
 
 export type McpReadTool = (typeof MCP_READ_TOOLS)[number];
@@ -27,6 +31,8 @@ export const MCP_WRITE_TOOLS = [
   "update_clip",
   "move_clip",
   "remove_clip",
+  "request_project_budget",
+  "request_budget_increase",
 ] as const;
 
 export type McpWriteTool = (typeof MCP_WRITE_TOOLS)[number];

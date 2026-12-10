@@ -1,0 +1,34 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { assertsSameOwner, budgetRequestDocId, isBudgetGrantor } from "./grantor.ts";
+import { MAX_ENVELOPE_MICROS, parseUsdAmount, usdToMicros } from "./money.ts";
+
+describe("grantor budgétaire", () => {
+  it("n'accepte qu'un uid identique au grantor configuré", () => {
+    assert.equal(isBudgetGrantor("christian-uid", "christian-uid"), true);
+    assert.equal(isBudgetGrantor("leo-uid", "christian-uid"), false);
+    assert.equal(isBudgetGrantor("christian-uid", ""), false);
+    assert.equal(isBudgetGrantor("christian-uid", undefined), false);
+    assert.equal(isBudgetGrantor("", "christian-uid"), false);
+  });
+
+  it("isole les demandes par ownerUid dans l'identifiant d'idempotence", () => {
+    const a = budgetRequestDocId("owner-a", "proj1", "op-12345");
+    const b = budgetRequestDocId("owner-b", "proj1", "op-12345");
+    const replay = budgetRequestDocId("owner-a", "proj1", "op-12345");
+    assert.equal(a, replay);
+    assert.notEqual(a, b);
+    assert.equal(assertsSameOwner("owner-a", "owner-a"), true);
+    assert.equal(assertsSameOwner("owner-a", "owner-b"), false);
+  });
+});
+
+describe("limites numériques", () => {
+  it("refuse un montant au-delà du plafond 1 000 000 USD", () => {
+    assert.equal(usdToMicros(1_000_001), null);
+    assert.equal(parseUsdAmount("1000001"), null);
+    assert.equal(usdToMicros(1_000_000), MAX_ENVELOPE_MICROS);
+    assert.equal(parseUsdAmount("-1"), null);
+    assert.equal(parseUsdAmount("0"), 0);
+  });
+});

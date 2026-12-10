@@ -1,6 +1,6 @@
 # VoxAvatar Studio — état et reprise
 
-Dernière mise à jour : 10 décembre 2026. Développement **sur `main` uniquement**, plus de Preview pour les lots suivants. LOT MCP 01C : ChatGPT Pro OK (21 outils). Cursor Production : Bearer statique 401, diagnostic en cours (pas de 01D.1).
+Dernière mise à jour : 10 décembre 2026. Développement **sur `main` uniquement**. Livraison MCP 01D.1 en cours (grantor `VOX_MCP_UID`). Retour arrière Production : `78bd903`.
 
 ## Décisions retenues (LOT 00, validées par Léo, en attente de Christian)
 
@@ -254,8 +254,12 @@ Recette ChatGPT Pro (Léo, 9 déc. 2026) : 21 outils ; 36 projets non archivés 
 
 Cursor Production rétabli (`696cae1`) : Bearer existant, 21 outils. Variable en conflit : `VOX_MCP_TOKEN` (= `VOX_API_TOKEN` en Production). `VOX_MCP_WRITE_TOKEN` distinct, utilisé par Cursor. Journal diagnostique retiré. Conflit de config à régulariser (coffre, sans rotation). Retour arrière : `5b18b76`.
 
-Procédure : `docs/MCP_01C.md`. Pas de WorkOS. MCP 01D.1 non commencé.
+Procédure : `docs/MCP_01C.md`. Pas de WorkOS.
+
+## LOT MCP 01D.1 — enveloppe
+
+Moteur micros USD, 27 outils MCP, grantor = `VOX_MCP_UID`. Pas de raccordement des générations (01D.2) : l’enveloppe n’est pas un plafond réel. Procédure : `docs/MCP_01D1.md`. Retour arrière : `78bd903`.
 
 ## Suite
 
-Recette réelle des sous-titres du Studio encore à faire. Motion Control n'est pas commencé. MCP 01D.1 attend validation Christian/Léo.
+Recette réelle des sous-titres du Studio encore à faire. Motion Control n'est pas commencé. MCP 01D.2 non commencé.

@@ -6,6 +6,8 @@ import { MCP_EXECUTE_TOOLS, MCP_READ_TOOLS, MCP_WRITE_TOOLS } from "../features/
 const server = readFileSync(new URL("./mcp-server.ts", import.meta.url), "utf8");
 const read = readFileSync(new URL("./mcp-read.ts", import.meta.url), "utf8");
 const write = readFileSync(new URL("./mcp-write.ts", import.meta.url), "utf8");
+const budget = readFileSync(new URL("./mcp-budget.ts", import.meta.url), "utf8");
+const budgetServer = readFileSync(new URL("./budget.ts", import.meta.url), "utf8");
 const route = readFileSync(new URL("../app/api/mcp/route.ts", import.meta.url), "utf8");
 const auth = readFileSync(new URL("./mcp-auth.ts", import.meta.url), "utf8");
 const session = readFileSync(new URL("./session.ts", import.meta.url), "utf8");
@@ -13,7 +15,7 @@ const proxy = readFileSync(new URL("../proxy.ts", import.meta.url), "utf8");
 const projects = readFileSync(new URL("./projects.ts", import.meta.url), "utf8");
 
 describe("contrat serveur MCP", () => {
-  it("enregistre les neuf outils de lecture", () => {
+  it("enregistre les outils de lecture y compris le budget", () => {
     for (const name of MCP_READ_TOOLS) {
       assert.match(server, new RegExp(`"${name}"`));
     }
@@ -22,7 +24,8 @@ describe("contrat serveur MCP", () => {
   it("enregistre les outils d'écriture 01B.2", () => {
     for (const name of MCP_WRITE_TOOLS) {
       assert.match(server, new RegExp(`"${name}"`));
-      assert.match(write, new RegExp(`tool${name.split("_").map((part) => part[0]!.toUpperCase() + part.slice(1)).join("")}`));
+      const fn = `tool${name.split("_").map((part) => part[0]!.toUpperCase() + part.slice(1)).join("")}`;
+      assert.match(`${write}\n${budget}`, new RegExp(fn));
     }
   });
 
@@ -37,7 +40,7 @@ describe("contrat serveur MCP", () => {
   });
 
   it("n'importe aucun fournisseur payant", () => {
-    for (const source of [server, read, write, route, auth]) {
+    for (const source of [server, read, write, budget, route, auth]) {
       assert.doesNotMatch(source, /@fal-ai|@anthropic-ai|elevenlabs|generateScript|generateVoice|startRender|queue\.submit/);
     }
   });
@@ -91,6 +94,14 @@ describe("contrat serveur MCP", () => {
     assert.doesNotMatch(auth, /mcpAndRestSecretsConflict\(primary, write\)/);
     assert.match(auth, /mcpRevokedFlag\(process\.env\.VOX_MCP_REVOKED\)/);
     assert.match(auth, /resolveOauthIdentity/);
+  });
+
+  it("réserve l'enveloppe au grantor VOX_MCP_UID et isole par ownerUid", () => {
+    assert.match(budgetServer, /isBudgetGrantor/);
+    assert.match(budgetServer, /budgetRequestDocId/);
+    assert.match(budgetServer, /error: "forbidden"/);
+    assert.match(budget, /authorized: false/);
+    assert.doesNotMatch(server, /authorize_project_budget|grant_project_budget/);
   });
 
   it("compare updatedAt dans la transaction Firestore", () => {

@@ -23,6 +23,7 @@ import { listMusic, toMusicView } from "@/server/music";
 import { toOverrideView } from "@/server/signature-override";
 import { toInsertViews } from "@/server/inserts";
 import { TimelineEditor } from "@/features/montage/TimelineEditor";
+import { ProjectBudgetSection } from "@/features/budget/ProjectBudgetSection";
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -97,7 +98,14 @@ export default async function ProjectPage({ params }: Props) {
   const project = await loadProject((await params).id);
   if (!project) notFound();
   if (project.kind === "montage") {
-    return <TimelineEditor project={project} />;
+    return (
+      <>
+        <TimelineEditor project={project} />
+        <div className="mx-auto max-w-3xl px-4">
+          <ProjectBudgetSection projectId={project.id} />
+        </div>
+      </>
+    );
   }
   const [signatures, backgrounds, music, initialOverride, inserts] = await Promise.all([
     loadSignatureChoices(),
@@ -131,6 +139,7 @@ export default async function ProjectPage({ params }: Props) {
       <VideoPanel projectId={project.id} formats={project.formats} script={project.script} voice={project.voice} appearance={project.appearance} animationPrompt={project.animationPrompt} initialAvatars={project.avatars} />
       <InsertsPanel projectId={project.id} script={project.script} voice={project.voice} initialInserts={inserts} />
       <RenderPanel projectId={project.id} formats={project.formats} voice={project.voice} appearance={project.appearance} animationPrompt={project.animationPrompt} avatars={project.avatars} initialRenders={project.renders} initialTransparent={project.transparentRenders} initialLibrary={project.renderLibrary} showTitle={project.showTitle} showCaptions={project.showCaptions} signatures={signatures} backgrounds={backgrounds} music={music} initialOverride={initialOverride} />
+      <ProjectBudgetSection projectId={project.id} />
       <DeleteProjectButton projectId={project.id} topic={project.topic} hasScript={!!project.script} hasVoice={!!project.voice} />
     </div>
   );

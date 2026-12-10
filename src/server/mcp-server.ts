@@ -11,6 +11,14 @@ import {
 } from "@/features/mcp/annotations";
 import { MCP_READ_TOOLS, MCP_WRITE_TOOLS } from "@/features/mcp/tools";
 import {
+  toolEstimateOperationCost,
+  toolEstimateProjectCost,
+  toolGetProjectBudget,
+  toolGetProjectExpenses,
+  toolRequestBudgetIncrease,
+  toolRequestProjectBudget,
+} from "./mcp-budget";
+import {
   toolGetGenerationStatus,
   toolGetProject,
   toolGetProjectCapabilities,
@@ -153,6 +161,70 @@ function registerRead(server: ToolHost) {
         inputSchema: z.object({}),
       },
       async () => toolListOutfits(),
+    );
+    server.registerTool(
+      "get_project_budget",
+      {
+        title: "Lire le budget d'un projet",
+        description: "Enveloppe USD : autorisé, consommé, réservé, incertain, disponible, statut. Pas d'autorisation.",
+        annotations: MCP_READ_ANNOTATIONS,
+        _meta: { securitySchemes: MCP_READ_SECURITY },
+        inputSchema: z.object({ projectId }),
+      },
+      async (args: never) => toolGetProjectBudget(args),
+    );
+    server.registerTool(
+      "get_project_expenses",
+      {
+        title: "Historique budgétaire",
+        description: "Journal des autorisations, demandes et mouvements. Lecture ownerUid.",
+        annotations: MCP_READ_ANNOTATIONS,
+        _meta: { securitySchemes: MCP_READ_SECURITY },
+        inputSchema: z.object({ projectId, ...page }),
+      },
+      async (args: never) => toolGetProjectExpenses(args),
+    );
+    server.registerTool(
+      "estimate_operation_cost",
+      {
+        title: "Estimer une opération",
+        description: "Coût local sans appel fournisseur. Fiabilité et tarifs datés du dépôt / cadrage 01A.",
+        annotations: MCP_READ_ANNOTATIONS,
+        _meta: { securitySchemes: MCP_READ_SECURITY },
+        inputSchema: z.object({
+          projectId,
+          operation: z.string(),
+          voiceSeconds: z.number().optional(),
+          characters: z.number().int().optional(),
+          imageCount: z.number().int().optional(),
+          inputTokens: z.number().int().optional(),
+          outputTokens: z.number().int().optional(),
+        }),
+      },
+      async (args: never) => toolEstimateOperationCost(args),
+    );
+    server.registerTool(
+      "estimate_project_cost",
+      {
+        title: "Prévisionnel projet",
+        description: "Lignes, inconnus, marge prévisionnelle 20 % configurable. Distinct de la réserve d'opération. Aucun fournisseur.",
+        annotations: MCP_READ_ANNOTATIONS,
+        _meta: { securitySchemes: MCP_READ_SECURITY },
+        inputSchema: z.object({
+          projectId,
+          operations: z.array(z.object({
+            operation: z.string(),
+            quantity: z.number().optional(),
+            voiceSeconds: z.number().optional(),
+            characters: z.number().int().optional(),
+            imageCount: z.number().int().optional(),
+            inputTokens: z.number().int().optional(),
+            outputTokens: z.number().int().optional(),
+          })),
+          forecastMarginBps: z.number().int().optional(),
+        }),
+      },
+      async (args: never) => toolEstimateProjectCost(args),
     );
     void MCP_READ_TOOLS;
 }
@@ -359,6 +431,40 @@ function registerWrite(server: ToolHost) {
       }),
     },
     async (args: never) => toolRemoveClip(args),
+  );
+  server.registerTool(
+    "request_project_budget",
+    {
+      title: "Demander une enveloppe",
+      description: "Crée une demande pending. N'autorise jamais le budget. Christian valide dans le Studio.",
+      annotations: MCP_WRITE_IDEMPOTENT_ANNOTATIONS,
+      _meta: { securitySchemes: MCP_WRITE_SECURITY },
+      inputSchema: z.object({
+        projectId,
+        amountUsd: z.union([z.number(), z.string()]),
+        reason: z.string(),
+        clientOperationId: opId,
+        forecastId: z.string().optional(),
+      }),
+    },
+    async (args: never) => toolRequestProjectBudget(args),
+  );
+  server.registerTool(
+    "request_budget_increase",
+    {
+      title: "Demander une hausse",
+      description: "Demande d'augmentation pending. Pas une autorisation. Pas d'execute.",
+      annotations: MCP_WRITE_IDEMPOTENT_ANNOTATIONS,
+      _meta: { securitySchemes: MCP_WRITE_SECURITY },
+      inputSchema: z.object({
+        projectId,
+        amountUsd: z.union([z.number(), z.string()]),
+        reason: z.string(),
+        clientOperationId: opId,
+        forecastId: z.string().optional(),
+      }),
+    },
+    async (args: never) => toolRequestBudgetIncrease(args),
   );
   void MCP_WRITE_TOOLS;
 }

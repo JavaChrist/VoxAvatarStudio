@@ -91,10 +91,10 @@ Le Bypass Preview n’est jamais copié sur Production.
 - **Variable technique :** `VOX_MCP_UID`
 - **Coffre-fort :** `VOX_MCP_UID`
 - **Environnement :** Production ; Preview `feat/mcp-01c-oauth`
-- **Fonction :** uid Firebase du compte au nom duquel MCP lit et écrit (grantor OAuth 01C). Doit figurer dans `ALLOWED_EMAILS`.
-- **Consommateurs :** `/api/mcp` (`src/server/mcp-auth.ts`)
+- **Fonction :** uid Firebase du compte au nom duquel MCP lit et écrit (grantor OAuth 01C) **et** grantor budgétaire 01D.1 (Christian). Doit figurer dans `ALLOWED_EMAILS`. Pas une variable nouvelle.
+- **Consommateurs :** `/api/mcp` (`src/server/mcp-auth.ts`) ; `POST /api/projects/:id/budget` (`isBudgetGrantor`)
 - **Renouvellement :** seulement si le compte grantor change ; autorisation Christian ; pas un secret aléatoire
-- **Vérification :** lectures bornées à ce uid ; id étranger → `not_found`
+- **Vérification :** lectures bornées à ce uid ; id étranger → `not_found`. Session Studio d’un autre uid : `POST /api/projects/:id/budget` → 403. MCP `request_*` ne change pas `authorized`.
 
 ### `VOX_MCP_ASSISTANT_ID`
 
