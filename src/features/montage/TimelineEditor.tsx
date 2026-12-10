@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
-import { ArrowLeft, Expand, LoaderCircle, MoreHorizontal, PanelLeft, PanelRight, RotateCcw, Save } from "lucide-react";
+import { ArrowLeft, Expand, Film, LoaderCircle, MoreHorizontal, PanelLeft, PanelRight, RotateCcw, Save } from "lucide-react";
 import type { MediaLibraryItem, MediaLibraryResponse, ResolveItemResult } from "@/features/projects/media";
 import type { Project } from "@/features/projects/schema";
 import { timelineShowsCaptions, type TimelineItem, type TrackId } from "@/features/projects/timeline";
@@ -55,10 +55,23 @@ import { buttonPrimary, buttonSecondary } from "@/ui/buttons";
 import { Select } from "@/ui/Select";
 import { useModal } from "@/ui/modal/ModalProvider";
 import { DeleteProjectButton } from "@/features/projects/DeleteProjectButton";
+import { isRenderPending, isRenderStalled, type ProjectRender } from "@/features/projects/render";
 
 type SaveState = "saved" | "dirty" | "saving" | "error";
 
 const STEPS = ["1 Importer", "2 Assembler", "3 Personnaliser", "4 Prévisualiser", "5 Exporter"];
+
+const EXPORT_ERRORS: Record<string, string> = {
+  not_configured: "Le jeton GitHub du rendu n'est pas configuré (GITHUB_RENDER_TOKEN).",
+  format_invalid: "Ce format de composition n'est pas prévu.",
+  timeline_invalid: "La Timeline enregistrée est invalide. Enregistre-la avant d'exporter.",
+  empty_timeline: "Ajoute au moins un clip avant d'exporter.",
+  too_long: "Le montage dépasse 180 secondes.",
+  already_running: "Un export est déjà en cours pour ce format.",
+  asset_missing: "Un média, un fond, une musique ou une signature de la Timeline est introuvable.",
+  in_progress: "Une génération ou un rendu est déjà en cours.",
+  provider_error: "GitHub Actions ne répond pas pour le moment.",
+};
 
 function FoldRail({ label, side, onOpen }: { label: string; side: "left" | "right"; onOpen: () => void }) {
   return (
@@ -151,6 +164,9 @@ export function TimelineEditor({
   const [highlightedIds, setHighlightedIds] = useState<string[]>([]);
   const [revealFolderIds, setRevealFolderIds] = useState<string[]>([]);
   const [blobUrls, setBlobUrls] = useState<Record<string, string>>({});
+  const [exporting, setExporting] = useState(false);
+  const [exports, setExports] = useState<ProjectRender[]>(project.renderLibrary ?? []);
+  const [exportUrls, setExportUrls] = useState<Record<string, { url: string; downloadUrl: string }>>({});
   const timelineFit = useRef<HTMLDivElement>(null);
   const workspaceRef = useRef<HTMLDivElement>(null);
   const inspectorRef = useRef<HTMLDivElement>(null);
@@ -535,12 +551,12 @@ export function TimelineEditor({
   const save = async () => {
     if (disableNetwork) {
       setSaveState("saved");
-      return;
+      return true;
     }
     const structural = readDraft(draft);
     if (structural.status === "invalid") {
       await modal.error({ title: "Timeline invalide", body: structural.issues.join(" ") });
-      return;
+      return false;
     }
     setSaveState("saving");
     try {
@@ -556,23 +572,86 @@ export function TimelineEditor({
           title: "Enregistrement refusé",
           body: "Le projet a été modifié ailleurs. Tes modifications restent à l'écran.",
         });
-        return;
+        return false;
       }
       if (response.status === 400 && data?.error === "invalid_ref") {
         setSaveState("dirty");
         await modal.error({ title: "Référence refusée", body: "Une nouvelle ressource n'est pas autorisée pour ce compte." });
-        return;
+        return false;
       }
       if (!response.ok || !data?.project) {
         setSaveState("error");
         await modal.error({ title: "Enregistrement impossible", body: "La Timeline n'a pas été enregistrée." });
-        return;
+        return false;
       }
       setUpdatedAt(data.project.updatedAt);
       setSaveState("saved");
+      return true;
     } catch {
       setSaveState("error");
       await modal.error({ title: "Enregistrement impossible", body: "La Timeline n'a pas été enregistrée." });
+      return false;
+    }
+  };
+
+  const pollExports = useCallback(async () => {
+    if (disableNetwork) return;
+    const response = await fetch(`/api/projects/${project.id}/render`);
+    if (!response.ok) return;
+    const data = (await response.json()) as { renderLibrary?: ProjectRender[]; urls?: Record<string, { url: string; downloadUrl: string }> };
+    setExports(data.renderLibrary ?? []);
+    setExportUrls(data.urls ?? {});
+  }, [disableNetwork, project.id]);
+
+  const pendingExport = exports.some((item) => isRenderPending(item) && !isRenderStalled(item));
+
+  useEffect(() => {
+    if (disableNetwork || !pendingExport) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void pollExports();
+    }, 15_000);
+    return () => window.clearInterval(timer);
+  }, [disableNetwork, pendingExport, pollExports]);
+
+  const startExport = async () => {
+    if (disableNetwork) {
+      await modal.error({ title: "Export indisponible", body: "La démo locale n'envoie pas de rendu GitHub Actions." });
+      return;
+    }
+    if (duration <= 0) {
+      await modal.error({ title: "Timeline vide", body: "Ajoute au moins un clip avant d'exporter." });
+      return;
+    }
+    const ok = await modal.confirm({
+      title: `Exporter en ${draft.compositionFormat} ?`,
+      body: "Le rendu utilise GitHub Actions (Remotion, composition Montage). Les exports Short existants ne sont pas remplacés. Environ 5 minutes.",
+      confirmLabel: "Lancer l'export",
+      cancelLabel: "Annuler",
+    });
+    if (!ok) return;
+    const saved = saveState === "dirty" ? await save() : true;
+    if (!saved) return;
+    setExporting(true);
+    try {
+      const response = await fetch(`/api/projects/${project.id}/render`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ format: draft.compositionFormat }),
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) {
+        await modal.error({
+          title: "Export impossible",
+          body: EXPORT_ERRORS[data?.error] ?? "Le rendu n'a pas pu être lancé.",
+        });
+        return;
+      }
+      setExports(data?.project?.renderLibrary ?? []);
+      await pollExports();
+    } catch {
+      await modal.error({ title: "Export impossible", body: "La connexion au serveur a échoué." });
+    } finally {
+      setExporting(false);
     }
   };
 
@@ -709,7 +788,7 @@ export function TimelineEditor({
         </Select>
         <ol className="hidden min-w-0 flex-1 items-center gap-2 overflow-hidden text-[10px] text-quiet xl:flex">
           {STEPS.map((step) => (
-            <li key={step} className={step.startsWith("5") ? "text-quiet" : "text-muted"}>
+            <li key={step} className={step.startsWith("5") ? "text-muted" : "text-muted"}>
               {step}
             </li>
           ))}
@@ -745,6 +824,23 @@ export function TimelineEditor({
             {saveState === "saving" ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden /> : <Save className="size-3.5" aria-hidden />}
             Enregistrer
           </button>
+          <button
+            type="button"
+            className={`${buttonSecondary} min-h-8 px-3 text-xs`}
+            disabled={exporting || pendingExport || duration <= 0}
+            onClick={() => void startExport()}
+          >
+            {exporting || pendingExport ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden /> : <Film className="size-3.5" aria-hidden />}
+            Exporter
+          </button>
+          {exports
+            .filter((item) => item.state === "done" && exportUrls[item.renderId])
+            .slice(0, 1)
+            .map((item) => (
+              <a key={item.renderId} className={`${buttonSecondary} min-h-8 px-3 text-xs`} href={exportUrls[item.renderId]!.downloadUrl}>
+                Télécharger {item.format}
+              </a>
+            ))}
           <div className="relative">
             <button type="button" className="grid size-8 place-items-center rounded-md text-muted hover:bg-hover hover:text-ink" aria-label="Actions du projet" onClick={() => setMenuOpen((open) => !open)}>
               <MoreHorizontal className="size-4" aria-hidden />

@@ -27,6 +27,7 @@ describe("fond du montage", () => {
     assert.equal(renderOutputPath("projet123456", "4:5", null), "projects/projet123456/render-4x5.mp4");
     assert.equal(renderOutputPath("projet123456", "1:1", "decor"), "projects/projet123456/render-1x1.mp4");
     assert.equal(renderOutputPath("projet123456", "9:16", "solid"), "projects/projet123456/render-9x16.mp4");
+    assert.equal(renderOutputPath("projet123456", "16:9"), "projects/projet123456/render-16x9.mp4");
     const webm = renderOutputPath("projet123456", "9:16", "transparent");
     const mp4 = renderOutputPath("projet123456", "9:16", "decor");
     assert.equal(webm, "projects/projet123456/render-9x16.webm");

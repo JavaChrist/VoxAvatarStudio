@@ -20,11 +20,12 @@ export type EndCardSignature = {
 
 type EndCardLayout = { logo: number; name: number; tagline: number; pill: number; qr: number; gap: number };
 
-/** Tailles par format (largeur 1080 partout, la hauteur change). */
-export const END_CARD_LAYOUTS: Record<"9:16" | "4:5" | "1:1", EndCardLayout> = {
+/** Tailles par format (largeur 1080 partout, sauf 16:9). */
+export const END_CARD_LAYOUTS: Record<"9:16" | "4:5" | "1:1" | "16:9", EndCardLayout> = {
   "9:16": { logo: 220, name: 92, tagline: 44, pill: 38, qr: 340, gap: 40 },
   "4:5": { logo: 170, name: 78, tagline: 38, pill: 34, qr: 260, gap: 30 },
   "1:1": { logo: 120, name: 64, tagline: 32, pill: 28, qr: 200, gap: 22 },
+  "16:9": { logo: 140, name: 56, tagline: 28, pill: 26, qr: 180, gap: 20 },
 };
 
 const COLORS = { black: "#0b0b0c", ink: "#ffffff", muted: "#b8b8bd", accent: "#ff7a1a", glow: "#3a1d08" };

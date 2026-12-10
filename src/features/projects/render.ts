@@ -2,6 +2,7 @@
 // Partagé entre le serveur et le navigateur : aucun secret ici.
 import { renderOutputPath, type BackdropMode } from "./backdrop";
 import type { VideoFormat } from "./schema";
+import type { CompositionFormat } from "./timeline";
 import type { Appearance } from "./appearance";
 import { isAvatarStale, type AvatarVideo } from "./video";
 import type { Voice } from "./voice";
@@ -28,7 +29,7 @@ export { SOLID_BACKDROP_DEFAULT, collectRenders, isRenderFilePath, montageLayers
 
 /** Métadonnées enregistrées sur le projet. Le MP4 reste privé dans Storage. */
 export interface ProjectRender {
-  format: VideoFormat;
+  format: CompositionFormat;
   state: RenderState;
   /** Seule donnée transmise au workflow public ; le détail du travail est dans render-jobs/{renderId}.json. */
   renderId: string;

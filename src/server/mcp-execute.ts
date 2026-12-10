@@ -29,7 +29,7 @@ import { hasActiveAvatar } from "@/features/projects/video";
 import { hasActiveRenderList } from "@/features/projects/render";
 import { ImageGenerationError } from "./image-generation";
 import { generateInsert, InsertError, toInsertViews } from "./inserts";
-import { RenderError, startRender } from "./render";
+import { RenderError, startMontageRender, startRender } from "./render";
 
 /**
  * Outils execute 01D.2. Enregistrés seulement si mcpExecuteRegistrationAllowed().
@@ -399,9 +399,9 @@ export async function toolStartExport(input: { projectId: string; format: string
   return withIdempotency("start_export", key, input, async () => {
     const project = await getProject(identity.uid, input.projectId);
     if (!project) return missing();
-    if (!usesClassicShort(project)) return json({ error: "montage_blocked", poll: "get_generation_status" }, true);
-    if (!isFormat(input.format)) return invalid("format");
     const format = input.format;
+    if (usesClassicShort(project) && !isFormat(format)) return invalid("format");
+    if (!usesClassicShort(project) && !isCompositionFormat(format)) return invalid("format");
     if (isVoiceBusy(input.projectId) || isVideoBusy(input.projectId)) return json({ error: "in_progress" }, true);
     const estimateUsd = estimateExportCostUsd();
     const estimateMicros = usdToMicros(estimateUsd) ?? 0;
@@ -415,9 +415,14 @@ export async function toolStartExport(input: { projectId: string; format: string
         clientOperationId: key,
         submit: async ({ markSubmitted }) => {
           if (exportIsMetered()) markSubmitted();
-          const locked = await withRenderLock(input.projectId, async () =>
-            saveRender(input.projectId, await startRender(project, format, null, null, null, { mode: "decor" })),
-          );
+          const locked = await withRenderLock(input.projectId, async () => {
+            if (usesClassicShort(project)) {
+              if (!isFormat(format)) throw new RenderError("format_invalid", "format");
+              return saveRender(input.projectId, await startRender(project, format, null, null, null, { mode: "decor" }));
+            }
+            if (!isCompositionFormat(format)) throw new RenderError("format_invalid", "format");
+            return saveRender(input.projectId, await startMontageRender(identity.uid, project, format, { mode: "decor" }));
+          });
           if (!locked) throw new SpendBusyError();
           return locked.value;
         },

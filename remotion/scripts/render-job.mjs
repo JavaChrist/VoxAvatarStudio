@@ -38,6 +38,10 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const FORMATS = ["9:16", "4:5", "1:1"];
+const MONTAGE_FORMATS = ["9:16", "4:5", "1:1", "16:9"];
+const MONTAGE_MAX_SECONDS = 180;
+const MONTAGE_MAX_ITEMS = 80;
+const ASSET_EXTENSIONS = ["mp4", "webm", "png", "jpg", "jpeg", "webp", "mp3", "m4a", "wav"];
 /** Poses de Chris (src/features/projects/appearance.ts) : elles règlent le cadrage dans Short.tsx. */
 const POSES = ["standing", "seated"];
 /** Cadrages particuliers (Framing dans appearance.ts) : "full" = Chris en pied. */
@@ -93,6 +97,7 @@ function storageClient() {
 /** Valide le fichier de travail : il décide de chemins d'écriture, rien n'est accepté tel quel. */
 function parseJob(raw, renderId) {
   const job = typeof raw === "object" && raw ? raw : {};
+  if (job.version === 2 && job.kind === "montage") return { kind: "montage", ...parseMontageJob(job, renderId) };
   if (job.version !== 1) throw new StepError("Travail invalide", "version");
   if (typeof job.projectId !== "string" || !/^[A-Za-z0-9]{10,40}$/.test(job.projectId)) {
     throw new StepError("Travail invalide", "projectId");
@@ -112,6 +117,7 @@ function parseJob(raw, renderId) {
   if (job.showCaptions !== undefined && typeof job.showCaptions !== "boolean") throw new StepError("Travail invalide", "showCaptions");
   const transparent = job.backdrop === "transparent";
   return {
+    kind: "short",
     projectId: job.projectId,
     format: job.format,
     title: job.title.trim(),
@@ -126,6 +132,101 @@ function parseJob(raw, renderId) {
     music: parseMusic(job.music, renderId),
     inserts: parseInserts(job.inserts, renderId, seconds),
     shots: parseShots(job.shots, seconds),
+  };
+}
+
+function parseMontageJob(job, renderId) {
+  if (typeof job.projectId !== "string" || !/^[A-Za-z0-9]{10,40}$/.test(job.projectId)) {
+    throw new StepError("Travail invalide", "projectId");
+  }
+  if (!MONTAGE_FORMATS.includes(job.format)) throw new StepError("Travail invalide", "format");
+  if (typeof job.title !== "string" || job.title.length > 200) throw new StepError("Travail invalide", "title");
+  const seconds = job.durationSeconds;
+  if (typeof seconds !== "number" || !(seconds > 0 && seconds <= MONTAGE_MAX_SECONDS)) {
+    throw new StepError("Travail invalide", "durationSeconds");
+  }
+  const transparent = job.backdrop === "transparent";
+  const assets = parseMontageAssets(job.assets, renderId);
+  const items = parseMontageItems(job.items, assets, seconds);
+  return {
+    projectId: job.projectId,
+    format: job.format,
+    title: job.title.trim(),
+    durationSeconds: seconds,
+    showCaptions: transparent ? false : job.showCaptions !== false,
+    ...parseBackdrop(job, renderId),
+    outputPath: parseOutputPath(job, renderId, job.projectId, transparent),
+    assets,
+    items,
+  };
+}
+
+function parseMontageAssets(raw, renderId) {
+  if (!Array.isArray(raw) || raw.length > MONTAGE_MAX_ITEMS) throw new StepError("Travail invalide", "assets");
+  return raw.map((item, index) => {
+    if (typeof item !== "object" || item === null) throw new StepError("Travail invalide", "assets");
+    const ext = typeof item.file === "string" ? item.file.split(".").pop() : "";
+    if (!ASSET_EXTENSIONS.includes(ext) || item.path !== `render-jobs/${renderId}.asset-${index}.${ext}`) {
+      throw new StepError("Travail invalide", "assets.path");
+    }
+    if (item.file !== `asset-${index}.${ext}`) throw new StepError("Travail invalide", "assets.file");
+    return { path: item.path, file: item.file, chroma: item.chroma === true };
+  });
+}
+
+function parseMontageItems(raw, assets, durationSeconds) {
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > MONTAGE_MAX_ITEMS) {
+    throw new StepError("Travail invalide", "items");
+  }
+  return raw.map((item) => {
+    if (typeof item !== "object" || item === null) throw new StepError("Travail invalide", "items");
+    if (typeof item.id !== "string" || typeof item.type !== "string" || typeof item.track !== "string") {
+      throw new StepError("Travail invalide", "items.meta");
+    }
+    if (typeof item.start !== "number" || typeof item.durationSeconds !== "number" || !(item.durationSeconds > 0)) {
+      throw new StepError("Travail invalide", "items.timing");
+    }
+    if (!(item.start >= 0 && item.start < durationSeconds)) throw new StepError("Travail invalide", "items.start");
+    const assetIndex = item.assetIndex;
+    if (assetIndex !== null && (!Number.isInteger(assetIndex) || assetIndex < 0 || assetIndex >= assets.length)) {
+      throw new StepError("Travail invalide", "items.asset");
+    }
+    const volume = Number.isFinite(item.volume) ? item.volume : 100;
+    const trimStart = typeof item.trimStart === "number" && item.trimStart >= 0 ? item.trimStart : 0;
+    const signature = item.signature && typeof item.signature === "object" ? parseMontageSignature(item.signature, assets) : null;
+    return {
+      id: item.id,
+      type: item.type,
+      track: item.track,
+      start: item.start,
+      durationSeconds: item.durationSeconds,
+      volume,
+      trimStart,
+      assetIndex,
+      chroma: item.chroma === true,
+      title: typeof item.title === "string" ? item.title.slice(0, 200) : undefined,
+      titleStyle: item.titleStyle && typeof item.titleStyle === "object" ? item.titleStyle : undefined,
+      solidColor: typeof item.solidColor === "string" ? item.solidColor : undefined,
+      waveform: item.waveform === true,
+      cues: Array.isArray(item.cues) ? item.cues.slice(0, 200) : undefined,
+      fadeIn: typeof item.fadeIn === "number" && item.fadeIn >= 0 ? item.fadeIn : undefined,
+      signature,
+    };
+  });
+}
+
+function parseMontageSignature(raw, assets) {
+  const logoIndex = raw.logoAssetIndex;
+  if (logoIndex !== null && logoIndex !== undefined && (!Number.isInteger(logoIndex) || logoIndex < 0 || logoIndex >= assets.length)) {
+    throw new StepError("Travail invalide", "signature.logo");
+  }
+  return {
+    displayName: typeof raw.displayName === "string" ? raw.displayName.slice(0, SIGNATURE_TEXT_MAX.displayName) : "",
+    tagline: typeof raw.tagline === "string" ? raw.tagline.slice(0, SIGNATURE_TEXT_MAX.tagline) : "",
+    website: typeof raw.website === "string" ? raw.website.slice(0, SIGNATURE_TEXT_MAX.website) : "",
+    handle: typeof raw.handle === "string" ? raw.handle.slice(0, SIGNATURE_TEXT_MAX.handle) : "",
+    qrUrl: typeof raw.qrUrl === "string" ? raw.qrUrl.slice(0, SIGNATURE_TEXT_MAX.qrUrl) : "",
+    logoAssetIndex: logoIndex ?? null,
   };
 }
 
@@ -270,6 +371,64 @@ async function storageStep(step, action) {
   }
 }
 
+async function renderMontage(job, { bucket, work, output, renderId }) {
+  log("téléchargement des médias du montage");
+  const files = job.assets.map((asset) => ({ ...asset, local: asset.file }));
+  for (const asset of files) {
+    await storageStep(`Téléchargement de ${asset.file}`, () =>
+      bucket.file(asset.path).download({ destination: join(work, asset.file) }),
+    );
+  }
+  for (const asset of files) {
+    if (!asset.chroma) continue;
+    const keyed = asset.file.replace(/\.[^.]+$/, ".webm");
+    log("détourage d'un avatar");
+    await run("Détourage", "ffmpeg", [
+      "-v", "error", "-y",
+      "-i", join(work, asset.file),
+      "-vf", CHROMA_FILTER,
+      "-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-b:v", "0", "-crf", "30",
+      "-auto-alt-ref", "0", "-row-mt", "1", "-deadline", "good", "-cpu-used", "4", "-an",
+      join(work, keyed),
+    ]);
+    asset.local = keyed;
+  }
+  const items = job.items.map((item) => {
+    const asset = item.assetIndex === null ? null : files[item.assetIndex];
+    const src = asset ? `jobs/${renderId}/${asset.local}` : null;
+    const signature = item.signature
+      ? {
+          ...item.signature,
+          logo:
+            item.signature.logoAssetIndex === null || item.signature.logoAssetIndex === undefined
+              ? null
+              : `jobs/${renderId}/${files[item.signature.logoAssetIndex].local}`,
+        }
+      : null;
+    return { ...item, src, signature };
+  });
+  const props = {
+    format: job.format,
+    durationSeconds: job.durationSeconds,
+    showCaptions: job.showCaptions,
+    backdrop: job.backdrop,
+    solidColor: job.solidColor,
+    items,
+  };
+  const propsFile = join(work, "props.json");
+  await writeFile(propsFile, JSON.stringify(props));
+  const transparent = job.backdrop === "transparent";
+  const produced = transparent ? join(ROOT, "out", `${renderId}.webm`) : output;
+  const cli = join(dirname(createRequire(import.meta.url).resolve("@remotion/cli/package.json")), "remotion-cli.js");
+  const args = [cli, "render", "src/index.ts", "Montage", produced, `--props=${propsFile}`, "--log=error"];
+  if (transparent) args.push("--codec=vp9", "--image-format=png");
+  log(`montage Remotion Timeline (${job.format}, ${job.items.length} élément(s))`);
+  const renderStart = Date.now();
+  await run("Rendu Remotion", process.execPath, args);
+  log(`montage terminé en ${Math.round((Date.now() - renderStart) / 1000)} s`);
+  return produced;
+}
+
 async function main() {
   const renderId = process.env.RENDER_ID ?? "";
   if (!ID_PATTERN.test(renderId)) throw new StepError("Identifiant de rendu invalide");
@@ -294,12 +453,16 @@ async function main() {
       throw new StepError("Travail invalide", "JSON");
     }
     const job = parseJob(raw, renderId);
-    const slug = job.format.replace(":", "x");
-    const base = `projects/${job.projectId}`;
 
     await rm(work, { recursive: true, force: true });
     await mkdir(work, { recursive: true });
     await mkdir(join(ROOT, "out"), { recursive: true });
+
+    if (job.kind === "montage") {
+      produced = await renderMontage(job, { bucket, work, output, renderId });
+    } else {
+    const slug = job.format.replace(":", "x");
+    const base = `projects/${job.projectId}`;
 
     log("téléchargement des médias");
     const inputs = [
@@ -378,6 +541,7 @@ async function main() {
       cli, "render", "src/index.ts", "Short", output, `--props=${propsFile}`, "--log=error",
     ]);
     log(`montage terminé en ${Math.round((Date.now() - renderStart) / 1000)} s`);
+    }
     }
 
     log("envoi de la vidéo");

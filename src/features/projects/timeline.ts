@@ -1,5 +1,5 @@
-// Timeline multiséquence (LOT 01B / 01C bis). Lecture et validation seulement : aucune écriture, aucun rendu.
-// Un projet sans ces champs reste un montage simple (composition Short).
+// Timeline multiséquence. Lecture, validation, et export Remotion composition Montage (job version 2).
+// Un projet sans kind montage reste un montage simple (composition Short, job version 1).
 
 export const TIMELINE_VERSION = 1;
 export const TIMELINE_V2 = 2;

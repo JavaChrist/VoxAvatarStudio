@@ -31,7 +31,8 @@ describe("mcp-execute actif", () => {
     const avatar = server.slice(server.indexOf('"generate_avatar_video"'), server.indexOf('"generate_inserts"'));
     assert.doesNotMatch(avatar, /16:9/);
     assert.match(execute, /isCompositionFormat/);
-    assert.match(execute, /montage_blocked/);
+    assert.match(execute, /startMontageRender/);
+    assert.doesNotMatch(execute, /montage_blocked/);
   });
 
   it("enregistre les 6 outils préparés, pas cancel_job", () => {

@@ -9,6 +9,7 @@ import {
   sanitizeImportName,
   type MontageImport,
 } from "@/features/montage/imports";
+import { probeMediaDurationSeconds } from "@/features/media/probe-duration";
 import { adminBucket, adminDb } from "./firebase-admin";
 import { getProject } from "./projects";
 import { stagedUpload } from "./uploads";
@@ -69,8 +70,13 @@ export async function finalizeStagedImport(
   const storagePath = importStoragePath(projectId, importId, contentType);
   await staged.move(storagePath);
   const file = adminBucket().file(storagePath);
-  const duration =
+  let duration =
     typeof durationSeconds === "number" && Number.isFinite(durationSeconds) && durationSeconds > 0 ? durationSeconds : null;
+  if (duration === null && (kind === "audio" || kind === "video")) {
+    const probeEnd = Math.max(0, Math.min(sizeBytes, 1024 * 1024) - 1);
+    const [head] = await file.download({ start: 0, end: probeEnd });
+    duration = probeMediaDurationSeconds(new Uint8Array(head), contentType, sizeBytes);
+  }
   const record: MontageImport = {
     id: importId,
     fileName: sanitizeImportName(fileName),

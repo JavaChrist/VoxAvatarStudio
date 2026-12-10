@@ -13,7 +13,7 @@ export function solidHex(value: string): string | null {
 /**
  * Fichier final. Transparent : WebM VP9. Tout le reste, y compris un rendu d'avant ce champ : MP4.
  */
-export function renderOutputPath(projectId: string, format: "9:16" | "4:5" | "1:1", backdrop?: BackdropMode | null): string {
+export function renderOutputPath(projectId: string, format: string, backdrop?: BackdropMode | null): string {
   const base = `projects/${projectId}/render-${format.replace(":", "x")}`;
   return backdrop === "transparent" ? `${base}.webm` : `${base}.mp4`;
 }
@@ -26,7 +26,7 @@ export function renderArchivePath(projectId: string, renderId: string, backdrop?
 
 /** Vrai seulement pour le MP4 ou le WebM de ce projet. Jamais l'avatar, la voix, ni un autre préfixe. */
 export function isRenderFilePath(projectId: string, path: string): boolean {
-  const legacy = /^projects\/([A-Za-z0-9]{1,64})\/render-(9x16|4x5|1x1)\.(mp4|webm)$/;
+  const legacy = /^projects\/([A-Za-z0-9]{1,64})\/render-(9x16|4x5|1x1|16x9)\.(mp4|webm)$/;
   const archived = /^projects\/([A-Za-z0-9]{1,64})\/renders\/([A-Za-z0-9_-]{8,64})\.(mp4|webm)$/;
   const legacyMatch = legacy.exec(path);
   if (legacyMatch) return legacyMatch[1] === projectId;
@@ -42,7 +42,7 @@ export function montageLayers(input: { showTitle?: boolean | null; showCaptions?
 
 export interface StoredRender {
   renderId: string;
-  format: "9:16" | "4:5" | "1:1";
+  format: string;
   submittedAt: string;
   backdrop?: BackdropMode | null;
   solidColor?: string | null;

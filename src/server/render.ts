@@ -13,10 +13,29 @@ import {
   type ProjectRender,
 } from "@/features/projects/render";
 import type { Project, VideoFormat } from "@/features/projects/schema";
+import {
+  isCompositionFormat,
+  timelineShowsCaptions,
+  toTimelineV2,
+  usesClassicShort,
+  type CompositionFormat,
+} from "@/features/projects/timeline";
+import {
+  jobItemFromTimeline,
+  montageDurationSeconds,
+  montageExportIssue,
+  needsAvatarChroma,
+  extensionOf,
+  MONTAGE_JOB_VERSION,
+  type MontageJobItem,
+} from "@/features/projects/export-job";
+import { usesLegacySoundtrack } from "@/features/montage/playback";
+import { getBackground } from "./backgrounds";
+import { getMusic } from "./music";
+import { getSignature } from "./signatures";
 import type { Shot } from "@/features/projects/script";
 import { applyOverride, isEmptyOverride } from "@/features/projects/signature-override";
 import { INSERT_EXTENSIONS } from "@/features/projects/inserts";
-import { usesClassicShort } from "@/features/projects/timeline";
 import { avatarAppearance, isAvatarStale } from "@/features/projects/video";
 import { isVoiceStale, type Voice } from "@/features/projects/voice";
 import type { Background } from "@/features/backgrounds/schema";
@@ -51,7 +70,18 @@ export const RENDER_URL_TTL_SECONDS = 15 * 60;
 /** Erreur métier : `code` est renvoyé au navigateur, jamais le détail du fournisseur. */
 export class RenderError extends Error {
   constructor(
-    readonly code: "format_invalid" | "avatar_missing" | "avatar_stale" | "voice_stale" | "too_long" | "already_running" | "provider_error" | "montage_blocked",
+    readonly code:
+      | "format_invalid"
+      | "avatar_missing"
+      | "avatar_stale"
+      | "voice_stale"
+      | "too_long"
+      | "already_running"
+      | "provider_error"
+      | "montage_blocked"
+      | "timeline_invalid"
+      | "empty_timeline"
+      | "asset_missing",
     detail: string,
   ) {
     super(detail);
@@ -67,6 +97,9 @@ export const RENDER_ERROR_STATUS: Record<RenderError["code"], number> = {
   too_long: 422,
   already_running: 409,
   montage_blocked: 422,
+  timeline_invalid: 422,
+  empty_timeline: 422,
+  asset_missing: 422,
   provider_error: 502,
 };
 
@@ -296,6 +329,178 @@ export async function startRender(
     musicId: !transparent ? music?.music.id ?? null : null,
     musicName: !transparent ? music?.music.name ?? null : null,
     musicVolume: !transparent ? music?.volume ?? null : null,
+  };
+}
+
+/**
+ * Export Remotion d'un montage Timeline v2. Même workflow GitHub que Short (job version 2, composition Montage).
+ */
+export async function startMontageRender(
+  uid: string,
+  project: Project,
+  format: CompositionFormat,
+  backdrop: { mode: BackdropMode; color?: string } = { mode: "decor" },
+): Promise<ProjectRender> {
+  if (usesClassicShort(project)) throw new RenderError("format_invalid", "pipeline Short");
+  if (!isCompositionFormat(format)) throw new RenderError("format_invalid", `format ${format}`);
+  const issue = montageExportIssue(project.timeline, format);
+  if (issue === "timeline_invalid") throw new RenderError("timeline_invalid", "timeline invalide");
+  if (issue === "empty_timeline") throw new RenderError("empty_timeline", "timeline vide");
+  if (issue === "too_long") throw new RenderError("too_long", "durée hors limite");
+  if (issue) throw new RenderError("format_invalid", "format");
+  const timeline = toTimelineV2(project.timeline.status === "valid" ? project.timeline.timeline : { version: 2, fps: 30, items: [] });
+  const items = [...timeline.items];
+  const seconds = montageDurationSeconds(items);
+  const transparent = backdrop.mode === "transparent";
+  const current = project.renderLibrary.find((item) => item.format === format && isRenderPending(item) && !isRenderStalled(item));
+  if (current) throw new RenderError("already_running", "rendu déjà en cours");
+
+  const renderId = randomBytes(16).toString("base64url");
+  const title = project.topic.trim().slice(0, TITLE_MAX);
+  const color = backdrop.mode === "solid" ? solidHex(backdrop.color ?? SOLID_BACKDROP_DEFAULT) ?? SOLID_BACKDROP_DEFAULT : null;
+  const showCaptions = transparent ? false : timelineShowsCaptions(timeline, project.showCaptions);
+  const assets: { path: string; file: string; chroma: boolean }[] = [];
+  const jobItems: MontageJobItem[] = [];
+
+  const addFile = async (storagePath: string, chroma: boolean): Promise<number> => {
+    const ext = extensionOf(storagePath);
+    if (!ext) throw new RenderError("asset_missing", "extension");
+    const index = assets.length;
+    const file = `asset-${index}.${ext}`;
+    const path = `render-jobs/${renderId}.asset-${index}.${ext}`;
+    assets.push({ path, file, chroma });
+    await adminBucket().file(storagePath).copy(adminBucket().file(path));
+    return index;
+  };
+
+  const backgroundIndex = new Map<string, number>();
+  const musicIndex = new Map<string, number>();
+  const signaturePayload = new Map<string, NonNullable<MontageJobItem["signature"]>>();
+
+  try {
+    if (usesLegacySoundtrack(items) && timeline.soundtrack) {
+      const music = await getMusic(uid, timeline.soundtrack.musicId);
+      if (!music) throw new RenderError("asset_missing", "musique");
+      const assetIndex = await addFile(music.track.storagePath, false);
+      jobItems.push({
+        id: "soundtrack",
+        type: "music",
+        track: "music",
+        start: 0,
+        durationSeconds: seconds,
+        volume: timeline.soundtrack.volume,
+        trimStart: 0,
+        assetIndex,
+        chroma: false,
+      });
+    }
+
+    for (const item of items) {
+      let assetIndex: number | null = null;
+      let chroma = false;
+      if (item.media?.storagePath) {
+        chroma = needsAvatarChroma(item.media.storagePath);
+        assetIndex = await addFile(item.media.storagePath, chroma);
+      } else if (item.backgroundId && !item.solidColor) {
+        let index = backgroundIndex.get(item.backgroundId);
+        if (index === undefined) {
+          const background = await getBackground(uid, item.backgroundId);
+          if (!background) throw new RenderError("asset_missing", "fond");
+          index = await addFile(background.image.storagePath, false);
+          backgroundIndex.set(item.backgroundId, index);
+        }
+        assetIndex = index;
+      } else if (item.musicId) {
+        let index = musicIndex.get(item.musicId);
+        if (index === undefined) {
+          const music = await getMusic(uid, item.musicId);
+          if (!music) throw new RenderError("asset_missing", "musique");
+          index = await addFile(music.track.storagePath, false);
+          musicIndex.set(item.musicId, index);
+        }
+        assetIndex = index;
+      }
+      const mapped = jobItemFromTimeline(item, assetIndex, chroma);
+      if (item.signatureId) {
+        let signature = signaturePayload.get(item.signatureId);
+        if (!signature) {
+          const loaded = await getSignature(uid, item.signatureId);
+          if (!loaded) throw new RenderError("asset_missing", "signature");
+          let logoAssetIndex: number | null = null;
+          if (loaded.logo) logoAssetIndex = await addFile(loaded.logo.storagePath, false);
+          signature = {
+            displayName: loaded.displayName,
+            tagline: loaded.tagline,
+            website: loaded.website,
+            handle: loaded.handle,
+            qrUrl: loaded.qrUrl,
+            logoAssetIndex,
+          };
+          signaturePayload.set(item.signatureId, signature);
+        }
+        mapped.signature = signature;
+      }
+      jobItems.push(mapped);
+    }
+
+    const job = {
+      version: MONTAGE_JOB_VERSION,
+      kind: "montage" as const,
+      projectId: project.id,
+      format,
+      title,
+      durationSeconds: seconds,
+      backdrop: transparent ? "transparent" : color ? "solid" : "gradient",
+      solidColor: color,
+      showCaptions,
+      assets,
+      items: jobItems,
+      outputPath: renderArchivePath(project.id, renderId, backdrop.mode),
+    };
+    await adminBucket()
+      .file(jobPath(renderId))
+      .save(JSON.stringify(job), { contentType: "application/json", resumable: false });
+  } catch (error) {
+    await cleanupJob(renderId);
+    if (error instanceof RenderError) throw error;
+    throw error;
+  }
+
+  let runId: number | null;
+  try {
+    runId = await dispatchWorkflow(renderId);
+  } catch (error) {
+    await cleanupJob(renderId);
+    if (error instanceof RenderError) throw error;
+    throw new RenderError("provider_error", "github dispatch réseau");
+  }
+
+  console.info("[render] montage dispatched", { format, renderId, runId });
+  return {
+    format,
+    state: "queued",
+    renderId,
+    runId,
+    avatarCompletedAt: "montage",
+    submittedAt: new Date().toISOString(),
+    completedAt: null,
+    storagePath: renderArchivePath(project.id, renderId, backdrop.mode),
+    durationSeconds: seconds,
+    sizeBytes: null,
+    renderSeconds: null,
+    error: null,
+    signatureId: null,
+    signatureName: null,
+    signatureCustomized: false,
+    backgroundId: null,
+    backgroundName: transparent ? "Transparent" : color ? `Couleur ${color}` : "Timeline",
+    backdrop: backdrop.mode,
+    solidColor: color,
+    showTitle: false,
+    showCaptions,
+    musicId: timeline.soundtrack?.musicId ?? null,
+    musicName: null,
+    musicVolume: timeline.soundtrack?.volume ?? null,
   };
 }
 

@@ -1,9 +1,10 @@
 import { isRenderPending, isRenderStalled, solidHex, type BackdropMode } from "@/features/projects/render";
 import { VIDEO_FORMATS, type Project, type VideoFormat } from "@/features/projects/schema";
+import { isCompositionFormat, usesClassicShort } from "@/features/projects/timeline";
 import { hasEnv } from "@/server/env";
 import { errorCode } from "@/server/firebase-admin";
 import { deleteStoredRender, getProject, saveRender } from "@/server/projects";
-import { RENDER_ERROR_STATUS, RenderError, refreshRender, renderUrls, startRender } from "@/server/render";
+import { RENDER_ERROR_STATUS, RenderError, refreshRender, renderUrls, startMontageRender, startRender } from "@/server/render";
 import { isVideoBusy, isVoiceBusy, withRenderLock } from "@/server/script-lock";
 import { getSessionUser } from "@/server/session";
 import { estimateExportCostUsd, exportIsMetered } from "@/features/projects/pricing";
@@ -37,7 +38,7 @@ async function loadProject(uid: string, id: string, scope: string): Promise<Proj
 
 /**
  * Lance le rendu final d'un format sur GitHub Actions (gratuit).
- * Corps : { format: "9:16" | "4:5" | "1:1", signatureId?: string | null, backgroundId?: string | null,
+ * Corps : { format: "9:16" | "4:5" | "1:1" | "16:9", signatureId?: string | null, backgroundId?: string | null,
  *   musicId?: string | null, musicVolume?: number } (null ou absent : pas de signature de fin, dégradé par défaut, pas de musique).
  */
 export async function POST(request: Request, { params }: Context) {
@@ -55,7 +56,7 @@ export async function POST(request: Request, { params }: Context) {
     musicId?: unknown;
     musicVolume?: unknown;
   } | null;
-  if (!isFormat(body?.format)) return Response.json({ error: "format_invalid" }, { status: 422 });
+  if (typeof body?.format !== "string") return Response.json({ error: "format_invalid" }, { status: 422 });
   const format = body.format;
   const signatureId = body.signatureId ?? null;
   if (signatureId !== null && typeof signatureId !== "string") return Response.json({ error: "invalid_input" }, { status: 400 });
@@ -123,9 +124,14 @@ export async function POST(request: Request, { params }: Context) {
       actor: { type: "session", id: user.uid },
       submit: async ({ markSubmitted }) => {
         if (exportIsMetered()) markSubmitted();
-        const locked = await withRenderLock(id, async () =>
-          saveRender(id, await startRender(project, format, signature, background, music ? { music, volume: musicVolume } : null, { mode: backdrop, color: solidColor ?? undefined })),
-        );
+        const locked = await withRenderLock(id, async () => {
+          if (!usesClassicShort(project)) {
+            if (!isCompositionFormat(format)) throw new RenderError("format_invalid", "format");
+            return saveRender(id, await startMontageRender(user.uid, project, format, { mode: backdrop, color: solidColor ?? undefined }));
+          }
+          if (!isFormat(format)) throw new RenderError("format_invalid", "format");
+          return saveRender(id, await startRender(project, format, signature, background, music ? { music, volume: musicVolume } : null, { mode: backdrop, color: solidColor ?? undefined }));
+        });
         if (!locked) throw new SpendBusyError();
         return locked.value;
       },

@@ -258,7 +258,7 @@ function registerRead(server: ToolHost) {
         inputSchema: z.object({
           projectId,
           kind: z.enum(["voice", "avatar", "insert", "import", "export"]),
-          format: z.enum(["9:16", "4:5", "1:1"]).optional(),
+          format: z.enum(["9:16", "4:5", "1:1", "16:9"]).optional(),
           scene: z.number().int().min(0).max(20).optional(),
           importId: z.string().regex(/^[A-Za-z0-9]{1,64}$/).optional(),
           renderId: z.string().min(8).max(64).optional(),
@@ -601,7 +601,7 @@ function registerExecute(server: ToolHost) {
     "start_export",
     {
       title: "Lancer l'export",
-      description: "GitHub Actions. Short : 9:16, 4:5, 1:1. Montage : 16:9 accepté en composition ; le pipeline Short (avatar Kling) reste bloqué.",
+      description: "GitHub Actions. Short : composition Short 9:16, 4:5, 1:1. Montage Timeline : composition Montage, 16:9 Full HD inclus.",
       annotations: MCP_EXECUTE_ANNOTATIONS,
       _meta: { securitySchemes: MCP_EXECUTE_SECURITY },
       inputSchema: z.object({

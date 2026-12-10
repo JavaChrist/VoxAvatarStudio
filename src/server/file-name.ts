@@ -1,12 +1,12 @@
 // Nom des MP4 enregistrés depuis l'app : celui du projet, pour les retrouver sur l'appareil.
-import type { VideoFormat } from "@/features/projects/schema";
+import type { CompositionFormat } from "@/features/projects/timeline";
 
 /** Caractères refusés dans un nom de fichier (Windows, macOS, Android), contrôles et demi-codets isolés. */
 const FORBIDDEN = /[<>:"/\\|?*\p{Cc}\p{Surrogate}]/gu;
 const MAX_TOPIC = 80;
 
 /** `Nom du projet-9x16.mp4`, ou `Nom du projet-9x16-chris.mp4` pour la vidéo de Chris seul. `webm` pour l'export transparent. */
-export function videoFileName(topic: string, format: VideoFormat, suffix?: string, extension = "mp4"): string {
+export function videoFileName(topic: string, format: CompositionFormat | string, suffix?: string, extension = "mp4"): string {
   const cleaned = topic.replace(FORBIDDEN, " ").replace(/\s+/g, " ").trim();
   // Coupé entre deux caractères entiers, sans point ni espace à un bout (Windows les refuse).
   const short = Array.from(cleaned).slice(0, MAX_TOPIC).join("").replace(/^[. ]+|[. ]+$/g, "");

@@ -13,6 +13,8 @@ import {
 import { isStoredId } from "@/features/projects/organization";
 import { isValidRenderId, renderContentType, type ProjectRender } from "@/features/projects/render";
 import { VIDEO_FORMATS, type Project, type VideoFormat } from "@/features/projects/schema";
+import { isCompositionFormat } from "@/features/projects/timeline";
+import { probeMediaDurationSeconds } from "@/features/media/probe-duration";
 import { parseSceneIndex } from "@/features/projects/inserts";
 import { adminBucket } from "./firebase-admin";
 import { mcpIdentity } from "./mcp-context";
@@ -268,6 +270,9 @@ export async function toolInspectMedia(input: {
         playback: playback(),
       });
     }
+    const head = await probeBytes(imported.storagePath, meta.sizeBytes);
+    const probed = probeMediaDurationSeconds(head, imported.contentType, meta.sizeBytes);
+    const durationSeconds = probed ?? imported.durationSeconds;
     return json({
       kind: "import",
       projectId: project.id,
@@ -275,11 +280,11 @@ export async function toolInspectMedia(input: {
       fileName: imported.fileName,
       mimeType: imported.contentType,
       sizeBytes: meta.sizeBytes,
-      durationSeconds: imported.durationSeconds,
+      durationSeconds,
       hasAudio: true,
       signedUrl: link.url,
       expiresAt: link.expiresAt,
-      contactSheet: contactSheetUnavailable(null),
+      contactSheet: contactSheetUnavailable(durationSeconds),
       playback: playback(),
     });
   }
@@ -287,7 +292,7 @@ export async function toolInspectMedia(input: {
   const renders = allRenders(project);
   const render = input.renderId
     ? renders.find((item) => item.renderId === input.renderId)
-    : isVideoFormat(input.format)
+    : isCompositionFormat(input.format)
       ? renders.find((item) => item.format === input.format && item.state === "done" && item.storagePath)
       : renders.find((item) => item.state === "done" && item.storagePath);
   if (input.renderId && !isValidRenderId(input.renderId)) return invalid("renderId");

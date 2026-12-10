@@ -108,7 +108,7 @@ export const MCP_EXECUTE_CATALOG: readonly McpExecuteToolSpec[] = [
   {
     name: "start_export",
     title: "Lancer l'export",
-    description: "GitHub Actions. Hold sauté tant que estimateExportCostUsd = 0.",
+    description: "GitHub Actions. Short : composition Short. Montage Timeline : composition Montage 16:9 inclus. Hold sauté tant que estimateExportCostUsd = 0.",
     permission: MCP_EXECUTE_PERMISSION,
     rest: "POST /api/projects/[id]/render",
     operation: "start_export",
