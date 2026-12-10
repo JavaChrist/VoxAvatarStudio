@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { applyBps, formatUsd, parseUsdAmount, resolveGrantAmount, usdToMicros } from "./money.ts";
+import { applyBps, formatUsd, parseUsdAmount, resolveGrantAmount, usdInputFromMicros, usdToMicros } from "./money.ts";
 
 describe("représentation monétaire", () => {
   it("convertit sans dérive 0,115 USD / s", () => {
@@ -23,5 +23,7 @@ describe("représentation monétaire", () => {
   it("applique une marge 20 % en entier", () => {
     assert.equal(applyBps(1_000_000, 2000), 1_200_000);
     assert.equal(formatUsd(1_200_000), "1.2 USD");
+    assert.equal(usdInputFromMicros(16_000_000), "16");
+    assert.equal(usdInputFromMicros(4_404_000), "4.404");
   });
 });

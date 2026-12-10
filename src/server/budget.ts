@@ -133,10 +133,18 @@ export async function getProjectBudget(uid: string, projectId: string) {
   return { project, envelope: readEnvelope(snapshot), snapshot: snapshotOf(readEnvelope(snapshot)) };
 }
 
-export async function listProjectExpenses(uid: string, projectId: string, limit = 50) {
+export async function listProjectExpenses(uid: string, projectId: string, limit = 50, cursor?: string) {
   const owned = await getProjectBudget(uid, projectId);
   if (!owned) return null;
-  const query = await ledgerCol(projectId).orderBy("at", "desc").limit(Math.min(100, Math.max(1, limit))).get();
+  const take = Math.min(100, Math.max(1, limit));
+  const col = ledgerCol(projectId);
+  if (cursor) {
+    const cursorSnap = await col.doc(cursor).get();
+    if (!cursorSnap.exists) return [];
+    const query = await col.orderBy("at", "desc").startAfter(cursorSnap).limit(take).get();
+    return query.docs.map(readLedger);
+  }
+  const query = await col.orderBy("at", "desc").limit(take).get();
   return query.docs.map(readLedger);
 }
 

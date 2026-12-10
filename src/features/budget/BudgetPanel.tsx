@@ -2,10 +2,10 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Wallet } from "lucide-react";
+import { ChevronRight, Wallet } from "lucide-react";
 import { BudgetChangeSummary } from "./BudgetChangeSummary";
 import { grantErrorMessage } from "./grant-messages";
-import { formatUsd, parseUsdAmount } from "./money";
+import { formatUsd, parseUsdAmount, usdInputFromMicros } from "./money";
 import { BUDGET_STATUS_LABELS } from "./present";
 import { buttonPrimary, buttonSecondary } from "@/ui/buttons";
 import { useModal } from "@/ui/modal/ModalProvider";
@@ -53,11 +53,14 @@ const KIND_LABELS: Record<string, string> = {
   open: "Ouverture",
 };
 
+const LEDGER_PAGE_SIZE = 20;
+
 export function BudgetPanel({
   projectId,
   initialBudget,
   initialLedger,
   initialRequests,
+  initialLedgerHasMore = false,
   canGrant,
   compact = false,
 }: {
@@ -65,6 +68,7 @@ export function BudgetPanel({
   initialBudget: BudgetView;
   initialLedger: LedgerView[];
   initialRequests: RequestView[];
+  initialLedgerHasMore?: boolean;
   canGrant: boolean;
   compact?: boolean;
 }) {
@@ -73,14 +77,19 @@ export function BudgetPanel({
   const [budget, setBudget] = useState<BudgetView>(initialBudget);
   const [ledger, setLedger] = useState<LedgerView[]>(initialLedger);
   const [requests, setRequests] = useState<RequestView[]>(initialRequests);
-  const [amount, setAmount] = useState("10");
+  const [amount, setAmount] = useState(
+    usdInputFromMicros(initialBudget.authorizedMicros ?? parseUsdAmount(initialBudget.authorizedUsd ?? 0) ?? 0),
+  );
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [requestAmounts, setRequestAmounts] = useState<Record<string, string>>({});
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [ledgerHasMore, setLedgerHasMore] = useState(initialLedgerHasMore);
+  const [ledgerBusy, setLedgerBusy] = useState(false);
 
   const load = async () => {
-    const response = await fetch(`/api/projects/${projectId}/budget`);
+    const response = await fetch(`/api/projects/${projectId}/budget?ledgerLimit=${LEDGER_PAGE_SIZE}`);
     if (response.status === 401) {
       router.replace("/connexion");
       return;
@@ -92,8 +101,35 @@ export function BudgetPanel({
     const data = await response.json();
     setBudget(data.budget);
     setLedger(data.ledger ?? []);
-    setRequests(data.requests ?? []);
+    setLedgerHasMore(data.ledgerHasMore === true);
+    if (Array.isArray(data.requests)) setRequests(data.requests);
+    setAmount(usdInputFromMicros(data.budget?.authorizedMicros ?? 0));
     setLoadError("");
+  };
+
+  const loadMoreLedger = async () => {
+    const cursor = ledger[ledger.length - 1]?.id;
+    if (!cursor || ledgerBusy) return;
+    setLedgerBusy(true);
+    try {
+      const response = await fetch(
+        `/api/projects/${projectId}/budget?ledgerLimit=${LEDGER_PAGE_SIZE}&ledgerCursor=${encodeURIComponent(cursor)}`,
+      );
+      if (response.status === 401) {
+        router.replace("/connexion");
+        return;
+      }
+      if (!response.ok) return;
+      const data = await response.json();
+      const extra = Array.isArray(data.ledger) ? data.ledger : [];
+      setLedger((current) => {
+        const seen = new Set(current.map((item) => item.id));
+        return [...current, ...extra.filter((item: LedgerView) => !seen.has(item.id))];
+      });
+      setLedgerHasMore(data.ledgerHasMore === true);
+    } finally {
+      setLedgerBusy(false);
+    }
   };
 
   const grant = async (
@@ -139,6 +175,7 @@ export function BudgetPanel({
       }
       setReason("");
       await load();
+      router.refresh();
     } finally {
       setBusy(false);
     }
@@ -167,6 +204,7 @@ export function BudgetPanel({
         return;
       }
       await load();
+      router.refresh();
     } finally {
       setBusy(false);
     }
@@ -183,8 +221,7 @@ export function BudgetPanel({
       </div>
       <p className="mt-1 text-sm text-muted">
         Hausse et baisse portent un <strong className="font-medium text-ink">nouveau budget total</strong>, pas un
-        delta. Le serveur calcule la différence. Les générations payantes restent bloquées si le disponible ne suffit
-        pas.
+        delta. Le serveur calcule la différence.
       </p>
       {loadError ? <p className="mt-3 text-sm text-danger">{loadError}</p> : null}
       <>
@@ -243,7 +280,7 @@ export function BudgetPanel({
               />
             </label>
             <div className="flex flex-wrap gap-2">
-              <button type="button" className={buttonPrimary} disabled={busy} onClick={() => void grant("authorize")}>
+              <button type="button" className={buttonPrimary} disabled={busy || budget.status !== "unauthorized"} onClick={() => void grant("authorize")}>
                 Autoriser
               </button>
               <button type="button" className={buttonSecondary} disabled={busy || budget.status === "unauthorized"} onClick={() => void grant("increase")}>
@@ -324,21 +361,42 @@ export function BudgetPanel({
           ) : null}
 
           <div className="mt-8">
-            <h3 className="text-sm font-medium">Historique</h3>
-            {ledger.length === 0 ? (
-              <p className="mt-2 text-sm text-muted">Aucun mouvement.</p>
-            ) : (
-              <ul className="mt-2 divide-y divide-line">
-                {ledger.map((item) => (
-                  <li key={item.id} className="py-2 text-sm">
-                    <span className="text-muted">{KIND_LABELS[item.kind] ?? item.kind}</span>
-                    {" · "}
-                    {item.amountLabel}
-                    {item.reason ? <span className="block text-xs text-quiet">{item.reason}</span> : null}
-                  </li>
-                ))}
-              </ul>
-            )}
+            <button
+              type="button"
+              className="flex w-full items-center gap-2 text-left"
+              aria-expanded={historyOpen}
+              onClick={() => setHistoryOpen((open) => !open)}
+            >
+              <ChevronRight className={`size-4 shrink-0 text-muted transition-transform ${historyOpen ? "rotate-90" : ""}`} aria-hidden />
+              <h3 className="text-sm font-medium">Historique</h3>
+              <span className="text-xs text-muted tabular-nums">
+                {ledger.length}
+                {ledgerHasMore ? "+" : ""} mouvement{ledger.length > 1 || ledgerHasMore ? "s" : ""}
+              </span>
+            </button>
+            {historyOpen ? (
+              ledger.length === 0 ? (
+                <p className="mt-2 text-sm text-muted">Aucun mouvement.</p>
+              ) : (
+                <>
+                  <ul className="mt-2 divide-y divide-line">
+                    {ledger.map((item) => (
+                      <li key={item.id} className="py-2 text-sm">
+                        <span className="text-muted">{KIND_LABELS[item.kind] ?? item.kind}</span>
+                        {" · "}
+                        {item.amountLabel}
+                        {item.reason ? <span className="block text-xs text-quiet">{item.reason}</span> : null}
+                      </li>
+                    ))}
+                  </ul>
+                  {ledgerHasMore ? (
+                    <button type="button" className={`${buttonSecondary} mt-3`} disabled={ledgerBusy} onClick={() => void loadMoreLedger()}>
+                      {ledgerBusy ? "Chargement…" : "Charger 20 mouvements de plus"}
+                    </button>
+                  ) : null}
+                </>
+              )
+            ) : null}
           </div>
       </>
     </section>

@@ -36,7 +36,19 @@ describe("centralisation budgétaire Dépenses", () => {
     assert.match(panel, /grant\("increase"\)/);
     assert.match(panel, /grant\("reduce"\)/);
     assert.match(panel, /grant\(budget\.status === "suspended" \? "resume" : "suspend"\)/);
-    assert.match(panel, /budget\.status === "unauthorized"/);
+    assert.match(panel, /budget\.status !== "unauthorized"/);
+    assert.match(panel, /usdInputFromMicros/);
+    assert.doesNotMatch(panel, /générations payantes/);
+    assert.match(board, /loadBudgetDetails/);
+    assert.match(board, />dépensé</);
+    assert.match(board, /autorisé \{row\.envelope\.authorizedLabel\}/);
+    assert.match(board, /FolderOpen/);
+    assert.match(board, /border-accent/);
+    assert.match(board, /ledgerLimit=20/);
+    assert.match(panel, /historyOpen/);
+    assert.match(panel, /aria-expanded=\{historyOpen\}/);
+    assert.match(panel, /Charger 20 mouvements de plus/);
+    assert.match(panel, /ledgerCursor/);
   });
 
   it("retire le panneau financier du Studio de montage", () => {

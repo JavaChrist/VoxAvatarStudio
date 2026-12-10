@@ -3,7 +3,7 @@
 import { useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Calendar, ChevronRight, Folder, Search } from "lucide-react";
+import { Calendar, ChevronRight, Folder, FolderOpen, Search } from "lucide-react";
 import type { Folder as ProjectFolder } from "@/features/projects/organization";
 import { formatDate } from "@/features/projects/ProjectStatusBadge";
 import {
@@ -156,6 +156,18 @@ export function ExpensesBoard({
   const [busy, setBusy] = useState(false);
   const [localHidden, setLocalHidden] = useState<Record<string, boolean>>({});
   const [selected, setSelected] = useState<string[]>([]);
+  const [budgetDetails, setBudgetDetails] = useState<
+    Record<
+      string,
+      {
+        budget: Row["envelope"];
+        ledger: { id: string; kind: string; amountLabel: string; reason: string; actorType: string; at: string }[];
+        ledgerHasMore?: boolean;
+        requests: PendingRequestRow[];
+      }
+    >
+  >({});
+  const [budgetLoad, setBudgetLoad] = useState<string | null>(null);
 
   const decorated = useMemo(
     () =>
@@ -226,6 +238,31 @@ export function ExpensesBoard({
     setSelected([]);
   };
 
+  const loadBudgetDetails = async (projectId: string) => {
+    setBudgetLoad(projectId);
+    try {
+      const response = await fetch(`/api/projects/${projectId}/budget?ledgerLimit=20`);
+      if (response.status === 401) {
+        router.replace("/connexion");
+        return;
+      }
+      if (!response.ok) return;
+      const data = await response.json();
+      setBudgetDetails((current) => ({ ...current, [projectId]: data }));
+    } finally {
+      setBudgetLoad(null);
+    }
+  };
+
+  const openProject = (projectId: string) => {
+    if (expanded === projectId) {
+      setExpanded(null);
+      return;
+    }
+    setExpanded(projectId);
+    void loadBudgetDetails(projectId);
+  };
+
   const decideRequest = async (item: PendingRequestRow, decision: "accept" | "reject") => {
     const granted = amountEdits[item.id] ?? String(item.amountUsd);
     const ok = await modal.confirm({
@@ -265,6 +302,7 @@ export function ExpensesBoard({
         });
         return;
       }
+      await loadBudgetDetails(item.projectId);
       router.refresh();
     } finally {
       setBusy(false);
@@ -580,7 +618,7 @@ export function ExpensesBoard({
                         />
                       </label>
                     ) : null}
-                    <div className="mt-3 flex flex-wrap gap-2">
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
                       {canGrant ? (
                         <>
                           <button type="button" className={buttonPrimary} disabled={busy} onClick={() => void decideRequest(item, "accept")}>
@@ -593,7 +631,11 @@ export function ExpensesBoard({
                       ) : (
                         <p className="text-xs text-muted">Seul le grantor peut accorder ou refuser.</p>
                       )}
-                      <Link href={`/projets/${item.projectId}`} className="text-xs text-accent hover:underline">
+                      <Link
+                        href={`/projets/${item.projectId}`}
+                        className={`${buttonSecondary} ml-auto shrink-0 border-accent hover:border-accent`}
+                      >
+                        <FolderOpen className="size-4" aria-hidden />
                         Ouvrir le projet
                       </Link>
                     </div>
@@ -659,37 +701,54 @@ export function ExpensesBoard({
                         />
                       </label>
                     ) : null}
-                    <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setExpanded(expanded === row.card.id ? null : row.card.id)}>
+                    <button type="button" className="min-w-0 flex-1 text-left" onClick={() => openProject(row.card.id)}>
                       <p className="flex items-baseline justify-between gap-3">
                         <span className="truncate text-sm font-medium">{row.card.topic || row.card.id}</span>
-                        <span className="shrink-0 text-base font-medium text-accent tabular-nums">{formatAmount(row.summary.computedMicros)}</span>
+                        <span className="shrink-0 text-right">
+                          <span className="block text-base font-medium text-accent tabular-nums">
+                            {formatAmount(row.summary.computedMicros)}
+                          </span>
+                          <span className="block text-xs font-normal text-muted tabular-nums">dépensé</span>
+                        </span>
                       </p>
                       <p className="mt-1 text-xs text-muted">
+                        autorisé {row.envelope.authorizedLabel} · disponible {row.envelope.availableLabel} ·{" "}
+                        {BUDGET_STATUS_LABELS[row.envelope.status]}
+                      </p>
+                      <p className="mt-1 text-xs text-quiet">
                         {formatDate(row.summary.latestAt)} · estimé {formatAmount(row.summary.estimatedMicros)}
                         {row.summary.unknownCount > 0 ? ` · ${row.summary.unknownCount} inconnu${row.summary.unknownCount > 1 ? "s" : ""}` : ""}
-                        {" · enveloppe "}
-                        {BUDGET_STATUS_LABELS[row.envelope.status]} {row.envelope.availableLabel}
                       </p>
                     </button>
                     {row.deleted ? (
                       <span className="text-xs text-quiet">Projet supprimé · archive compacte</span>
                     ) : (
-                      <Link href={`/projets/${row.card.id}`} className="text-xs text-accent hover:underline">
-                        Ouvrir
+                      <Link
+                        href={`/projets/${row.card.id}`}
+                        className={`${buttonSecondary} ml-auto shrink-0 border-accent hover:border-accent`}
+                      >
+                        <FolderOpen className="size-4" aria-hidden />
+                        Ouvrir le projet
                       </Link>
                     )}
                   </div>
                   {expanded === row.card.id ? (
                     <div className="mt-3 space-y-3">
-                      {row.deleted ? null : (
+                      {row.deleted ? null : budgetLoad === row.card.id && !budgetDetails[row.card.id] ? (
+                        <p className="text-sm text-muted">Chargement du budget…</p>
+                      ) : budgetDetails[row.card.id] ? (
                         <BudgetPanel
+                          key={row.card.id}
                           projectId={row.card.id}
                           canGrant={canGrant}
                           compact
-                          initialBudget={row.envelope}
-                          initialLedger={[]}
-                          initialRequests={pendingRequests.filter((item) => item.projectId === row.card.id)}
+                          initialBudget={budgetDetails[row.card.id]!.budget}
+                          initialLedger={budgetDetails[row.card.id]!.ledger}
+                          initialLedgerHasMore={budgetDetails[row.card.id]!.ledgerHasMore === true}
+                          initialRequests={budgetDetails[row.card.id]!.requests ?? pendingRequests.filter((item) => item.projectId === row.card.id)}
                         />
+                      ) : (
+                        <p className="text-sm text-muted">L&apos;historique budgétaire n&apos;a pas pu être lu.</p>
                       )}
                       {row.summary.lines.length === 0 ? (
                         <p className="text-sm text-muted">Aucun suivi en cours. Les générations suivantes reprendront le compteur.</p>

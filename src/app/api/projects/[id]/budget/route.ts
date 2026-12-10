@@ -8,18 +8,28 @@ type Context = { params: Promise<{ id: string }> };
 
 const ACTIONS = new Set<GrantAction>(["authorize", "increase", "reduce", "suspend", "resume"]);
 
-export async function GET(_request: Request, { params }: Context) {
+export async function GET(request: Request, { params }: Context) {
   const user = await getSessionUser();
   if (!user) return Response.json({ error: "unauthorized" }, { status: 401 });
   const { id } = await params;
+  const search = new URL(request.url).searchParams;
+  const requested = Number(search.get("ledgerLimit"));
+  const pageSize = Number.isInteger(requested) && requested > 0 ? Math.min(50, requested) : 20;
+  const cursor = search.get("ledgerCursor") ?? undefined;
   try {
     const owned = await getProjectBudget(user.uid, id);
     if (!owned) return Response.json({ error: "not_found" }, { status: 404 });
-    const [ledger, requests] = await Promise.all([listProjectExpenses(user.uid, id), listProjectRequests(user.uid, id)]);
+    const [ledgerPage, requests] = await Promise.all([
+      listProjectExpenses(user.uid, id, pageSize + 1, cursor),
+      cursor ? Promise.resolve(null) : listProjectRequests(user.uid, id),
+    ]);
+    const hasMore = (ledgerPage?.length ?? 0) > pageSize;
+    const ledger = (ledgerPage ?? []).slice(0, pageSize);
     return Response.json({
       budget: presentBudget(owned.snapshot, id, owned.project.topic),
-      ledger: (ledger ?? []).map(presentLedger),
-      requests: (requests ?? []).map(presentRequest),
+      ledger: ledger.map(presentLedger),
+      ledgerHasMore: hasMore,
+      requests: requests ? requests.map(presentRequest) : undefined,
     });
   } catch (error) {
     console.error("[budget] get failed", errorCode(error));

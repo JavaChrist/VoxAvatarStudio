@@ -48,6 +48,11 @@ export function microsToUsdNumber(micros: UsdMicros): number {
   return micros / USD_MICROS;
 }
 
+/** Saisie grantor : même décimales que formatUsd, sans le suffixe USD. */
+export function usdInputFromMicros(micros: UsdMicros): string {
+  return formatUsd(micros).replace(/\s*USD$/, "");
+}
+
 export function formatUsd(micros: UsdMicros): string {
   const sign = micros < 0 ? "-" : "";
   const abs = Math.abs(Math.trunc(micros));
