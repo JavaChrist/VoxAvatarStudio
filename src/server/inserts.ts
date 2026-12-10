@@ -121,7 +121,7 @@ export async function saveInsertFromUpload(uid: string, project: Project, scene:
   const storagePath = insertPath(project.id, scene, contentType);
   await staged.move(storagePath);
   // Le type enregistré est celui reconnu dans le fichier, pas celui annoncé par le navigateur.
-  return attachInsert(uid, project, scene, { storagePath, contentType, sizeBytes }, () =>
+  return attachInsert(uid, project, scene, { storagePath, contentType, sizeBytes, source: "upload" }, () =>
     adminBucket().file(storagePath).setMetadata({ contentType, cacheControl: "private, max-age=0" }),
   );
 }
@@ -136,11 +136,18 @@ function imageRatio(project: Project, scene: number): ImageRatio {
  * Génère l'image de la scène chez fal (un appel facturé) et la pose comme une image envoyée à la main.
  * La scène est vérifiée avant l'appel, pour ne rien payer en vain.
  */
-export async function generateInsert(uid: string, project: Project, scene: number, description: string): Promise<Project> {
+export async function generateInsert(
+  uid: string,
+  project: Project,
+  scene: number,
+  description: string,
+  hooks?: { onBilledAttempt?: () => void },
+): Promise<Project> {
   requireScene(project, scene);
+  hooks?.onBilledAttempt?.();
   const { bytes, contentType } = await generateImage(description, imageRatio(project, scene));
   const storagePath = insertPath(project.id, scene, contentType);
-  return attachInsert(uid, project, scene, { storagePath, contentType, sizeBytes: bytes.length }, () =>
+  return attachInsert(uid, project, scene, { storagePath, contentType, sizeBytes: bytes.length, source: "generated" }, () =>
     adminBucket()
       .file(storagePath)
       .save(bytes, { resumable: false, contentType, metadata: { cacheControl: "private, max-age=0" } }),

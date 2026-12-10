@@ -37,6 +37,7 @@ describe("contrat serveur MCP", () => {
     }
     assert.doesNotMatch(server, /delete_project|delete_folder/);
     assert.doesNotMatch(write, /deleteProject|deleteFolder|deleteProjects/);
+    assert.doesNotMatch(server, /mcp-execute/);
   });
 
   it("n'importe aucun fournisseur payant", () => {
@@ -89,8 +90,8 @@ describe("contrat serveur MCP", () => {
 
   it("n'accorde write au jeton principal que via VOX_MCP_SCOPES", () => {
     assert.match(auth, /looksLikeWriteMcpToken/);
-    assert.match(auth, /parseMcpScopes\(process\.env\.VOX_MCP_SCOPES\)/);
-    assert.match(auth, /READ_WRITE_SCOPES/);
+    assert.match(auth, /scopesForStaticGrant\("write", process\.env\.VOX_MCP_SCOPES\)/);
+    assert.match(auth, /scopesForStaticGrant\("read", process\.env\.VOX_MCP_SCOPES\)/);
     assert.doesNotMatch(auth, /mcpAndRestSecretsConflict\(primary, write\)/);
     assert.match(auth, /mcpRevokedFlag\(process\.env\.VOX_MCP_REVOKED\)/);
     assert.match(auth, /resolveOauthIdentity/);
@@ -124,6 +125,22 @@ describe("contrat serveur MCP", () => {
     assert.match(budget, /authorized: false/);
     assert.doesNotMatch(server, /authorize_project_budget|grant_project_budget/);
     assert.match(server, /nouveau budget total souhaité/);
+  });
+
+  it("raccorde les routes payantes Studio au même moteur de réserve", () => {
+    const voice = readFileSync(new URL("../app/api/projects/[id]/voice/route.ts", import.meta.url), "utf8");
+    const video = readFileSync(new URL("../app/api/projects/[id]/video/route.ts", import.meta.url), "utf8");
+    const script = readFileSync(new URL("../app/api/projects/[id]/script/route.ts", import.meta.url), "utf8");
+    const adjust = readFileSync(new URL("../app/api/projects/[id]/script/adjust/route.ts", import.meta.url), "utf8");
+    const inserts = readFileSync(new URL("../app/api/projects/[id]/inserts/[scene]/generate/route.ts", import.meta.url), "utf8");
+    const render = readFileSync(new URL("../app/api/projects/[id]/render/route.ts", import.meta.url), "utf8");
+    const fal = readFileSync(new URL("../app/api/webhooks/fal/route.ts", import.meta.url), "utf8");
+    for (const source of [voice, video, script, adjust, inserts, render]) {
+      assert.match(source, /runStudioPaid/);
+    }
+    assert.match(adjust, /operation: "adjust_script"/);
+    assert.match(fal, /settleAvatarSpend/);
+    assert.match(video, /settleMode: "deferred"/);
   });
 
   it("compare updatedAt dans la transaction Firestore", () => {

@@ -1,11 +1,13 @@
 // Appels du navigateur vers l'API des images insérées. Aucun secret : la session passe par le cookie httpOnly,
 // et l'envoi du fichier utilise une URL signée temporaire fournie par le serveur.
+import { SPEND_MESSAGES } from "@/features/budget/spend-messages";
 import { detectInsertType, INSERT_MAX_BYTES, INSERT_SNIFF_BYTES, type InsertType, type InsertView } from "./inserts";
 
 export type InsertsResult = { ok: true; inserts: InsertView[] } | { ok: false; error: string };
 
 /** Messages affichés pour chaque code d'erreur. */
 const INSERT_ERRORS: Record<string, string> = {
+  ...SPEND_MESSAGES,
   not_found: "Cette image ou ce projet n'existe plus. Recharge la page.",
   image_too_large: "L'image dépasse 10 Mo. Choisis une image plus légère (un JPEG ou un WebP, par exemple).",
   image_invalid: "L'image doit être un fichier PNG, JPEG ou WebP.",

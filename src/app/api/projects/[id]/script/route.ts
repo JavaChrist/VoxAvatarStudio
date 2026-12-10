@@ -3,7 +3,10 @@ import { errorCode } from "@/server/firebase-admin";
 import { toScene, totals, validateScriptEdit, type Script } from "@/features/projects/script";
 import { voiceText } from "@/features/projects/voice";
 import { commitOwnedProject, getProject, saveScript, updateScript } from "@/server/projects";
+import { conservativeScriptHoldUsd, estimateScriptCostUsd } from "@/features/projects/pricing";
+import { usdToMicros } from "@/features/budget/money";
 import { SCRIPT_ERROR_STATUS, ScriptGenerationError, generateScript, targetSecondsOf } from "@/server/script-generation";
+import { runStudioPaid, SpendBusyError, spendErrorResponse } from "@/server/spend";
 import { isScriptBusy, withScriptLock } from "@/server/script-lock";
 import { getSessionUser } from "@/server/session";
 
@@ -25,11 +28,36 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
     return Response.json({ error: "server_error" }, { status: 500 });
   }
   if (!project) return Response.json({ error: "not_found" }, { status: 404 });
+  const estimateMicros = usdToMicros(conservativeScriptHoldUsd() * 2);
+  if (estimateMicros == null || estimateMicros <= 0) {
+    return Response.json({ error: "invalid_amount" }, { status: 400 });
+  }
+
   try {
-    const locked = await withScriptLock(id, async () => saveScript(id, await generateScript(project)));
-    if (!locked) return Response.json({ error: "in_progress" }, { status: 409 });
-    return Response.json({ project: locked.value });
+    const paid = await runStudioPaid({
+      uid: user.uid,
+      projectId: id,
+      operation: "generate_script",
+      estimateMicros,
+      actor: { type: "session", id: user.uid },
+      submit: async ({ markSubmitted }) => {
+        const locked = await withScriptLock(id, async () => saveScript(id, await generateScript(project, { onBilledAttempt: markSubmitted })));
+        if (!locked) throw new SpendBusyError();
+        return locked.value;
+      },
+      actualMicros: (saved) => {
+        const usage = saved.script?.usage;
+        if (!usage) return null;
+        return usdToMicros(estimateScriptCostUsd(usage.inputTokens, usage.outputTokens));
+      },
+    });
+    if (!paid.ok) {
+      const mapped = spendErrorResponse(paid.error);
+      return Response.json({ error: paid.error }, { status: mapped.status });
+    }
+    return Response.json({ project: paid.result, holdId: paid.holdId });
   } catch (error) {
+    if (error instanceof SpendBusyError) return Response.json({ error: "in_progress" }, { status: 409 });
     if (error instanceof ScriptGenerationError) {
       console.error("[script] generation failed", error.code, error.message);
       return Response.json({ error: error.code }, { status: SCRIPT_ERROR_STATUS[error.code] });

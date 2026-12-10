@@ -4,6 +4,7 @@ import { snapshotOf, emptyEnvelope } from "@/features/budget/engine";
 import {
   applyLedgerPrecedence,
   compactExpenseArchive,
+  ledgerToExpenseLine,
   summarizeProjectExpenses,
   summaryFromArchive,
   toExpenseSource,
@@ -11,6 +12,7 @@ import {
   type ExpenseLine,
   type ProjectExpenseSummary,
 } from "@/features/budget/history";
+import { listProjectExpenses } from "./budget";
 import type { Project } from "@/features/projects/schema";
 import type { ProjectCard } from "@/features/projects/library";
 import { listFolders } from "./folders";
@@ -127,9 +129,22 @@ export async function listExpenseDashboard(uid: string) {
       envelope: presentBudget(snapshot, doc.id, archive.topic),
     });
   }
+  const ledgerByProject = new Map<string, ExpenseLine[]>();
+  await Promise.all(
+    projects.map(async (project) => {
+      const entries = await listProjectExpenses(uid, project.id, 100);
+      ledgerByProject.set(
+        project.id,
+        (entries ?? []).flatMap((entry) => {
+          const mapped = ledgerToExpenseLine(project.id, entry);
+          return mapped ? [mapped] : [];
+        }),
+      );
+    }),
+  );
   const liveRows = projects.map((project) => {
     const reconstructed = summarizeProjectExpenses(toExpenseSource(project), clearedAt.get(project.id));
-    const ledgerLines: ExpenseLine[] = [];
+    const ledgerLines = ledgerByProject.get(project.id) ?? [];
     const lines = applyLedgerPrecedence(reconstructed.lines, ledgerLines, clearedAt.get(project.id));
     const summary: ProjectExpenseSummary = {
       ...reconstructed,

@@ -28,6 +28,22 @@ export const RENDER_EXPORT_COST_USD = 0;
 /** Assemblage timeline côté Studio (pas un appel fournisseur). 0 USD. */
 export const MONTAGE_COMPOSE_COST_USD = 0;
 
+/** platform.claude.com models/sonnet-5-5, 9 déc. 2026. */
+export const CLAUDE_IN_PER_MTOK_USD = 2;
+export const CLAUDE_OUT_PER_MTOK_USD = 10;
+
+/** Réserve conservative avant l'appel : max_tokens 8000 + entrée haute. */
+export const SCRIPT_HOLD_INPUT_TOKENS = 8_000;
+export const SCRIPT_HOLD_OUTPUT_TOKENS = 8_000;
+
+/** Marge de réservation Kling par défaut (10 %), si l'enveloppe n'en impose pas une plus haute. */
+export const KLING_DEFAULT_HOLD_MARGIN_BPS = 1000;
+
+export const estimateScriptCostUsd = (inputTokens: number, outputTokens: number) =>
+  (inputTokens / 1_000_000) * CLAUDE_IN_PER_MTOK_USD + (outputTokens / 1_000_000) * CLAUDE_OUT_PER_MTOK_USD;
+
+export const conservativeScriptHoldUsd = () => estimateScriptCostUsd(SCRIPT_HOLD_INPUT_TOKENS, SCRIPT_HOLD_OUTPUT_TOKENS);
+
 export const avatarCostUsd = (videoSeconds: number) => videoSeconds * AVATAR_PRICE_PER_SECOND_USD;
 
 /** Estimation avant génération : durée de la voix plus la fin silencieuse facturée. */
@@ -41,3 +57,8 @@ export const estimateInsertCostUsd = (imageCount: number) => imageCount * GENERA
 export const estimateExportCostUsd = () => RENDER_EXPORT_COST_USD;
 
 export const estimateMontageCostUsd = () => MONTAGE_COMPOSE_COST_USD;
+
+/** Vrai seulement si estimateExportCostUsd > 0 (hébergement payant). */
+export function exportIsMetered(): boolean {
+  return estimateExportCostUsd() > 0;
+}

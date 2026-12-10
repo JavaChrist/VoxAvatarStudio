@@ -146,7 +146,10 @@ export async function voiceUrl(voice: Voice): Promise<{ url: string; expiresAt: 
  * Génère la voix du script (un appel facturé), puis enregistre le MP3 et l'alignement dans Storage, en privé.
  * Le propriétaire du projet doit avoir été vérifié par getProject.
  */
-export async function generateVoice(project: Project): Promise<Voice> {
+export async function generateVoice(
+  project: Project,
+  hooks?: { onBilledAttempt?: () => void },
+): Promise<Voice> {
   const script = project.script;
   if (!script || script.scenes.length === 0) throw new VoiceGenerationError("script_missing", "pas de script");
   const text = voiceText(script);
@@ -154,6 +157,7 @@ export async function generateVoice(project: Project): Promise<Voice> {
     throw new VoiceGenerationError("text_too_long", `${text.length} caractères`);
   }
 
+  hooks?.onBilledAttempt?.();
   const { audio, alignment } = await requestSpeech(text);
   const durationSeconds = round(Math.max(...alignment.character_end_times_seconds));
   console.info("[voice] usage", { model: VOICE_MODEL, characters: text.length, seconds: durationSeconds, bytes: audio.length });

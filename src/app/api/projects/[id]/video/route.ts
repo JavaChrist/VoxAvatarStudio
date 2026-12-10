@@ -7,6 +7,9 @@ import { readAnimationPrompt } from "@/features/projects/animation";
 import { getProject, saveAnimationPrompt, saveAvatar, updateAvatar } from "@/server/projects";
 import { isVoiceBusy, withVideoLock } from "@/server/script-lock";
 import { getSessionUser } from "@/server/session";
+import { estimateAvatarCostUsd } from "@/features/projects/pricing";
+import { usdToMicros } from "@/features/budget/money";
+import { runStudioPaid, settleAvatarSpend, SpendBusyError, spendErrorResponse } from "@/server/spend";
 import { AVATAR_ERROR_STATUS, AvatarGenerationError, avatarUrl, refreshAvatar, startAvatar } from "@/server/video";
 
 // Le suivi peut copier une vidéo de 90 s (environ 90 Mo) de fal vers Storage ; le lancement est quasi immédiat.
@@ -67,11 +70,36 @@ export async function POST(request: Request, { params }: Context) {
   if (isVoiceStale(project.voice, project.script)) return Response.json({ error: "voice_stale" }, { status: 409 });
   if (isVoiceBusy(id)) return Response.json({ error: "in_progress" }, { status: 409 });
 
+  const estimateMicros = usdToMicros(estimateAvatarCostUsd(project.voice.durationSeconds));
+  if (estimateMicros == null || estimateMicros <= 0) {
+    return Response.json({ error: "invalid_amount" }, { status: 400 });
+  }
+
   try {
-    const locked = await withVideoLock(id, async () => saveAvatar(id, await startAvatar(project, format)));
-    if (!locked) return Response.json({ error: "in_progress" }, { status: 409 });
-    return Response.json({ project: locked.value }, { headers: NO_STORE });
+    const paid = await runStudioPaid({
+      uid: user.uid,
+      projectId: id,
+      operation: `generate_avatar_video:${format}`,
+      estimateMicros,
+      actor: { type: "session", id: user.uid },
+      settleMode: "deferred",
+      submit: async ({ markSubmitted, holdId }) => {
+        const locked = await withVideoLock(id, async () => {
+          const video = await startAvatar(project, format, { onBilledAttempt: markSubmitted });
+          return saveAvatar(id, { ...video, holdId });
+        });
+        if (!locked) throw new SpendBusyError();
+        return locked.value;
+      },
+      actualMicros: () => null,
+    });
+    if (!paid.ok) {
+      const mapped = spendErrorResponse(paid.error);
+      return Response.json({ error: paid.error }, { status: mapped.status });
+    }
+    return Response.json({ project: paid.result, holdId: paid.holdId }, { headers: NO_STORE });
   } catch (error) {
+    if (error instanceof SpendBusyError) return Response.json({ error: "in_progress" }, { status: 409 });
     if (error instanceof AvatarGenerationError) {
       console.error("[video] start failed", error.code, error.message);
       return Response.json({ error: error.code }, { status: AVATAR_ERROR_STATUS[error.code] });
@@ -104,6 +132,7 @@ export async function GET(_request: Request, { params }: Context) {
           const updated = await refreshAvatar(id, video);
           if (!updated) continue;
           await updateAvatar(id, updated);
+          await settleAvatarSpend(id, updated);
           changed = true;
         }
         // Relu : le webhook de fal a pu écrire pendant ce suivi.

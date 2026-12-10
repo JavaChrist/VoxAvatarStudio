@@ -6,6 +6,7 @@ import {
   archiveHasMediaPaths,
   classifyAvatarCost,
   collectProjectExpenses,
+  ledgerToExpenseLine,
   compactExpenseArchive,
   expenseYears,
   folderExpenseTotals,
@@ -66,6 +67,25 @@ describe("récupération historique", () => {
     assert.equal(lines.find((item) => item.operation === "generate_inserts")?.chargeKind, "unknown");
     assert.equal(lines.find((item) => item.operation === "start_export")?.chargeKind, "zero");
     assert.equal(lines.find((item) => item.operation === "start_export")?.micros, 0);
+  });
+
+  it("impute script et inserts générés, et met les imports à zéro", () => {
+    const lines = collectProjectExpenses({
+      id: "p2",
+      topic: "Démo",
+      createdAt: "2024-01-01T00:00:00.000Z",
+      script: { generatedAt: "2024-01-02T00:00:00.000Z", usage: { inputTokens: 1000, outputTokens: 500 } },
+      voice: null,
+      avatars: {},
+      inserts: {
+        "0": { uploadedAt: "2024-01-04T00:00:00.000Z", source: "generated" },
+        "1": { uploadedAt: "2024-01-04T00:01:00.000Z", source: "upload" },
+      },
+      renderLibrary: [],
+    });
+    assert.equal(lines.find((item) => item.operation === "generate_script")?.chargeKind, "computed");
+    assert.equal(lines.find((item) => item.label?.includes("générée"))?.chargeKind, "computed");
+    assert.equal(lines.find((item) => item.label?.includes("importée"))?.chargeKind, "zero");
   });
 
   it("totalise par dossier sans seconde arborescence", () => {
@@ -167,5 +187,46 @@ describe("récupération historique", () => {
     const reconstructed = collectProjectExpenses(source);
     const resurrected = applyLedgerPrecedence(reconstructed, reconstructed, clearedAt);
     assert.equal(resurrected.length, 0);
+  });
+
+  it("ne laisse pas un settle 9:16 masquer un avatar 4:5, et ignore grants", () => {
+    const source = {
+      id: "p1",
+      topic: "Démo",
+      createdAt: "2024-01-01T00:00:00.000Z",
+      script: null,
+      voice: null,
+      avatars: {
+        "9:16": avatar({ holdId: "h-wide" }),
+        "4:5": avatar({ format: "4:5", submittedAt: "2025-06-02T00:00:00.000Z", completedAt: "2025-06-02T00:10:00.000Z" }),
+      },
+      inserts: {},
+      renderLibrary: [],
+    };
+    const reconstructed = collectProjectExpenses(source);
+    const settle = ledgerToExpenseLine("p1", {
+      id: "l1",
+      kind: "settle",
+      amountMicros: usdToMicros(1.15) ?? 0,
+      reason: "generate_avatar_video:9:16",
+      holdId: "h-wide",
+      actorType: "system",
+      actorId: "avatar-complete",
+      at: "2025-06-01T00:10:00.000Z",
+    });
+    const grant = ledgerToExpenseLine("p1", {
+      id: "l2",
+      kind: "grant",
+      amountMicros: usdToMicros(18) ?? 0,
+      reason: "authorize",
+      actorType: "session",
+      actorId: "grantor",
+      at: "2025-06-01T00:00:00.000Z",
+    });
+    assert.equal(grant, null);
+    assert.ok(settle);
+    const merged = applyLedgerPrecedence(reconstructed, settle ? [settle] : []);
+    assert.equal(merged.filter((item) => item.operation === "generate_avatar_video").length, 2);
+    assert.equal(merged.filter((item) => item.holdId === "h-wide").length, 1);
   });
 });

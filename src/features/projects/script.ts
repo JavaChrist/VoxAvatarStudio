@@ -41,6 +41,8 @@ export interface Script {
   editedAt?: string;
   /** Date du dernier ajustement automatique de la durée par Claude. */
   adjustedAt?: string;
+  /** Tokens réellement consommés (generate + adjust). Absents sur les scripts d'avant 01D.2. */
+  usage?: { inputTokens: number; outputTokens: number };
 }
 
 /** Mots prononcés : on ignore la ponctuation isolée (« : », « — », « ! »). */

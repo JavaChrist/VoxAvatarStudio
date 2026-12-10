@@ -166,7 +166,9 @@ export function presentExports(project: Project) {
   return { library, transparent };
 }
 
-export function presentGenerationStatus(project: Project, kind: "script" | "voice" | "avatar" | "render" | "all") {
+export type GenerationStatusKind = "script" | "voice" | "avatar" | "render" | "inserts" | "all";
+
+export function presentGenerationStatus(project: Project, kind: GenerationStatusKind = "all") {
   const script = project.script ? "ready" : "absent";
   const voice = !project.voice ? "absent" : project.script && isVoiceStale(project.voice, project.script) ? "stale" : "ready";
   const avatarStates = Object.values(project.avatars).map((video) => video?.state ?? "absent");
@@ -185,9 +187,14 @@ export function presentGenerationStatus(project: Project, kind: "script" | "voic
       : renderStates.some((state) => state === "done")
         ? "ready"
         : "absent";
-  const all = { script, voice, avatar, render };
+  const inserts = Object.keys(project.inserts).length > 0 ? "ready" : "absent";
+  const holds = Object.values(project.avatars)
+    .filter((video): video is NonNullable<typeof video> => Boolean(video?.holdId))
+    .map((video) => ({ kind: "avatar" as const, format: video.format, holdId: video.holdId, state: video.state }));
+  const all = { script, voice, avatar, render, inserts, holds };
   if (kind === "all") return all;
-  return { [kind]: all[kind] };
+  if (kind === "inserts") return { inserts, holds };
+  return { [kind]: all[kind], holds: kind === "avatar" ? holds : [] };
 }
 
 export function presentCapabilities(project: Project) {

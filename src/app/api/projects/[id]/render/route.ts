@@ -6,6 +6,9 @@ import { deleteStoredRender, getProject, saveRender } from "@/server/projects";
 import { RENDER_ERROR_STATUS, RenderError, refreshRender, renderUrls, startRender } from "@/server/render";
 import { isVideoBusy, isVoiceBusy, withRenderLock } from "@/server/script-lock";
 import { getSessionUser } from "@/server/session";
+import { estimateExportCostUsd, exportIsMetered } from "@/features/projects/pricing";
+import { usdToMicros } from "@/features/budget/money";
+import { runStudioPaid, SpendBusyError, spendErrorResponse } from "@/server/spend";
 import { getSignature } from "@/server/signatures";
 import type { Signature } from "@/features/signatures/schema";
 import type { Background } from "@/features/backgrounds/schema";
@@ -108,13 +111,33 @@ export async function POST(request: Request, { params }: Context) {
     if (!music) return Response.json({ error: "music_not_found" }, { status: 422 });
   }
 
+  const estimateUsd = estimateExportCostUsd();
+  const estimateMicros = usdToMicros(estimateUsd) ?? 0;
+
   try {
-    const locked = await withRenderLock(id, async () =>
-      saveRender(id, await startRender(project, format, signature, background, music ? { music, volume: musicVolume } : null, { mode: backdrop, color: solidColor ?? undefined })),
-    );
-    if (!locked) return Response.json({ error: "in_progress" }, { status: 409 });
-    return Response.json({ project: locked.value }, { headers: NO_STORE });
+    const paid = await runStudioPaid({
+      uid: user.uid,
+      projectId: id,
+      operation: "start_export",
+      estimateMicros,
+      actor: { type: "session", id: user.uid },
+      submit: async ({ markSubmitted }) => {
+        if (exportIsMetered()) markSubmitted();
+        const locked = await withRenderLock(id, async () =>
+          saveRender(id, await startRender(project, format, signature, background, music ? { music, volume: musicVolume } : null, { mode: backdrop, color: solidColor ?? undefined })),
+        );
+        if (!locked) throw new SpendBusyError();
+        return locked.value;
+      },
+      actualMicros: () => estimateMicros,
+    });
+    if (!paid.ok) {
+      const mapped = spendErrorResponse(paid.error);
+      return Response.json({ error: paid.error }, { status: mapped.status });
+    }
+    return Response.json({ project: paid.result, holdId: paid.holdId }, { headers: NO_STORE });
   } catch (error) {
+    if (error instanceof SpendBusyError) return Response.json({ error: "in_progress" }, { status: 409 });
     if (error instanceof RenderError) {
       console.error("[render] start failed", error.code, error.message);
       return Response.json({ error: error.code }, { status: RENDER_ERROR_STATUS[error.code] });

@@ -6,6 +6,9 @@ import { getProject, saveVoice } from "@/server/projects";
 import { isRenderBusy, isScriptBusy, isVideoBusy, withVoiceLock } from "@/server/script-lock";
 import { getSessionUser } from "@/server/session";
 import { VOICE_ERROR_STATUS, VoiceGenerationError, generateVoice, voiceUrl } from "@/server/voice";
+import { runStudioPaid, SpendBusyError, spendErrorResponse } from "@/server/spend";
+import { estimateVoiceCostUsd, voiceText } from "@/features/projects/voice";
+import { usdToMicros } from "@/features/budget/money";
 
 // La synthèse d'une minute de voix prend en général moins de 30 s ; le délai d'ElevenLabs est borné à 90 s.
 export const maxDuration = 120;
@@ -39,12 +42,34 @@ export async function POST(_request: Request, { params }: Context) {
     return Response.json({ error: "render_in_progress" }, { status: 409 });
   }
 
+  const characters = voiceText(project.script).length;
+  const estimateMicros = usdToMicros(estimateVoiceCostUsd(characters));
+  if (estimateMicros == null || estimateMicros <= 0) {
+    return Response.json({ error: "invalid_amount" }, { status: 400 });
+  }
+
   try {
-    const locked = await withVoiceLock(id, async () => saveVoice(id, await generateVoice(project)));
-    if (!locked) return Response.json({ error: "in_progress" }, { status: 409 });
-    const saved = locked.value;
-    return Response.json({ project: saved, audio: saved.voice ? await voiceUrl(saved.voice) : null });
+    const paid = await runStudioPaid({
+      uid: user.uid,
+      projectId: id,
+      operation: "generate_voice",
+      estimateMicros,
+      actor: { type: "session", id: user.uid },
+      submit: async ({ markSubmitted }) => {
+        const locked = await withVoiceLock(id, async () => saveVoice(id, await generateVoice(project, { onBilledAttempt: markSubmitted })));
+        if (!locked) throw new SpendBusyError();
+        return locked.value;
+      },
+      actualMicros: (saved) => usdToMicros(estimateVoiceCostUsd(saved.voice?.characters ?? characters)) ?? estimateMicros,
+    });
+    if (!paid.ok) {
+      const mapped = spendErrorResponse(paid.error);
+      return Response.json({ error: paid.error }, { status: mapped.status });
+    }
+    const saved = paid.result;
+    return Response.json({ project: saved, audio: saved.voice ? await voiceUrl(saved.voice) : null, holdId: paid.holdId });
   } catch (error) {
+    if (error instanceof SpendBusyError) return Response.json({ error: "in_progress" }, { status: 409 });
     if (error instanceof VoiceGenerationError) {
       console.error("[voice] generation failed", error.code, error.message);
       return Response.json({ error: error.code }, { status: VOICE_ERROR_STATUS[error.code] });

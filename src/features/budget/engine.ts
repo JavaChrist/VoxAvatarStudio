@@ -112,11 +112,12 @@ export function holdAmount(estimate: UsdMicros, holdMarginBps: number): UsdMicro
 export function reserveHold(
   envelope: Envelope,
   holds: readonly BudgetHold[],
-  input: { id: string; operation: string; estimateMicros: UsdMicros; clientOperationId: string },
+  input: { id: string; operation: string; estimateMicros: UsdMicros; clientOperationId: string; holdMarginBps?: number },
 ): EngineResult<{ envelope: Envelope; hold: BudgetHold; replay: boolean }> {
+  const marginBps = Number.isInteger(input.holdMarginBps) ? input.holdMarginBps! : envelope.holdMarginBps;
   const existing = holds.find((hold) => hold.clientOperationId === input.clientOperationId);
   if (existing) {
-    if (existing.estimatedMicros !== holdAmount(input.estimateMicros, envelope.holdMarginBps) || existing.operation !== input.operation) {
+    if (existing.estimatedMicros !== holdAmount(input.estimateMicros, marginBps) || existing.operation !== input.operation) {
       return { ok: false, error: "ambiguous" };
     }
     return { ok: true, envelope, hold: existing, replay: true };
@@ -128,7 +129,7 @@ export function reserveHold(
   if (status === "suspended") return { ok: false, error: "suspended" };
   if (status === "overdrawn") return { ok: false, error: "overdrawn" };
   if (status === "exhausted") return { ok: false, error: "exhausted" };
-  const reserved = holdAmount(input.estimateMicros, envelope.holdMarginBps);
+  const reserved = holdAmount(input.estimateMicros, marginBps);
   if (availableMicros(envelope) < reserved) return { ok: false, error: "insufficient" };
   const hold: BudgetHold = {
     id: input.id,

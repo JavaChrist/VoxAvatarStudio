@@ -35,10 +35,12 @@ import { SIGNATURE_SECONDS, type SignatureView } from "@/features/signatures/sch
 import { buttonPrimary, buttonSecondary } from "@/ui/buttons";
 import { quietPlayer } from "@/ui/media";
 import { useModal } from "@/ui/modal/ModalProvider";
+import { SPEND_MESSAGES } from "@/features/budget/spend-messages";
 import { Select } from "@/ui/Select";
 
 /** Messages affichés pour chaque code d'erreur renvoyé par l'API. */
 const RENDER_ERRORS: Record<string, string> = {
+  ...SPEND_MESSAGES,
   not_configured: "Le jeton GitHub du rendu n'est pas configuré sur le serveur (GITHUB_RENDER_TOKEN).",
   format_invalid: "Ce format n'est pas prévu pour ce projet.",
   avatar_missing: "La vidéo de Chris de ce format n'est pas encore prête.",

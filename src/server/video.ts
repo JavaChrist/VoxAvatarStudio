@@ -95,7 +95,11 @@ function webhookUrl(projectId: string, format: VideoFormat): string | undefined 
  * Ne fait qu'inscrire le travail dans la file : le résultat se récupère ensuite avec refreshAvatar.
  * Le propriétaire du projet doit avoir été vérifié par getProject ; l'appelant enregistre le résultat avec saveAvatar.
  */
-export async function startAvatar(project: Project, format: VideoFormat): Promise<AvatarVideo> {
+export async function startAvatar(
+  project: Project,
+  format: VideoFormat,
+  hooks?: { onBilledAttempt?: () => void },
+): Promise<AvatarVideo> {
   const voice = project.voice;
   if (!voice) throw new AvatarGenerationError("voice_missing", "pas de voix");
   if (!project.formats.includes(format)) throw new AvatarGenerationError("format_invalid", `format ${format} non choisi`);
@@ -130,6 +134,7 @@ export async function startAvatar(project: Project, format: VideoFormat): Promis
       webhookUrl: webhookUrl(project.id, format),
     });
     requestId = queued.request_id;
+    hooks?.onBilledAttempt?.();
   } catch (error) {
     // Le corps d'erreur fal peut citer les URL signées : on ne garde que le statut.
     const status = error instanceof ApiError ? error.status : 0;

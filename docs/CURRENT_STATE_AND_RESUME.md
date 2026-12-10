@@ -1,6 +1,6 @@
 # VoxAvatar Studio — état et reprise
 
-Dernière mise à jour : 10 décembre 2026. Développement **sur `main` uniquement**. LOT MCP 01D.1 **clôturé**. Production : `3e28e98` (`version.json` `3e28e989082d69c1a8bf402bb3c8fb3c0ff25d41`). Recette réelle Christian (Studio `/depenses`) et Léo / ChatGPT (enveloppe 16 USD, 6 mouvements). Retour arrière Production : `7b016d4`. LOT 01D.2 **non lancé** (travail local non poussé).
+Dernière mise à jour : 10 décembre 2026. Développement **sur `main` uniquement**. LOT MCP 01D.1 **clôturé**. LOT MCP 01D.2 **étape A** (moteur spend REST) livrée, `mcp.execute` inactif. Retour arrière : `cde7d40`. Recette Léo : 18 USD, 0 consommé. Étape B execute non lancée. Aucun 01E.
 
 ## Décisions retenues (LOT 00, validées par Léo, en attente de Christian)
 
@@ -262,8 +262,12 @@ Validé fonctionnellement par Christian et Léo le 10 décembre 2026, puis clôt
 
 Moteur micros USD, 27 outils MCP, grantor = `VOX_MCP_UID`. Tarifs Studio mutualisés (`pricing.ts`). Tableau `/depenses` : suivi de production (pas comptabilité) ; Christian peut effacer les dépenses d'un projet encore ouvert (`expensesClearedAt`, sans recréditer l'enveloppe). Pas de raccordement des générations. Procédure : `docs/MCP_01D1.md`.
 
-Retour arrière : redeploy Production `7b016d4`.
+Retour arrière 01D.1 : redeploy Production `7b016d4` (état avant clôture docs). Production actuelle `cde7d40`.
+
+## LOT MCP 01D.2 — raccord spend (étape A)
+
+REST Studio : `runStudioPaid` avant chaque fournisseur. `mcp.execute` préparé, non enregistré. `VOX_MCP_SCOPES` n’élargit pas le jeton lecture : execute prévu uniquement sur le jeton write + nouveaux grants OAuth. Procédure : `docs/MCP_01D2.md`. Retour arrière : `cde7d40`. Étape B (activation execute, production Inès) : Léo / Christian, pas commencée.
 
 ## Suite
 
-Recette réelle des sous-titres du Studio encore à faire. Motion Control n'est pas commencé. MCP 01D.2 **en attente du lancement officiel** (ne pas pousser le travail local).
+Recette réelle des sous-titres du Studio encore à faire. Motion Control n'est pas commencé. LOT 01E non commencé.

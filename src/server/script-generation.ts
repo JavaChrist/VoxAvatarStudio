@@ -113,7 +113,7 @@ async function requestScript(
   effort: Effort,
   timeoutMs: number,
   maxRetries: number,
-): Promise<{ title: string; scenes: Scene[]; model: string }> {
+): Promise<{ title: string; scenes: Scene[]; model: string; usage: { inputTokens: number; outputTokens: number } }> {
   let response: Anthropic.Beta.Messages.BetaMessage;
   try {
     response = await anthropic().beta.messages.create(
@@ -159,6 +159,7 @@ async function requestScript(
     // Aucun plan : chaque nouvelle scène est en « Automatique », les autres plans se choisissent à la main.
     scenes: parsed.scenes.map((scene) => toScene(scene.spokenText, scene.visualIntent)),
     model: response.model,
+    usage: { inputTokens: response.usage.input_tokens, outputTokens: response.usage.output_tokens },
   };
 }
 
@@ -167,9 +168,10 @@ export function targetSecondsOf(project: Project): number {
 }
 
 /** Appelle Claude une fois (appel facturé) et renvoie le script avec mots et durées calculés côté serveur. */
-export async function generateScript(project: Project): Promise<Script> {
+export async function generateScript(project: Project, hooks?: { onBilledAttempt?: () => void }): Promise<Script> {
   const targetSeconds = targetSecondsOf(project);
   // 2 essais de 55 s au plus : reste sous la limite de la route (maxDuration 120 s).
+  hooks?.onBilledAttempt?.();
   const result = await requestScript(userPrompt(project, targetSeconds), "medium", 55_000, 1);
   return {
     title: result.title,
@@ -178,6 +180,7 @@ export async function generateScript(project: Project): Promise<Script> {
     targetSeconds,
     model: result.model,
     generatedAt: new Date().toISOString(),
+    usage: result.usage,
   };
 }
 
@@ -211,15 +214,21 @@ function adjustPrompt(project: Project, script: Script): string {
  * Ramène la durée dans la cible (±10 %) avec au plus MAX_ADJUST_ATTEMPTS appels facturés.
  * Garde la version la plus proche de la cible ; ne fait aucun appel si le script est déjà dans la cible.
  */
-export async function adjustScript(project: Project, script: Script): Promise<{ script: Script; attempts: number }> {
+export async function adjustScript(
+  project: Project,
+  script: Script,
+  hooks?: { onBilledAttempt?: () => void },
+): Promise<{ script: Script; attempts: number }> {
   let best = script;
   let attempts = 0;
+  const usage = { inputTokens: script.usage?.inputTokens ?? 0, outputTokens: script.usage?.outputTokens ?? 0 };
   const gap = (candidate: Script) => Math.abs(candidate.estimatedSeconds - candidate.targetSeconds);
 
   while (attempts < MAX_ADJUST_ATTEMPTS && durationFit(best.estimatedSeconds, best.targetSeconds) !== "ok") {
     attempts += 1;
     let result;
     try {
+      hooks?.onBilledAttempt?.();
       // 45 s sans nouvel essai automatique : 2 appels tiennent sous la limite de la route (120 s).
       result = await requestScript(adjustPrompt(project, best), "low", 45_000, 0);
     } catch (error) {
@@ -232,6 +241,8 @@ export async function adjustScript(project: Project, script: Script): Promise<{ 
       result.scenes.length === best.scenes.length
         ? result.scenes.map((scene, index) => toScene(scene.spokenText, scene.visualIntent, best.scenes[index]?.shot))
         : result.scenes;
+    usage.inputTokens += result.usage.inputTokens;
+    usage.outputTokens += result.usage.outputTokens;
     const candidate: Script = {
       ...best,
       title: result.title,
@@ -239,6 +250,7 @@ export async function adjustScript(project: Project, script: Script): Promise<{ 
       ...totals(scenes),
       model: result.model,
       adjustedAt: new Date().toISOString(),
+      usage: { ...usage },
     };
     console.info("[script] adjust", { attempt: attempts, from: best.estimatedSeconds, to: candidate.estimatedSeconds, target: best.targetSeconds });
     if (gap(candidate) < gap(best)) best = candidate;

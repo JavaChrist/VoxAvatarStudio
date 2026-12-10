@@ -111,10 +111,10 @@ Le Bypass Preview n’est jamais copié sur Production.
 - **Variable technique :** `VOX_MCP_SCOPES`
 - **Coffre-fort :** `VOX_MCP_SCOPES`
 - **Environnement :** non posée en Production ni Preview au 9 décembre 2026 (correct pour garder le jeton principal en lecture)
-- **Fonction :** liste CSV des scopes du **seul** `VOX_MCP_TOKEN`. `mcp.execute` est ignoré. Ne pas y mettre `mcp.write` en Production sans validation Christian.
+- **Fonction :** liste CSV. **Jeton principal** (`VOX_MCP_TOKEN`) : `mcp.read` par défaut ; `mcp.write` seulement si listé ; **`mcp.execute` jamais appliqué** à ce jeton. **Jeton write** (`VOX_MCP_WRITE_TOKEN`) : toujours `mcp.read`+`mcp.write` ; `mcp.execute` ajouté seulement si cette variable contient `mcp.execute` **et** que l’enregistrement execute est autorisé en code. Ne pas y mettre `mcp.write` en Production sans validation Christian (élargirait le jeton lecture).
 - **Consommateurs :** `/api/mcp`
-- **Renouvellement :** n/a tant qu’absente
-- **Vérification :** absence → 9 outils pour `VOX_MCP_TOKEN`
+- **Renouvellement :** n/a tant qu’absente. Activation execute Grok : valeur `mcp.execute` seule (pas `mcp.write`), Production uniquement, pas de rotation de secret, redeploy.
+- **Vérification :** absence → 9 outils pour `VOX_MCP_TOKEN` ; write token 27 outils ; execute absent des deux tant que le code reste inactif.
 
 ### `VOX_MCP_REVOKED`
 

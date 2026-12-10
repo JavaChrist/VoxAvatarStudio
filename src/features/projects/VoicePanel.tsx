@@ -9,9 +9,11 @@ import { estimateVoiceCostUsd, isVoiceStale, voiceText, type Voice } from "@/fea
 import { buttonPrimary, buttonSecondary } from "@/ui/buttons";
 import { quietPlayer } from "@/ui/media";
 import { useModal } from "@/ui/modal/ModalProvider";
+import { SPEND_MESSAGES } from "@/features/budget/spend-messages";
 
 /** Messages affichés pour chaque code d'erreur renvoyé par l'API. */
 const VOICE_ERRORS: Record<string, string> = {
+  ...SPEND_MESSAGES,
   not_configured: "La clé ElevenLabs ou l'identifiant de voix n'est pas configuré sur le serveur.",
   in_progress: "Une génération est déjà en cours pour ce projet (voix ou script). Patiente quelques secondes.",
   video_in_progress: "Une vidéo utilise cette voix chez fal. Attends qu'elle soit terminée avant de régénérer la voix.",

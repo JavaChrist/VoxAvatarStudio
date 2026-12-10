@@ -41,7 +41,8 @@ const holdsCol = (projectId: string) => budgetDoc(projectId).collection("holds")
 const ledgerCol = (projectId: string) => budgetDoc(projectId).collection("ledger");
 const requestsCol = (projectId: string) => budgetDoc(projectId).collection("requests");
 
-type Actor = { type: "session" | "assistant" | "system"; id: string };
+export type BudgetActor = { type: "session" | "assistant" | "system"; id: string };
+type Actor = BudgetActor;
 
 function toIso(value: unknown) {
   if (value instanceof Timestamp) return value.toDate().toISOString();
@@ -403,11 +404,11 @@ export async function requestBudget(
   return { ok: true as const, request: readRequest(created), replay: false };
 }
 
-/** Moteur commun Studio/MCP — non branché sur les routes payantes (01D.2). */
+/** Réserve transactionnelle. holdId = sha256(uid:projectId:clientOperationId). */
 export async function reserveProjectHold(
   uid: string,
   projectId: string,
-  input: { operation: string; estimateMicros: UsdMicros; clientOperationId: string; actor: Actor },
+  input: { operation: string; estimateMicros: UsdMicros; clientOperationId: string; actor: Actor; holdMarginBps?: number },
 ) {
   const project = await ownedProjectOrNull(uid, projectId);
   if (!project) return { ok: false as const, error: "not_found" as const };
@@ -429,6 +430,7 @@ export async function reserveProjectHold(
       operation: input.operation,
       estimateMicros: input.estimateMicros,
       clientOperationId: input.clientOperationId,
+      holdMarginBps: input.holdMarginBps,
     });
     if (!result.ok) {
       outcome = { ok: false, error: result.error };
@@ -501,6 +503,12 @@ export async function settleProjectHold(
     const kind: LedgerKind =
       decision.kind === "settle" ? "settle" : decision.kind === "uncertain" ? "uncertain" : decision.kind === "impute" ? "regularize" : "release";
     transaction.set(ledgerCol(projectId).doc(), ledgerPayload(uid, projectId, kind, applied.hold.actualMicros ?? applied.hold.estimatedMicros, reason, actor, holdId));
+    if (decision.kind === "uncertain") {
+      transaction.set(envelopeRef, { billingUnknownCount: FieldValue.increment(1) }, { merge: true });
+    }
+    if (decision.kind === "impute" || decision.kind === "regularize-release") {
+      transaction.set(envelopeRef, { billingUnknownCount: FieldValue.increment(-1) }, { merge: true });
+    }
     outcome = { ok: true };
   });
   return outcome;

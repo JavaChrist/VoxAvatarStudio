@@ -3,6 +3,7 @@ import { isAvatarPending, type AvatarVideo } from "@/features/projects/video";
 import { isFromFal } from "@/server/fal-webhook";
 import { errorCode } from "@/server/firebase-admin";
 import { getAvatar, updateAvatar } from "@/server/projects";
+import { settleAvatarSpend } from "@/server/spend";
 import { applyFalCall, refreshAvatar, type FalCall } from "@/server/video";
 
 // Appelée par fal quand une vidéo est terminée. Publique (hors proxy, sans session) : seuls les appels signés par fal
@@ -18,7 +19,10 @@ const reply = (status: number, body: Record<string, unknown>) => Response.json(b
 async function collect(projectId: string, video: AvatarVideo) {
   try {
     const updated = await refreshAvatar(projectId, video);
-    if (updated) await updateAvatar(projectId, updated);
+    if (updated) {
+      await updateAvatar(projectId, updated);
+      await settleAvatarSpend(projectId, updated);
+    }
   } catch (error) {
     console.error("[fal-webhook] collect failed", errorCode(error));
   }
@@ -43,6 +47,7 @@ export async function POST(request: Request) {
     const next = video && applyFalCall(video, call);
     if (!next) return reply(200, { ignored: true });
     const saved = next === video ? video : await updateAvatar(projectId, next);
+    if (saved) await settleAvatarSpend(projectId, saved);
     console.info("[fal-webhook] received", { requestId: next.requestId, status: call.status, saved: saved !== null });
     if (saved && isAvatarPending(saved)) after(() => collect(projectId, saved));
     return reply(200, { received: true });

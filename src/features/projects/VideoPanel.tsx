@@ -26,9 +26,11 @@ import { inputClass } from "@/ui/fields";
 import { Select } from "@/ui/Select";
 import { quietPlayer } from "@/ui/media";
 import { useModal } from "@/ui/modal/ModalProvider";
+import { SPEND_MESSAGES } from "@/features/budget/spend-messages";
 
 /** Messages affichés pour chaque code d'erreur renvoyé par l'API. */
 const VIDEO_ERRORS: Record<string, string> = {
+  ...SPEND_MESSAGES,
   not_configured: "La clé fal.ai n'est pas configurée sur le serveur.",
   format_invalid: "Ce format n'est pas prévu pour ce projet.",
   voice_missing: "Ce projet n'a pas encore de voix. Génère-la d'abord.",

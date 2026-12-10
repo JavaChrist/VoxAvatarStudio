@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { hasMcpWrite, parseMcpScopes, READ_ONLY_SCOPES, READ_WRITE_SCOPES } from "./scopes.ts";
+import {
+  hasMcpExecute,
+  hasMcpWrite,
+  mcpExecuteRegistrationAllowed,
+  parseMcpScopes,
+  READ_ONLY_SCOPES,
+  READ_WRITE_SCOPES,
+  scopesForStaticGrant,
+} from "./scopes.ts";
+import { parseRequestedOAuthScopes } from "./oauth/tokens.ts";
+import { MCP_SCOPE } from "./tools.ts";
 import { clientOperationId, isVersionConflict } from "./concurrency.ts";
 
 describe("scopes MCP", () => {
@@ -18,6 +28,14 @@ describe("scopes MCP", () => {
   it("ignore mcp.execute", () => {
     assert.equal(parseMcpScopes("mcp.read,mcp.write,mcp.execute").includes("mcp.execute" as never), false);
     assert.deepEqual(parseMcpScopes("mcp.execute"), READ_ONLY_SCOPES);
+    assert.equal(hasMcpExecute(parseMcpScopes("mcp.read,mcp.write,mcp.execute")), false);
+    assert.equal(hasMcpExecute(), false);
+    assert.equal(mcpExecuteRegistrationAllowed(), false);
+    assert.equal(parseRequestedOAuthScopes("mcp.read mcp.write mcp.execute"), null);
+    assert.deepEqual(parseRequestedOAuthScopes(null), [MCP_SCOPE.read, MCP_SCOPE.write]);
+    assert.equal(scopesForStaticGrant("read", "mcp.read,mcp.write,mcp.execute").includes(MCP_SCOPE.execute), false);
+    assert.deepEqual(scopesForStaticGrant("write", "mcp.execute"), READ_WRITE_SCOPES);
+    assert.equal(scopesForStaticGrant("write", "mcp.execute").includes(MCP_SCOPE.execute), false);
   });
 
   it("refuse write tant que le scope n'est pas explicite", () => {

@@ -1,4 +1,4 @@
-import { parseMcpScopes } from "../scopes.ts";
+import { mcpExecuteRegistrationAllowed, parseMcpScopes } from "../scopes.ts";
 import { MCP_SCOPE, type McpScope } from "../tools.ts";
 import { ACCESS_TTL_S, CLIENT_TTL_S, CODE_TTL_S, REFRESH_TTL_S } from "./config.ts";
 import { signHs256Jwt, verifyHs256Jwt } from "./crypto.ts";
@@ -7,7 +7,7 @@ export function parseRequestedOAuthScopes(raw: string | null): McpScope[] | null
   const text = raw?.trim() ?? "";
   if (!text) return [MCP_SCOPE.read, MCP_SCOPE.write];
   const tokens = text.split(/[,\s]+/).filter(Boolean);
-  if (tokens.includes(MCP_SCOPE.execute)) return null;
+  if (tokens.includes(MCP_SCOPE.execute) && !mcpExecuteRegistrationAllowed()) return null;
   const known = new Set<string>(Object.values(MCP_SCOPE));
   const unknown = tokens.filter((token) => !known.has(token) && token !== "offline_access" && token !== "openid");
   if (unknown.length > 0) return null;

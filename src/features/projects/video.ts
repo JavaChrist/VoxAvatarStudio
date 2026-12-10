@@ -66,6 +66,8 @@ export interface AvatarVideo {
   animationPrompt?: string;
   /** Présente seulement entre l'annonce de fal et la fin de la copie. */
   falOutput?: FalOutput;
+  /** Hold 01D.2. Absent sur les vidéos d'avant le raccord. */
+  holdId?: string;
 }
 
 /** Une entrée par format déjà lancé. */

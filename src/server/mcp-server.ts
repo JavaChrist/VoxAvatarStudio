@@ -130,12 +130,12 @@ function registerRead(server: ToolHost) {
       "get_generation_status",
       {
         title: "Statut des générations",
-        description: "script, voix, avatar, rendu : absent, pending, ready, error ou stale.",
+        description: "script, voix, avatar, inserts, rendu : absent, pending, ready, error ou stale. Holds avatar si présents.",
         annotations: MCP_READ_ANNOTATIONS,
         _meta: { securitySchemes: MCP_READ_SECURITY },
         inputSchema: z.object({
           projectId,
-          kind: z.enum(["script", "voice", "avatar", "render", "all"]).optional(),
+          kind: z.enum(["script", "voice", "avatar", "render", "inserts", "all"]).optional(),
         }),
       },
       async (args: never) => toolGetGenerationStatus(args),

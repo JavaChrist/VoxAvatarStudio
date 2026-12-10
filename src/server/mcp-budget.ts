@@ -58,7 +58,7 @@ export async function toolEstimateOperationCost(input: {
   return json({
     projectId: input.projectId,
     ...estimated,
-    note: "Coût estimé, pas un montant facturé. Aucun appel fournisseur. La réserve d'opération (holdMarginBps) n'est pas cette estimation. Imputation réelle : lot 01D.2.",
+    note: "Coût estimé, pas un montant facturé. Aucun appel fournisseur. La réserve Studio REST utilise holdMarginBps (Kling 10 % par défaut). mcp.execute reste inactif.",
   });
 }
 
@@ -87,7 +87,7 @@ export async function toolEstimateProjectCost(input: {
     projectId: input.projectId,
     ...forecast,
     holdMarginBps: owned.snapshot.holdMarginBps,
-    note: "Lignes en coût estimé, pas facturé. Marge prévisionnelle = recommendedEnvelope. Réserve = holdMarginBps (01D.2). Montage et export peuvent valoir 0 USD.",
+    note: "Lignes en coût estimé, pas facturé. Marge prévisionnelle 20 % = recommendedEnvelope. Réserve Kling 10 % par défaut. Montage et export 0 USD tant que l'hébergement reste public. mcp.execute inactif.",
   });
 }
 

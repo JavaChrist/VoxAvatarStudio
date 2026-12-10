@@ -19,6 +19,7 @@ import { buttonPrimary, buttonSecondary } from "@/ui/buttons";
 import { fieldErrorClass, inputClass, textareaClass } from "@/ui/fields";
 import { useModal } from "@/ui/modal/ModalProvider";
 import { Select } from "@/ui/Select";
+import { SPEND_MESSAGES } from "@/features/budget/spend-messages";
 
 interface DraftScene {
   key: number;
@@ -41,6 +42,7 @@ const nextKey = () => ++keySeq;
 
 /** Messages affichés pour chaque code d'erreur renvoyé par l'API. */
 const GENERATE_ERRORS: Record<string, string> = {
+  ...SPEND_MESSAGES,
   not_configured: "La clé Anthropic n'est pas configurée sur le serveur.",
   in_progress: "Une génération est déjà en cours pour ce projet. Patiente quelques secondes.",
   script_refused: "Claude a refusé d'écrire ce script. Reformule le sujet ou les notes.",

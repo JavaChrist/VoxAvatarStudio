@@ -5,7 +5,7 @@ import { oauthWwwAuthenticate } from "@/features/mcp/oauth/metadata";
 import { peekJwtPayload } from "@/features/mcp/oauth/crypto";
 import { readAccessToken } from "@/features/mcp/oauth/tokens";
 import { mcpOriginAllowed, parseAllowedOrigins } from "@/features/mcp/origin";
-import { parseMcpScopes, READ_WRITE_SCOPES } from "@/features/mcp/scopes";
+import { scopesForStaticGrant } from "@/features/mcp/scopes";
 import { MCP_SCOPE, type McpScope } from "@/features/mcp/tools";
 import { decideStaticMcpAuth, MCP_ASSISTANT_ID_RE } from "@/features/mcp/static-auth";
 import { MCP_TOKEN_MIN_LENGTH, mcpAndRestSecretsConflict, mcpRevokedFlag, tokensMatch } from "@/features/mcp/token";
@@ -42,8 +42,10 @@ export function isConfiguredMcpToken(token: string): boolean {
 
 function scopesForToken(token: string): McpScope[] {
   const decided = classifyPresentedStaticToken(token);
-  if (decided.outcome === "ok" && decided.grant === "write") return [...READ_WRITE_SCOPES];
-  return parseMcpScopes(process.env.VOX_MCP_SCOPES);
+  if (decided.outcome === "ok" && decided.grant === "write") {
+    return scopesForStaticGrant("write", process.env.VOX_MCP_SCOPES);
+  }
+  return scopesForStaticGrant("read", process.env.VOX_MCP_SCOPES);
 }
 
 function envTokenConfigured(value: string | undefined): boolean {

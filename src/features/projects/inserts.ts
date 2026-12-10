@@ -34,11 +34,15 @@ export const isInsertType = (value: unknown): value is InsertType =>
   typeof value === "string" && (INSERT_TYPES as readonly string[]).includes(value);
 
 /** Image enregistrée sur le projet. Le fichier reste privé dans Storage, sous projects/{id}/inserts/. */
+export type InsertSource = "generated" | "upload";
+
 export interface ProjectInsert {
   storagePath: string;
   contentType: InsertType;
   sizeBytes: number;
   uploadedAt: string;
+  /** Absent : inserts d'avant 01D.2 (coût inconnu). */
+  source?: InsertSource;
 }
 
 /** Images du projet, par numéro de scène (« 0 », « 1 »… : clés de map Firestore). */

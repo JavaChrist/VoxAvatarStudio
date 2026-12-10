@@ -6,9 +6,11 @@ import {
   estimateInsertCostUsd,
   estimateMontageCostUsd,
   estimateVoiceCostUsd,
+  estimateScriptCostUsd,
   GENERATED_IMAGE_COST_USD,
   VOICE_PRICE_PER_1K_USD,
   AVATAR_PRICE_PER_SECOND_USD,
+  CLAUDE_OUT_PER_MTOK_USD,
 } from "../projects/pricing.ts";
 
 export const BUDGET_OPERATIONS = [
@@ -57,9 +59,7 @@ export interface ProjectForecast {
 const KLING_UNIT = usdToMicros(AVATAR_PRICE_PER_SECOND_USD) ?? 115_000;
 const VOICE_PER_1K = usdToMicros(VOICE_PRICE_PER_1K_USD) ?? 80_000;
 const NANO_BANANA_IMAGE = usdToMicros(GENERATED_IMAGE_COST_USD) ?? 39_800;
-/** platform.claude.com models/sonnet-5-5, 9 déc. 2026. Plafond conservateur, pas un devis. */
-const CLAUDE_IN_PER_MTOK = usdToMicros(2) ?? 2_000_000;
-const CLAUDE_OUT_PER_MTOK = usdToMicros(10) ?? 10_000_000;
+const CLAUDE_OUT_PER_MTOK = usdToMicros(CLAUDE_OUT_PER_MTOK_USD) ?? 10_000_000;
 
 function microsFromStudioUsd(usd: number): UsdMicros | null {
   return usdToMicros(usd);
@@ -188,8 +188,7 @@ export function estimateOperation(
       }),
     };
   }
-  const lineMicros =
-    Math.trunc((inputTokens * CLAUDE_IN_PER_MTOK) / 1_000_000) + Math.trunc((outputTokens * CLAUDE_OUT_PER_MTOK) / 1_000_000);
+  const lineMicros = usdToMicros(estimateScriptCostUsd(inputTokens, outputTokens)) ?? 0;
   return {
     operation: kind,
     blocked: false,

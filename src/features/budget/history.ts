@@ -2,9 +2,10 @@
  * Récupération des coûts historiques depuis les documents projet.
  * Aucun appel fournisseur. costUsd n'est jamais une facture.
  */
-import { avatarCostUsd, estimateExportCostUsd, estimateVoiceCostUsd } from "../projects/pricing.ts";
+import { avatarCostUsd, estimateExportCostUsd, estimateInsertCostUsd, estimateScriptCostUsd, estimateVoiceCostUsd } from "../projects/pricing.ts";
 import type { ProjectCard } from "../projects/library.ts";
 import { usdToMicros, type UsdMicros } from "./money.ts";
+import type { LedgerEntry } from "./types.ts";
 
 export const EXPENSE_PAGE_SIZE = 40;
 
@@ -26,16 +27,17 @@ export interface ExpenseAvatar {
   durationSeconds: number | null;
   submittedAt: string;
   completedAt: string | null;
+  holdId?: string;
 }
 
 export interface ExpenseSource {
   id: string;
   topic: string;
   createdAt: string;
-  script: { generatedAt: string } | null;
+  script: { generatedAt: string; usage?: { inputTokens: number; outputTokens: number } } | null;
   voice: { characters: number; generatedAt: string } | null;
   avatars: Record<string, ExpenseAvatar | undefined>;
-  inserts: Record<string, { uploadedAt: string }>;
+  inserts: Record<string, { uploadedAt: string; source?: "generated" | "upload" }>;
   renderLibrary: { state: string; submittedAt: string; completedAt: string | null }[];
 }
 
@@ -49,6 +51,7 @@ export interface ExpenseLine {
   chargeKind: ChargeKind;
   provenance: string;
   label: string;
+  holdId?: string;
 }
 
 export interface ProjectExpenseSummary {
@@ -124,16 +127,20 @@ export function classifyAvatarCost(video: ExpenseAvatar): Pick<ExpenseLine, "cha
 export function collectProjectExpenses(source: ExpenseSource): ExpenseLine[] {
   const lines: ExpenseLine[] = [];
   if (source.script) {
+    const usage = source.script.usage;
+    const usd = usage ? estimateScriptCostUsd(usage.inputTokens, usage.outputTokens) : null;
     lines.push(
       line({
         id: `${source.id}:script`,
         projectId: source.id,
         operation: "generate_script",
         at: source.script.generatedAt,
-        micros: null,
-        chargeKind: "unknown",
-        provenance: "Aucun décompte de tokens Claude n'est enregistré. Pas de devis inventé.",
-        label: "Script",
+        micros: usd != null ? microsFromUsd(usd) : null,
+        chargeKind: usage ? "computed" : "unknown",
+        provenance: usage
+          ? "Tokens Claude persistés × estimateScriptCostUsd. Pas une facture Anthropic."
+          : "Aucun décompte de tokens Claude n'est enregistré. Pas de devis inventé.",
+        label: usage ? `Script · ${usage.inputTokens + usage.outputTokens} tok.` : "Script",
       }),
     );
   }
@@ -165,22 +172,29 @@ export function collectProjectExpenses(source: ExpenseSource): ExpenseLine[] {
         chargeKind: classified.chargeKind,
         provenance: classified.provenance,
         label: `Avatar ${video.format}`,
+        ...(video.holdId ? { holdId: video.holdId } : {}),
       }),
     );
   }
   const insertEntries = Object.entries(source.inserts);
-  if (insertEntries.length > 0) {
-    const latest = insertEntries.map(([, item]) => item.uploadedAt).sort().at(-1) ?? source.createdAt;
+  for (const [scene, item] of insertEntries) {
+    const generated = item.source === "generated";
+    const uploaded = item.source === "upload";
+    const usd = generated ? estimateInsertCostUsd(1) : uploaded ? 0 : null;
     lines.push(
       line({
-        id: `${source.id}:inserts`,
+        id: `${source.id}:inserts:${scene}:${item.uploadedAt}`,
         projectId: source.id,
         operation: "generate_inserts",
-        at: latest,
-        micros: null,
-        chargeKind: "unknown",
-        provenance: "Les images n'enregistrent pas si elles viennent de Nano Banana ou d'un import. Coût non inventé.",
-        label: `Images · ${insertEntries.length}`,
+        at: item.uploadedAt,
+        micros: usd != null ? microsFromUsd(usd) : null,
+        chargeKind: generated ? "computed" : uploaded ? "zero" : "unknown",
+        provenance: generated
+          ? "source=generated × estimateInsertCostUsd. Pas une facture fal."
+          : uploaded
+            ? "source=upload : import Storage, 0 USD."
+            : "Les images n'enregistrent pas si elles viennent de Nano Banana ou d'un import. Coût non inventé.",
+        label: generated ? `Image générée · scène ${scene}` : uploaded ? `Image importée · scène ${scene}` : `Image · scène ${scene}`,
       }),
     );
   }
@@ -320,16 +334,21 @@ export function toExpenseSource(project: ExpenseSource): ExpenseSource {
       durationSeconds: video.durationSeconds,
       submittedAt: video.submittedAt,
       completedAt: video.completedAt,
+      ...(video.holdId ? { holdId: video.holdId } : {}),
     };
   }
   return {
     id: project.id,
     topic: project.topic,
     createdAt: project.createdAt,
-    script: project.script ? { generatedAt: project.script.generatedAt } : null,
+    script: project.script
+      ? { generatedAt: project.script.generatedAt, ...(project.script.usage ? { usage: project.script.usage } : {}) }
+      : null,
     voice: project.voice ? { characters: project.voice.characters, generatedAt: project.voice.generatedAt } : null,
     avatars,
-    inserts: Object.fromEntries(Object.entries(project.inserts).map(([key, insert]) => [key, { uploadedAt: insert.uploadedAt }])),
+    inserts: Object.fromEntries(
+      Object.entries(project.inserts).map(([key, insert]) => [key, { uploadedAt: insert.uploadedAt, source: insert.source }]),
+    ),
     renderLibrary: project.renderLibrary.map((render) => ({
       state: render.state,
       submittedAt: render.submittedAt,
@@ -362,6 +381,7 @@ export function compactExpenseArchive(
       chargeKind: item.chargeKind,
       provenance: item.provenance,
       label: item.label,
+      ...(item.holdId ? { holdId: item.holdId } : {}),
     })),
   };
 }
@@ -370,9 +390,40 @@ export function archiveHasMediaPaths(archive: CompactExpenseArchive): boolean {
   return JSON.stringify(archive).includes("storagePath") || JSON.stringify(archive).includes("characters/");
 }
 
+const EXPENSE_OPERATIONS: readonly ExpenseOperation[] = [
+  "generate_avatar_video",
+  "generate_voice",
+  "generate_script",
+  "generate_inserts",
+  "start_export",
+];
+
+export function expenseDedupeKey(item: Pick<ExpenseLine, "id" | "projectId" | "holdId">): string {
+  if (item.holdId) return `${item.projectId}:hold:${item.holdId}`;
+  return item.id;
+}
+
+/** Lignes ledger settle / uncertain uniquement. Grants et réserves n'apparaissent pas comme dépenses. */
+export function ledgerToExpenseLine(projectId: string, entry: LedgerEntry): ExpenseLine | null {
+  if (entry.kind !== "settle" && entry.kind !== "uncertain") return null;
+  const raw = entry.reason.split(":")[0];
+  const operation = (raw === "adjust_script" ? "generate_script" : raw) as ExpenseOperation;
+  if (!EXPENSE_OPERATIONS.includes(operation)) return null;
+  return line({
+    id: entry.holdId ? `${projectId}:hold:${entry.holdId}` : `${projectId}:ledger:${entry.id}`,
+    projectId,
+    operation,
+    at: entry.at,
+    micros: entry.kind === "settle" ? entry.amountMicros : null,
+    chargeKind: entry.kind === "settle" ? "computed" : "unknown",
+    provenance: "ledger 01D.2 (imputation réelle). Pas une facture fournisseur lue.",
+    label: entry.reason,
+    ...(entry.holdId ? { holdId: entry.holdId } : {}),
+  });
+}
+
 /**
- * 01D.2 : si le ledger porte déjà une opération, on ignore la reconstruction depuis le document projet
- * pour éviter un double comptage (costUsd avatar + settle ledger).
+ * 01D.2 : le ledger (holdId) prime sur la reconstruction. Un settle 9:16 ne masque pas le 4:5.
  */
 export function applyLedgerPrecedence(
   reconstructed: readonly ExpenseLine[],
@@ -380,8 +431,11 @@ export function applyLedgerPrecedence(
   clearedAt?: string | null,
 ): ExpenseLine[] {
   const keptLedger = linesAfterClearedAt(ledger, clearedAt);
-  const keyed = new Set(keptLedger.map((item) => `${item.projectId}:${item.operation}`));
-  return [...keptLedger, ...linesAfterClearedAt(reconstructed, clearedAt).filter((item) => !keyed.has(`${item.projectId}:${item.operation}`))];
+  const keyed = new Set(keptLedger.map(expenseDedupeKey));
+  return [
+    ...keptLedger,
+    ...linesAfterClearedAt(reconstructed, clearedAt).filter((item) => !keyed.has(expenseDedupeKey(item))),
+  ];
 }
 
 export function summaryFromArchive(

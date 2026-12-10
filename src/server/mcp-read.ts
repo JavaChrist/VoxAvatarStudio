@@ -114,7 +114,10 @@ export async function toolListExports(input: { projectId: string; limit?: number
   return json({ ...page, transparent: presented.transparent });
 }
 
-export async function toolGetGenerationStatus(input: { projectId: string; kind?: "script" | "voice" | "avatar" | "render" | "all" }): Promise<ToolJson> {
+export async function toolGetGenerationStatus(input: {
+  projectId: string;
+  kind?: "script" | "voice" | "avatar" | "render" | "inserts" | "all";
+}): Promise<ToolJson> {
   const identity = mcpIdentity();
   logMcpCall(identity, "get_generation_status", { projectId: input.projectId });
   const project = await ownedProject(input.projectId);
