@@ -10,7 +10,10 @@ export const COLORS = { black: "#0b0b0c", ink: "#ffffff", muted: "#b8b8bd", acce
 export const CAPTION_BOTTOM = 0.025;
 export const CAPTION_PAGE_MS = 1200;
 
-export const resolveSrc = (path: string) => (/^https?:\/\//.test(path) ? path : staticFile(path));
+export const resolveSrc = (path: string) => {
+  if (/^https?:\/\//.test(path) || path.startsWith("/public/")) return path;
+  return staticFile(path);
+};
 
 type Window = { from: number; until: number };
 

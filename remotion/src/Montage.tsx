@@ -152,7 +152,7 @@ function Visual({ item, items, format }: { item: MontageItemProps; items: Montag
   const metrics = FORMATS[format as Format] ?? FORMATS["16:9"];
 
   if (item.solidColor) return <Background image={null} solidColor={item.solidColor} />;
-  if (item.type === "background" && item.src) return <Background image={resolve(item.src)} solidColor={null} />;
+  if (item.type === "background" && item.src) return <Background image={item.src} solidColor={null} />;
   if (item.type === "background") return <Background image={null} solidColor={null} />;
   if (item.type === "image" && item.src) {
     return (
