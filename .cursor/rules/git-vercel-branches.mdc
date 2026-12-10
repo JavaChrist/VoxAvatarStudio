@@ -1,14 +1,17 @@
 ---
-description: Règle d'or JavaChrist — branches Git et variables Vercel
+description: Règle d'or JavaChrist — Git, Vercel Production, secrets
 alwaysApply: true
 ---
 
-# Git et Vercel (règle d'or)
+# Git, Vercel et secrets (décision Christian, 10 déc. 2026)
 
-Christian accepte plusieurs branches Git, mais refuse leur multiplication systématique à chaque lot.
+Développement **exclusivement sur `main`**. Pas de branche « pour le lot ». Pas de déploiement Preview pour les lots suivants.
 
-- Anticiper les branches **et** leurs variables dès le cadrage architectural.
-- Réutiliser une branche existante lorsqu'elle convient (même lot, même Preview, même jeu de secrets).
-- Toute branche nouvelle doit être justifiée, avec les conséquences env listées avant création (quelles variables, Preview vs Production, copie vs secret distinct).
-- Éviter toute ressaisie inutile des secrets : rattacher une variable existante à une branche, ne pas régénérer ni coller une valeur déjà en coffre.
-- Ne pas créer de branche « pour le lot » par défaut. Consulter `docs/ENV_REGISTRY.md`.
+- Variables Vercel : **Production uniquement** pour le travail nouveau.
+- Reliquats Preview / anciennes branches : **inventaire dans `docs/ENV_REGISTRY.md`**. Ne pas les supprimer avant validation Christian.
+- Consulter le registre avant `vercel env add` / `update` / `rm`. Aucun nom nouveau sans validation.
+- Ne pas régénérer ni recoller un secret déjà en coffre. Pas de rotation sans autorisation.
+- Tests **locaux** (`npm test`, lint, `typecheck`, `check:secrets`, `build`) avant toute livraison.
+- **Validation Christian** avant `git push` sur `main` (donc avant Production).
+- Toute livraison indique le **retour arrière** : SHA `version.json` précédent, redeploy Vercel Production de ce SHA. Pas de force-push sur `main`.
+- Aucun appel fournisseur payant pour « tester » une variable.

@@ -1,0 +1,13 @@
+---
+description: Livraison sur main et retour arrière Production
+alwaysApply: true
+---
+
+# Livraison main → Production
+
+1. Travailler sur `main` à jour (`git pull`). Aucune Preview, aucune branche nouvelle.
+2. Tests locaux : `npm test` ; `npm run lint` ; `npm run typecheck` ; `npm run check:secrets` ; `npm run build`.
+3. Présenter le diff et le SHA de **retour arrière** (`https://vox-avatar-studio.vercel.app/version.json` actuel) **avant** le push.
+4. Pousser `main` seulement après validation Christian. Le déploiement Production suit ce push.
+5. Vérifier `version.json` Production = SHA poussé. Recette ciblée. Pas de fusion, pas de Preview.
+6. Retour arrière : redeploy Vercel Production du SHA noté au point 3, sans rotation de secrets.

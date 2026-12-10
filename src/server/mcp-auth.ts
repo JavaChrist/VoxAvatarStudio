@@ -7,7 +7,8 @@ import { readAccessToken } from "@/features/mcp/oauth/tokens";
 import { mcpOriginAllowed, parseAllowedOrigins } from "@/features/mcp/origin";
 import { parseMcpScopes, READ_WRITE_SCOPES } from "@/features/mcp/scopes";
 import { MCP_SCOPE, type McpScope } from "@/features/mcp/tools";
-import { mcpAndRestSecretsConflict, mcpRevokedFlag, tokensMatch } from "@/features/mcp/token";
+import { classifyStaticMcpAuth, MCP_ASSISTANT_ID_RE } from "@/features/mcp/static-auth";
+import { MCP_TOKEN_MIN_LENGTH, mcpAndRestSecretsConflict, mcpRevokedFlag, tokensMatch } from "@/features/mcp/token";
 import { bearerToken } from "./api-token";
 import { allowedEmails } from "./env";
 import { adminAuth } from "./firebase-admin";
@@ -56,8 +57,16 @@ function scopesForToken(token: string): McpScope[] {
   return parseMcpScopes(process.env.VOX_MCP_SCOPES);
 }
 
+function envTokenConfigured(value: string | undefined): boolean {
+  return (value?.trim().length ?? 0) >= MCP_TOKEN_MIN_LENGTH;
+}
+
+function logStaticUnauthorized(reason: string, method: string): void {
+  console.info("[mcp] unauthorized", { reason, method });
+}
+
 async function identityForUid(uid: string, assistantId: string, scopes: McpScope[]): Promise<McpIdentity | null> {
-  if (!uid || !/^[A-Za-z0-9_-]{1,128}$/.test(assistantId)) return null;
+  if (!uid || !MCP_ASSISTANT_ID_RE.test(assistantId)) return null;
   try {
     const user = await adminAuth().getUser(uid);
     const email = user.email?.toLowerCase();
@@ -66,6 +75,23 @@ async function identityForUid(uid: string, assistantId: string, scopes: McpScope
   } catch {
     return null;
   }
+}
+
+export function classifyPresentedStaticToken(token: string) {
+  const primary = process.env.VOX_MCP_TOKEN;
+  const write = process.env.VOX_MCP_WRITE_TOKEN;
+  const rest = process.env.VOX_API_TOKEN;
+  return classifyStaticMcpAuth({
+    primaryConfigured: envTokenConfigured(primary),
+    writeConfigured: envTokenConfigured(write),
+    matchesPrimary: looksLikePrimaryMcpToken(token),
+    matchesWrite: looksLikeWriteMcpToken(token),
+    restConflictsPrimary: mcpAndRestSecretsConflict(primary, rest),
+    restConflictsWrite: mcpAndRestSecretsConflict(write, rest),
+    revoked: mcpRevokedFlag(process.env.VOX_MCP_REVOKED),
+    uidConfigured: Boolean(process.env.VOX_MCP_UID?.trim()),
+    assistantId: process.env.VOX_MCP_ASSISTANT_ID?.trim() || "default",
+  });
 }
 
 export async function resolveMcpIdentity(token: string): Promise<McpIdentity | null> {
@@ -98,7 +124,16 @@ export async function authenticateMcpRequest(
   if (tokensMatch(token, process.env.VOX_API_TOKEN?.trim() ?? "")) {
     return { ok: false, status: 401, error: "unauthorized" };
   }
-  const staticIdentity = await resolveMcpIdentity(token);
+  const staticClass = classifyPresentedStaticToken(token);
+  let staticIdentity: McpIdentity | null = null;
+  if (staticClass === "ok") {
+    staticIdentity = await resolveMcpIdentity(token);
+    if (!staticIdentity && !looksLikeMcpAccessJwt(token)) {
+      logStaticUnauthorized("identity_error", request.method);
+    }
+  } else if (!looksLikeMcpAccessJwt(token)) {
+    logStaticUnauthorized(staticClass, request.method);
+  }
   const identity = staticIdentity ?? (await resolveOauthIdentity(token, request));
   if (!identity) return { ok: false, status: 401, error: "unauthorized" };
   if (!identity.scopes.includes(MCP_SCOPE.read)) return { ok: false, status: 403, error: "forbidden" };

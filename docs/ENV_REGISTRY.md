@@ -6,15 +6,15 @@ Avant toute création, modification, suppression ou révocation : vérifier l’
 
 Le nom officiel, le nom technique et le nom coffre-fort d’un secret **sont identiques**.
 
-## Règle d’or Git et Vercel (JavaChrist)
+## Règle d’or Git et Vercel (JavaChrist, 10 déc. 2026)
 
-Christian accepte plusieurs branches Git, mais refuse leur multiplication à chaque lot.
+Développement **sur `main` uniquement**. Plus de Preview pour les lots suivants. Variables **Production** seulement pour le travail nouveau.
 
-- Anticiper branches **et** variables dès le cadrage (Preview / Production / copie vs secret distinct).
-- Réutiliser une branche existante lorsqu’elle convient.
-- Toute branche nouvelle : justification écrite + impact env **avant** création.
-- Éviter la ressaisie des secrets : rattacher une variable déjà posée, ne pas régénérer ni recoller une valeur du coffre.
-- Consulter ce registre avant `git checkout -b` et avant `vercel env add`.
+- Consulter ce registre avant tout `vercel env add` / `update` / `rm`.
+- Aucun nom nouveau sans validation Christian. Pas de rotation ni ressaisie d’un secret déjà en coffre.
+- Tests locaux, puis **validation avant push** (le push déploie Production).
+- Retour arrière : redeploy du SHA `version.json` précédent. Pas de force-push.
+- Reliquats Preview / anciennes branches : **ne pas supprimer** tant que l’inventaire ci-dessous n’a pas été validé.
 
 ## Inventaire
 
@@ -210,12 +210,13 @@ Ce n’est **pas** une variable `VOX_*`. C’est le secret « Protection Bypass 
 
 ## Procédure commune de vérification après changement d’env
 
-1. `vercel env ls` Production / Preview : présence, branche, **pas** la valeur.
-2. Redeploy de **l’environnement modifié**.
-3. `https://vox-avatar-studio.vercel.app/version.json` (ou alias Preview) = commit attendu.
+1. `vercel env ls production` : présence, **pas** la valeur. Les cibles Preview listées plus bas sont des **reliquats**.
+2. Livraison = push `main` validé → redeploy Production.
+3. `https://vox-avatar-studio.vercel.app/version.json` = commit poussé.
 4. MCP : `initialize` + `tools/list` (9 ou 21 selon le jeton) ; jamais coller le Bearer dans un chat.
 5. Studio : `/connexion` 200 ; `/` et `/dev-montage` → `/connexion` sans session.
 6. `npm run check:secrets` si le dépôt a changé.
+7. Retour arrière noté **avant** le push (SHA Production précédent).
 
 ## Reliquats (ne pas supprimer sans Christian)
 

@@ -1,6 +1,6 @@
 # VoxAvatar Studio — état et reprise
 
-Dernière mise à jour : 9 décembre 2026, LOT MCP 01C **fusionné** (PR #8, `f679bab`). Recette ChatGPT Pro Production validée par Léo (21 outils, lecture, écriture `MCP-01C-RECETTE-LEO`, archive). 01D.1 non commencé.
+Dernière mise à jour : 10 décembre 2026. Développement **sur `main` uniquement**, plus de Preview pour les lots suivants. LOT MCP 01C : ChatGPT Pro OK (21 outils). Cursor Production : Bearer statique 401, diagnostic en cours (pas de 01D.1).
 
 ## Décisions retenues (LOT 00, validées par Léo, en attente de Christian)
 
@@ -252,7 +252,7 @@ Recette ChatGPT Pro (Léo, 9 déc. 2026) : 21 outils ; 36 projets non archivés 
 
 `update_project(notes + showTitle=false)` renvoyait `invalid_input` (les deux drapeaux étaient exigés ensemble). Notes seules OK. Correctif sur `main`.
 
-Cursor Preview 01B.2 : 21 outils inchangés. Cursor Production : 401 après fusion parce que GET `/api/mcp` annonçait OAuth (`WWW-Authenticate`), absent en 01B.2 — correctif sans rotation.
+Cursor Preview 01B.2 : 21 outils inchangés. Cursor Production : POST `initialize` avec le Bearer de `mcp.json` (Node, hors Cursor) → **401**, `WWW-Authenticate` absent : le serveur refuse le Bearer opaque. Journal temporaire `[mcp] unauthorized { reason, method }` (aucune valeur ni empreinte de secret). À retirer après résolution. Retour arrière : `e8a763d`.
 
 Procédure : `docs/MCP_01C.md`. Pas de WorkOS. MCP 01D.1 non commencé.
 
