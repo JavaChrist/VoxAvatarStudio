@@ -152,7 +152,24 @@ function Visual({ item, items, format }: { item: MontageItemProps; items: Montag
   const metrics = FORMATS[format as Format] ?? FORMATS["16:9"];
 
   if (item.solidColor) return <Background image={null} solidColor={item.solidColor} />;
-  if (item.type === "background" && item.src) return <Background image={item.src} solidColor={null} />;
+  if (item.type === "background" && item.src) {
+    if (/\.(mp4|webm|mov)$/i.test(item.src)) {
+      return (
+        <AbsoluteFill>
+          <Video
+            src={resolve(item.src)}
+            trimBefore={trimBefore}
+            durationInFrames={durationInFrames}
+            volume={volumeOf(item)}
+            muted={item.volume === 0}
+            objectFit="cover"
+            style={{ width: "100%", height: "100%" }}
+          />
+        </AbsoluteFill>
+      );
+    }
+    return <Background image={item.src} solidColor={null} />;
+  }
   if (item.type === "background") return <Background image={null} solidColor={null} />;
   if (item.type === "image" && item.src) {
     return (
