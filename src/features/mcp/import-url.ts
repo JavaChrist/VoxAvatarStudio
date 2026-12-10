@@ -101,3 +101,50 @@ export function redirectTarget(current: URL, location: string | null): URL | nul
     return null;
   }
 }
+
+export type ImportLookupAddress = { address: string; family: number };
+
+function asLookupRecords(addresses: string | ImportLookupAddress | ImportLookupAddress[]): ImportLookupAddress[] {
+  if (typeof addresses === "string") return [{ address: addresses, family: addresses.includes(":") ? 6 : 4 }];
+  if (Array.isArray(addresses)) return addresses;
+  if (addresses && typeof addresses.address === "string") return [addresses];
+  return [];
+}
+
+/**
+ * Adapte le DNS « all: true » au lookup de `https.request` (Happy Eyeballs : tableau d'objets).
+ * Un callback `(err, ipString, family)` quand `options.all` est vrai produit `Invalid IP address: undefined`.
+ */
+function lookupFamily(family: unknown): 4 | 6 | undefined {
+  if (family === 4 || family === "IPv4") return 4;
+  if (family === 6 || family === "IPv6") return 6;
+  return undefined;
+}
+
+export function applyImportConnectLookup(
+  addresses: string | ImportLookupAddress | ImportLookupAddress[],
+  options: { all?: boolean; family?: unknown },
+  callback: (err: Error | null, address: string | ImportLookupAddress[], family?: number) => void,
+): void {
+  const records = asLookupRecords(addresses);
+  if (records.length === 0 || records.some((record) => isBlockedIp(record.address))) {
+    const blocked = new Error("private_address") as Error & { code: string };
+    blocked.code = "ENOTFOUND";
+    callback(blocked, "");
+    return;
+  }
+  const family = lookupFamily(options.family);
+  const filtered = family ? records.filter((record) => record.family === family) : records;
+  if (filtered.length === 0) {
+    const blocked = new Error("private_address") as Error & { code: string };
+    blocked.code = "ENOTFOUND";
+    callback(blocked, "");
+    return;
+  }
+  if (options.all) {
+    callback(null, filtered);
+    return;
+  }
+  const chosen = filtered[0]!;
+  callback(null, chosen.address, chosen.family);
+}

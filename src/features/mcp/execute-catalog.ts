@@ -116,7 +116,7 @@ export const MCP_EXECUTE_CATALOG: readonly McpExecuteToolSpec[] = [
     extraBudgetConfirm: false,
     params: [
       { name: "projectId", required: true, note: "Projet du compte MCP." },
-      { name: "format", required: true, note: "9:16 | 4:5 | 1:1." },
+      { name: "format", required: true, note: "9:16 | 4:5 | 1:1 | 16:9 (composition montage). Short : formats Kling seulement." },
       { name: "clientOperationId", required: true, note: "Idempotence ; préfixer start_export:." },
     ],
     effect: "Pas de réserve si 0 USD. Suivi get_generation_status kind=render.",

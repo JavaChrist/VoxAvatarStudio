@@ -58,7 +58,7 @@ describe("contrat serveur MCP", () => {
     assert.match(importTool, /importDispatcher/);
     assert.match(importTool, /lookupAllFamilies/);
     assert.match(importTool, /stagedPath/);
-    assert.match(importTool, /isBlockedIp/);
+    assert.match(importTool, /applyImportConnectLookup/);
   });
 
   it("n'importe aucun fournisseur payant", () => {

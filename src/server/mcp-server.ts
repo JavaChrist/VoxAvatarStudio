@@ -601,12 +601,12 @@ function registerExecute(server: ToolHost) {
     "start_export",
     {
       title: "Lancer l'export",
-      description: "GitHub Actions. Hold sauté tant que le tarif export est 0 USD.",
+      description: "GitHub Actions. Short : 9:16, 4:5, 1:1. Montage : 16:9 accepté en composition ; le pipeline Short (avatar Kling) reste bloqué.",
       annotations: MCP_EXECUTE_ANNOTATIONS,
       _meta: { securitySchemes: MCP_EXECUTE_SECURITY },
       inputSchema: z.object({
         projectId,
-        format: z.enum(["9:16", "4:5", "1:1"]),
+        format: z.enum(["9:16", "4:5", "1:1", "16:9"]),
         clientOperationId: opId,
       }),
     },

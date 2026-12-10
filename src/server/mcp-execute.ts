@@ -8,6 +8,7 @@ import { isStoredId } from "@/features/projects/organization";
 import { parseScriptMode } from "@/features/projects/script-prompt";
 import { durationFit } from "@/features/projects/script";
 import { VIDEO_FORMATS, type VideoFormat } from "@/features/projects/schema";
+import { isCompositionFormat, usesClassicShort } from "@/features/projects/timeline";
 import { estimateAvatarCostUsd, estimateInsertCostUsd, estimateExportCostUsd, exportIsMetered, conservativeScriptHoldUsd, estimateScriptCostUsd } from "@/features/projects/pricing";
 import { usdToMicros } from "@/features/budget/money";
 import { estimateVoiceCostUsd, isVoiceStale, voiceText } from "@/features/projects/voice";
@@ -391,12 +392,16 @@ export async function toolStartExport(input: { projectId: string; format: string
   const identity = mcpIdentity();
   logMcpCall(identity, "start_export", { projectId: input.projectId });
   const key = clientOperationId(input.clientOperationId);
-  if (!isStoredId(input.projectId) || !key || !isFormat(input.format)) return invalid("projectId, format or clientOperationId");
+  if (!isStoredId(input.projectId) || !key || !isCompositionFormat(input.format)) {
+    return invalid("projectId, format or clientOperationId");
+  }
   if (!hasEnv("GITHUB_RENDER_TOKEN")) return json({ error: "not_configured" }, true);
-  const format = input.format;
   return withIdempotency("start_export", key, input, async () => {
     const project = await getProject(identity.uid, input.projectId);
     if (!project) return missing();
+    if (!usesClassicShort(project)) return json({ error: "montage_blocked", poll: "get_generation_status" }, true);
+    if (!isFormat(input.format)) return invalid("format");
+    const format = input.format;
     if (isVoiceBusy(input.projectId) || isVideoBusy(input.projectId)) return json({ error: "in_progress" }, true);
     const estimateUsd = estimateExportCostUsd();
     const estimateMicros = usdToMicros(estimateUsd) ?? 0;

@@ -25,6 +25,15 @@ describe("mcp-execute actif", () => {
     assert.match(route, /mcpExecuteHandler/);
   });
 
+  it("accepte 16:9 sur start_export, pas sur generate_avatar_video", () => {
+    const start = server.slice(server.indexOf('"start_export"'), server.indexOf('"start_export"') + 1200);
+    assert.match(start, /16:9/);
+    const avatar = server.slice(server.indexOf('"generate_avatar_video"'), server.indexOf('"generate_inserts"'));
+    assert.doesNotMatch(avatar, /16:9/);
+    assert.match(execute, /isCompositionFormat/);
+    assert.match(execute, /montage_blocked/);
+  });
+
   it("enregistre les 6 outils préparés, pas cancel_job", () => {
     assert.equal(MCP_EXECUTE_TOOLS.includes("cancel_job"), true);
     for (const name of MCP_EXECUTE_PREPARED_NAMES) {

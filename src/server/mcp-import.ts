@@ -8,9 +8,9 @@ import type { IncomingMessage } from "node:http";
 import { clientOperationId } from "@/features/mcp/concurrency";
 import { mcpRequestFingerprint } from "@/features/mcp/idempotency";
 import {
+  applyImportConnectLookup,
   assertSafeImportUrl,
   ImportUrlErrorCode,
-  isBlockedIp,
   lookupAllFamilies,
   MCP_IMPORT_MAX_BYTES,
   MCP_IMPORT_MAX_REDIRECTS,
@@ -48,23 +48,15 @@ const lookupHost: LookupFn = async (hostname) =>
 /** Lookup au moment du connect HTTPS : refuse si une adresse A/AAAA est privée (rebinding). */
 function importDispatcher(
   hostname: string,
-  _options: LookupOptions,
-  callback: (err: NodeJS.ErrnoException | null, address: string, family: number) => void,
+  options: LookupOptions,
+  callback: (err: NodeJS.ErrnoException | null, address: string | LookupAddress[], family?: number) => void,
 ): void {
   dnsLookup(hostname, { all: true, verbatim: true }, (error, addresses) => {
     if (error) {
-      callback(error, "", 4);
+      callback(error, "");
       return;
     }
-    const list: LookupAddress[] = Array.isArray(addresses) ? addresses : [addresses];
-    if (list.length === 0 || list.some((record) => isBlockedIp(record.address))) {
-      const blocked = new Error("private_address") as NodeJS.ErrnoException;
-      blocked.code = "ENOTFOUND";
-      callback(blocked, "", 4);
-      return;
-    }
-    const chosen = list[0]!;
-    callback(null, chosen.address, chosen.family);
+    applyImportConnectLookup(addresses, options, callback);
   });
 }
 
@@ -94,7 +86,13 @@ async function fetchImport(url: URL, init: RequestInit): Promise<Response> {
         }),
       );
     });
-    req.on("error", reject);
+    req.on("error", (error: NodeJS.ErrnoException) => {
+      if (error.message === "private_address") {
+        reject(new ImportUrlErrorCode("private_address"));
+        return;
+      }
+      reject(new ImportUrlErrorCode("fetch_failed"));
+    });
     req.on("timeout", () => {
       req.destroy();
       reject(new ImportUrlErrorCode("fetch_failed"));
