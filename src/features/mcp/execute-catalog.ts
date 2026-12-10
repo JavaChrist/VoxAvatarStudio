@@ -1,7 +1,7 @@
 /**
  * Catalogue MCP execute (01D.2).
- * Les outils ne sont pas enregistrés tant que mcpExecuteRegistrationAllowed() est faux.
- * Aucun fournisseur ici. Studio REST et execute futur partagent runStudioPaid.
+ * Les 6 outils sont enregistrés sur mcpExecuteHandler si mcpExecuteRegistrationAllowed().
+ * Aucun fournisseur ici. Studio REST et execute partagent runStudioPaid. cancel_job hors lot.
  */
 import { MCP_EXECUTE_TOOLS } from "./tools.ts";
 

@@ -98,7 +98,7 @@ describe("métadonnées", () => {
     assert.equal(as.client_id_metadata_document_supported, true);
     assert.equal(rs.resource, RESOURCE);
     assert.deepEqual(rs.authorization_servers, [ORIGIN]);
-    assert.deepEqual(rs.scopes_supported, ["mcp.read", "mcp.write"]);
+    assert.deepEqual(rs.scopes_supported, ["mcp.read", "mcp.write", "mcp.execute"]);
     const challenge = oauthWwwAuthenticate(ORIGIN, { error: "invalid_token", description: "Authentication required" });
     assert.match(challenge, /resource_metadata="/);
     assert.match(challenge, /error="invalid_token"/);

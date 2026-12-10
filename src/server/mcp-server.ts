@@ -3,12 +3,16 @@ import { createMcpHandler } from "mcp-handler";
 import { z } from "zod";
 import {
   MCP_CLIP_REMOVE_ANNOTATIONS,
+  MCP_EXECUTE_ANNOTATIONS,
+  MCP_EXECUTE_SECURITY,
   MCP_READ_ANNOTATIONS,
   MCP_READ_SECURITY,
   MCP_WRITE_ANNOTATIONS,
   MCP_WRITE_IDEMPOTENT_ANNOTATIONS,
   MCP_WRITE_SECURITY,
 } from "@/features/mcp/annotations";
+import { MCP_EXECUTE_PREPARED_NAMES } from "@/features/mcp/execute-catalog";
+import { mcpExecuteRegistrationAllowed } from "@/features/mcp/scopes";
 import { MCP_READ_TOOLS, MCP_WRITE_TOOLS } from "@/features/mcp/tools";
 import {
   toolEstimateOperationCost,
@@ -43,6 +47,14 @@ import {
   toolUpdateScript,
   toolUpdateTimeline,
 } from "./mcp-write";
+import {
+  toolAdjustScript,
+  toolGenerateAvatarVideo,
+  toolGenerateInserts,
+  toolGenerateScript,
+  toolGenerateVoice,
+  toolStartExport,
+} from "./mcp-execute";
 
 const projectId = z.string().regex(/^[A-Za-z0-9]{1,64}$/);
 const iso = z.string().min(10);
@@ -476,11 +488,106 @@ function registerWrite(server: ToolHost) {
   void MCP_WRITE_TOOLS;
 }
 
+function registerExecute(server: ToolHost) {
+  if (!mcpExecuteRegistrationAllowed()) return;
+  server.registerTool(
+    "generate_script",
+    {
+      title: "Générer le script",
+      description: "Claude Sonnet 5.5. Même chemin que POST script Studio. Enveloppe requise.",
+      annotations: MCP_EXECUTE_ANNOTATIONS,
+      _meta: { securitySchemes: MCP_EXECUTE_SECURITY },
+      inputSchema: z.object({
+        projectId,
+        clientOperationId: opId,
+        mode: z.enum(["automatic", "adaptation"]).optional(),
+        sourceText: z.string().optional(),
+      }),
+    },
+    async (args: never) => toolGenerateScript(args),
+  );
+  server.registerTool(
+    "adjust_script",
+    {
+      title: "Ajuster la durée du script",
+      description: "Jusqu'à 2 appels Claude. Hold distinct de generate_script.",
+      annotations: MCP_EXECUTE_ANNOTATIONS,
+      _meta: { securitySchemes: MCP_EXECUTE_SECURITY },
+      inputSchema: z.object({ projectId, clientOperationId: opId }),
+    },
+    async (args: never) => toolAdjustScript(args),
+  );
+  server.registerTool(
+    "generate_voice",
+    {
+      title: "Générer la voix",
+      description: "ElevenLabs. Timeout MCP 60 s : pending + get_generation_status.",
+      annotations: MCP_EXECUTE_ANNOTATIONS,
+      _meta: { securitySchemes: MCP_EXECUTE_SECURITY },
+      inputSchema: z.object({ projectId, clientOperationId: opId }),
+    },
+    async (args: never) => toolGenerateVoice(args),
+  );
+  server.registerTool(
+    "generate_avatar_video",
+    {
+      title: "Générer l'avatar Kling",
+      description: "fal Kling v2 Pro. Ne pas attendre la file : pending + get_generation_status.",
+      annotations: MCP_EXECUTE_ANNOTATIONS,
+      _meta: { securitySchemes: MCP_EXECUTE_SECURITY },
+      inputSchema: z.object({
+        projectId,
+        format: z.enum(["9:16", "4:5", "1:1"]),
+        clientOperationId: opId,
+        animationPrompt: z.string().optional(),
+      }),
+    },
+    async (args: never) => toolGenerateAvatarVideo(args),
+  );
+  server.registerTool(
+    "generate_inserts",
+    {
+      title: "Générer une image de scène",
+      description: "Nano Banana. source=generated persistée.",
+      annotations: MCP_EXECUTE_ANNOTATIONS,
+      _meta: { securitySchemes: MCP_EXECUTE_SECURITY },
+      inputSchema: z.object({
+        projectId,
+        scene: z.number().int(),
+        description: z.string(),
+        clientOperationId: opId,
+      }),
+    },
+    async (args: never) => toolGenerateInserts(args),
+  );
+  server.registerTool(
+    "start_export",
+    {
+      title: "Lancer l'export",
+      description: "GitHub Actions. Hold sauté tant que le tarif export est 0 USD.",
+      annotations: MCP_EXECUTE_ANNOTATIONS,
+      _meta: { securitySchemes: MCP_EXECUTE_SECURITY },
+      inputSchema: z.object({
+        projectId,
+        format: z.enum(["9:16", "4:5", "1:1"]),
+        clientOperationId: opId,
+      }),
+    },
+    async (args: never) => toolStartExport(args),
+  );
+  void MCP_EXECUTE_PREPARED_NAMES;
+}
+
 const serverInfo = { serverInfo: { name: "vox-avatar-studio", version: "0.1.0" }, verboseLogs: false as const };
 
 export const mcpReadHandler = createMcpHandler((server) => registerRead(server as ToolHost), serverInfo);
 export const mcpWriteHandler = createMcpHandler((server) => {
   registerRead(server as ToolHost);
   registerWrite(server as ToolHost);
+}, serverInfo);
+export const mcpExecuteHandler = createMcpHandler((server) => {
+  registerRead(server as ToolHost);
+  registerWrite(server as ToolHost);
+  registerExecute(server as ToolHost);
 }, serverInfo);
 export const mcpHttpHandler = mcpWriteHandler;

@@ -6,6 +6,7 @@ import {
   mcpExecuteRegistrationAllowed,
   parseMcpScopes,
   READ_ONLY_SCOPES,
+  READ_WRITE_EXECUTE_SCOPES,
   READ_WRITE_SCOPES,
   scopesForStaticGrant,
 } from "./scopes.ts";
@@ -25,17 +26,19 @@ describe("scopes MCP", () => {
     assert.deepEqual(parseMcpScopes("mcp.write"), READ_WRITE_SCOPES);
   });
 
-  it("ignore mcp.execute", () => {
-    assert.equal(parseMcpScopes("mcp.read,mcp.write,mcp.execute").includes("mcp.execute" as never), false);
-    assert.deepEqual(parseMcpScopes("mcp.execute"), READ_ONLY_SCOPES);
-    assert.equal(hasMcpExecute(parseMcpScopes("mcp.read,mcp.write,mcp.execute")), false);
+  it("applique mcp.execute sans l'attribuer au jeton lecture ni aux grants OAuth figés", () => {
+    assert.equal(mcpExecuteRegistrationAllowed(), true);
+    assert.equal(parseMcpScopes("mcp.read,mcp.write,mcp.execute").includes(MCP_SCOPE.execute), true);
+    assert.deepEqual(parseMcpScopes("mcp.execute"), [MCP_SCOPE.read, MCP_SCOPE.execute]);
+    assert.equal(hasMcpExecute(parseMcpScopes("mcp.read,mcp.write,mcp.execute")), true);
+    assert.equal(hasMcpExecute(READ_WRITE_SCOPES), false);
     assert.equal(hasMcpExecute(), false);
-    assert.equal(mcpExecuteRegistrationAllowed(), false);
-    assert.equal(parseRequestedOAuthScopes("mcp.read mcp.write mcp.execute"), null);
-    assert.deepEqual(parseRequestedOAuthScopes(null), [MCP_SCOPE.read, MCP_SCOPE.write]);
+    assert.deepEqual(parseRequestedOAuthScopes("mcp.read mcp.write mcp.execute"), READ_WRITE_EXECUTE_SCOPES);
+    assert.deepEqual(parseRequestedOAuthScopes("mcp.read mcp.write"), READ_WRITE_SCOPES);
+    assert.deepEqual(parseRequestedOAuthScopes(null), READ_WRITE_SCOPES);
     assert.equal(scopesForStaticGrant("read", "mcp.read,mcp.write,mcp.execute").includes(MCP_SCOPE.execute), false);
-    assert.deepEqual(scopesForStaticGrant("write", "mcp.execute"), READ_WRITE_SCOPES);
-    assert.equal(scopesForStaticGrant("write", "mcp.execute").includes(MCP_SCOPE.execute), false);
+    assert.deepEqual(scopesForStaticGrant("write", "mcp.execute"), READ_WRITE_EXECUTE_SCOPES);
+    assert.deepEqual(scopesForStaticGrant("write", undefined), READ_WRITE_SCOPES);
   });
 
   it("refuse write tant que le scope n'est pas explicite", () => {

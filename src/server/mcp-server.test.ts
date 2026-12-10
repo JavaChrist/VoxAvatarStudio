@@ -29,15 +29,16 @@ describe("contrat serveur MCP", () => {
     }
   });
 
-  it("n'enregistre aucune exécution ni suppression définitive", () => {
-    for (const name of MCP_EXECUTE_TOOLS) {
-      assert.doesNotMatch(server, new RegExp(`"${name}"`));
+  it("n'enregistre aucune suppression définitive ni cancel_job", () => {
+    assert.doesNotMatch(server, /"cancel_job"/);
+    assert.doesNotMatch(read, /"cancel_job"/);
+    assert.doesNotMatch(write, /"cancel_job"/);
+    assert.doesNotMatch(server, /delete_project|delete_folder/);
+    assert.doesNotMatch(write, /deleteProject|deleteFolder|deleteProjects/);
+    for (const name of MCP_EXECUTE_TOOLS.filter((tool) => tool !== "cancel_job")) {
       assert.doesNotMatch(read, new RegExp(`"${name}"`));
       assert.doesNotMatch(write, new RegExp(`"${name}"`));
     }
-    assert.doesNotMatch(server, /delete_project|delete_folder/);
-    assert.doesNotMatch(write, /deleteProject|deleteFolder|deleteProjects/);
-    assert.doesNotMatch(server, /mcp-execute/);
   });
 
   it("n'importe aucun fournisseur payant", () => {
@@ -83,7 +84,9 @@ describe("contrat serveur MCP", () => {
   });
 
   it("sépare le catalogue lecture du catalogue écriture", () => {
-    assert.match(route, /hasMcpWrite\(auth\.identity\.scopes\) \? mcpWriteHandler : mcpReadHandler/);
+    assert.match(route, /hasMcpExecute\(auth\.identity\.scopes\)/);
+    assert.match(route, /hasMcpWrite\(auth\.identity\.scopes\)/);
+    assert.match(route, /mcpExecuteHandler/);
     assert.match(server, /mcpReadHandler = createMcpHandler\(\(server\) => registerRead/);
     assert.doesNotMatch(server, /mcpReadHandler = createMcpHandler\(\(server\) => \{\s*registerRead[\s\S]*registerWrite/m);
   });

@@ -1,6 +1,6 @@
 # VoxAvatar Studio — état et reprise
 
-Dernière mise à jour : 10 décembre 2026. Développement **sur `main` uniquement**. LOT MCP 01D.1 **clôturé**. LOT MCP 01D.2 **étape A** (moteur spend REST) livrée, `mcp.execute` inactif. Retour arrière : `cde7d40`. Recette Léo : 18 USD, 0 consommé. Étape B execute non lancée. Aucun 01E.
+Dernière mise à jour : 10 décembre 2026. Développement **sur `main` uniquement**. LOT MCP 01D.1 **clôturé**. LOT MCP 01D.2 : execute **activé** (6 outils, catalogues 13 / 27 / 33). Inès **non lancée**. Aucun 01E. Retour arrière execute : `d2f3994`.
 
 ## Décisions retenues (LOT 00, validées par Léo, en attente de Christian)
 
@@ -266,7 +266,7 @@ Retour arrière 01D.1 : redeploy Production `7b016d4` (état avant clôture docs
 
 ## LOT MCP 01D.2 — raccord spend (étape A)
 
-REST Studio : `runStudioPaid` avant chaque fournisseur. `mcp.execute` préparé, non enregistré. `VOX_MCP_SCOPES` n’élargit pas le jeton lecture : execute prévu uniquement sur le jeton write + nouveaux grants OAuth. Procédure : `docs/MCP_01D2.md`. Retour arrière : `cde7d40`. Étape B (activation execute, production Inès) : Léo / Christian, pas commencée.
+REST Studio : `runStudioPaid` avant chaque fournisseur. `mcp.execute` **enregistré** (6 outils, pas `cancel_job`). `VOX_MCP_SCOPES=mcp.execute` Production uniquement : jeton lecture 13, write Cursor 33, anciens grants OAuth 27 jusqu’à reconnexion. Procédure Léo : `docs/MCP_01D2.md`. Retour arrière : `d2f3994`. Inès / 01E : pas commencées.
 
 ## Suite
 

@@ -3,11 +3,11 @@ import { MCP_SCOPE, type McpScope } from "./tools.ts";
 const KNOWN = new Set<string>(Object.values(MCP_SCOPE));
 
 /**
- * Enregistrement des outils execute. Rester faux jusqu'à validation Christian + Léo
- * puis bascule explicite (pas une variable d'environnement nouvelle).
+ * Enregistrement des outils execute. Activé 01D.2 après validation Christian + Léo.
+ * VOX_MCP_SCOPES=mcp.execute n'élargit le jeton write que si ce drapeau est vrai.
  */
 export function mcpExecuteRegistrationAllowed(): boolean {
-  return false;
+  return true;
 }
 
 /** Scopes du jeton principal. Défaut : lecture seule. `mcp.execute` retiré tant que l'enregistrement est interdit. */
@@ -36,6 +36,7 @@ export function hasMcpExecute(scopes?: readonly McpScope[]): boolean {
 
 export const READ_ONLY_SCOPES: McpScope[] = [MCP_SCOPE.read];
 export const READ_WRITE_SCOPES: McpScope[] = [MCP_SCOPE.read, MCP_SCOPE.write];
+export const READ_WRITE_EXECUTE_SCOPES: McpScope[] = [MCP_SCOPE.read, MCP_SCOPE.write, MCP_SCOPE.execute];
 
 /**
  * Jeton principal : jamais mcp.execute (même si VOX_MCP_SCOPES le liste).

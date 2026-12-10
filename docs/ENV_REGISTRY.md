@@ -24,7 +24,7 @@ Développement **sur `main` uniquement**. Plus de Preview pour les lots suivants
 | `VOX_MCP_WRITE_TOKEN` | Production ; Preview `feat/mcp-01c-oauth` (plus listé sur `feat/mcp-01b2-write` au 9 déc. 19h) | Jeton MCP lecture + écriture |
 | `VOX_MCP_UID` | Production ; Preview `feat/mcp-01c-oauth` | Compte Firebase de l’identité MCP |
 | `VOX_MCP_ASSISTANT_ID` | Production ; Preview `feat/mcp-01c-oauth` | Identifiant d’assistant MCP |
-| `VOX_MCP_SCOPES` | absent | Scopes du jeton principal |
+| `VOX_MCP_SCOPES` | Production `mcp.execute` (activation 01D.2) | Scopes extra du jeton write (execute) ; jamais appliqué au jeton lecture |
 | `VOX_MCP_REVOKED` | absent | Révocation MCP sans rotation |
 | `VOX_MCP_ALLOWED_ORIGINS` | absent | Origines MCP supplémentaires |
 | `VOX_MCP_PUBLIC_ORIGIN` | Production ; Preview `feat/mcp-01c-oauth` (paramètre public) | Origine publique MCP / issuer OAuth |
@@ -110,11 +110,11 @@ Le Bypass Preview n’est jamais copié sur Production.
 
 - **Variable technique :** `VOX_MCP_SCOPES`
 - **Coffre-fort :** `VOX_MCP_SCOPES`
-- **Environnement :** non posée en Production ni Preview au 9 décembre 2026 (correct pour garder le jeton principal en lecture)
-- **Fonction :** liste CSV. **Jeton principal** (`VOX_MCP_TOKEN`) : `mcp.read` par défaut ; `mcp.write` seulement si listé ; **`mcp.execute` jamais appliqué** à ce jeton. **Jeton write** (`VOX_MCP_WRITE_TOKEN`) : toujours `mcp.read`+`mcp.write` ; `mcp.execute` ajouté seulement si cette variable contient `mcp.execute` **et** que l’enregistrement execute est autorisé en code. Ne pas y mettre `mcp.write` en Production sans validation Christian (élargirait le jeton lecture).
+- **Environnement :** Production **`mcp.execute`** (activation 01D.2, 10 déc. 2026). Pas de Preview. Ne pas y mettre `mcp.write`.
+- **Fonction :** liste CSV. **Jeton principal** (`VOX_MCP_TOKEN`) : `mcp.read` par défaut ; `mcp.write` seulement si listé ; **`mcp.execute` jamais appliqué** à ce jeton (filtré par `scopesForStaticGrant("read")`). **Jeton write** (`VOX_MCP_WRITE_TOKEN`) : toujours `mcp.read`+`mcp.write` ; `mcp.execute` ajouté si cette variable contient `mcp.execute` **et** que l’enregistrement execute est autorisé en code. Grants OAuth déjà émis : scopes figés (read+write = 27 outils).
 - **Consommateurs :** `/api/mcp`
-- **Renouvellement :** n/a tant qu’absente. Activation execute Grok : valeur `mcp.execute` seule (pas `mcp.write`), Production uniquement, pas de rotation de secret, redeploy.
-- **Vérification :** absence → 9 outils pour `VOX_MCP_TOKEN` ; write token 27 outils ; execute absent des deux tant que le code reste inactif.
+- **Renouvellement :** n/a. Valeur `mcp.execute` seule (pas `mcp.write`), Production uniquement, pas de rotation de secret.
+- **Vérification :** `VOX_MCP_TOKEN` → 13 outils ; write sans execute dans le jeton → 27 ; write Production avec `VOX_MCP_SCOPES=mcp.execute` → 33 ; ancien JWT ChatGPT → 27 ; nouveau grant `mcp.execute` → 33.
 
 ### `VOX_MCP_REVOKED`
 

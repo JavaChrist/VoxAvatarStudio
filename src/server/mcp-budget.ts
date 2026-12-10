@@ -119,7 +119,7 @@ export async function toolEstimateProjectCost(input: {
       financialMarginBps: forecast.forecastMarginBps,
       recommendedEnvelope: forecast.recommendedMicros,
     },
-    note: "Avant génération payante. nominal = une prise. provision = tentatives supplémentaires (références 2/3/4/4–5, modifiables, pas une obligation). Marge financière 20 % = recommendedMicros. Distinct de holdMarginBps Kling 10 %. Montage et export 0 USD si hébergement public. Aucun fournisseur. mcp.execute inactif.",
+    note: "Avant génération payante. nominal = une prise. provision = tentatives supplémentaires (références 2/3/4/4–5, modifiables, pas une obligation). Marge financière 20 % = recommendedMicros. Distinct de holdMarginBps Kling 10 %. Montage et export 0 USD si hébergement public. Aucun fournisseur. mcp.execute actif seulement si le jeton le porte.",
   });
 }
 
