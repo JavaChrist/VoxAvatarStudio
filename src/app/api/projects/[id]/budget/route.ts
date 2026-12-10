@@ -49,7 +49,10 @@ export async function POST(request: Request, { params }: Context) {
       reason,
       requestId: typeof body.requestId === "string" ? body.requestId : undefined,
     });
-    if (!result.ok) return Response.json({ error: result.error }, { status: result.status });
+    if (!result.ok) {
+      console.error("[budget] grant refused", action, result.error, result.status);
+      return Response.json({ error: result.error }, { status: result.status });
+    }
     return Response.json({ budget: presentBudget(result.snapshot, id) });
   } catch (error) {
     console.error("[budget] grant failed", errorCode(error));

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Wallet } from "lucide-react";
+import { grantErrorMessage } from "./grant-messages";
 import { BUDGET_STATUS_LABELS } from "./present";
 import { buttonPrimary, buttonSecondary } from "@/ui/buttons";
 import { useModal } from "@/ui/modal/ModalProvider";
@@ -19,7 +20,7 @@ type BudgetView = {
 };
 
 type LedgerView = { id: string; kind: string; amountLabel: string; reason: string; actorType: string; at: string };
-type RequestView = { id: string; kind: string; amountLabel: string; reason: string; status: string; assistantId: string; createdAt: string };
+type RequestView = { id: string; kind: string; amountUsd: number; amountLabel: string; reason: string; status: string; assistantId: string; createdAt: string; forecastId?: string | null };
 
 const KIND_LABELS: Record<string, string> = {
   grant: "Autorisation",
@@ -43,12 +44,14 @@ export function BudgetPanel({
   initialLedger,
   initialRequests,
   canGrant,
+  compact = false,
 }: {
   projectId: string;
   initialBudget: BudgetView;
   initialLedger: LedgerView[];
   initialRequests: RequestView[];
   canGrant: boolean;
+  compact?: boolean;
 }) {
   const router = useRouter();
   const modal = useModal();
@@ -59,6 +62,7 @@ export function BudgetPanel({
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [loadError, setLoadError] = useState("");
+  const [requestAmounts, setRequestAmounts] = useState<Record<string, string>>({});
 
   const load = async () => {
     const response = await fetch(`/api/projects/${projectId}/budget`);
@@ -77,7 +81,10 @@ export function BudgetPanel({
     setLoadError("");
   };
 
-  const grant = async (action: "authorize" | "increase" | "reduce" | "suspend" | "resume", requestId?: string) => {
+  const grant = async (
+    action: "authorize" | "increase" | "reduce" | "suspend" | "resume",
+    options?: { requestId?: string; amountUsd?: number | string },
+  ) => {
     const titles: Record<typeof action, string> = {
       authorize: "Autoriser cette enveloppe ?",
       increase: "Augmenter l'enveloppe ?",
@@ -96,14 +103,19 @@ export function BudgetPanel({
       const response = await fetch(`/api/projects/${projectId}/budget`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, amountUsd: amount, reason: reason.trim() || action, requestId }),
+        body: JSON.stringify({
+          action,
+          amountUsd: options?.amountUsd ?? amount,
+          reason: reason.trim() || action,
+          requestId: options?.requestId,
+        }),
       });
       if (response.status === 401) return router.replace("/connexion");
       if (!response.ok) {
         const data = await response.json().catch(() => null);
         await modal.error({
           title: "Action impossible",
-          body: data?.error === "already_authorized" ? "L'enveloppe existe déjà : utilise une hausse." : "Le serveur a refusé cette action.",
+          body: grantErrorMessage(typeof data?.error === "string" ? data.error : "server_error"),
         });
         return;
       }
@@ -129,7 +141,11 @@ export function BudgetPanel({
         body: JSON.stringify({ decision: "reject", requestId, reason: "refus grantor" }),
       });
       if (!response.ok) {
-        await modal.error({ title: "Refus impossible", body: "La demande n'a pas pu être mise à jour." });
+        const data = await response.json().catch(() => null);
+        await modal.error({
+          title: "Refus impossible",
+          body: grantErrorMessage(typeof data?.error === "string" ? data.error : "server_error"),
+        });
         return;
       }
       await load();
@@ -139,16 +155,17 @@ export function BudgetPanel({
   };
 
   return (
-    <section className="mt-12 rounded-lg border border-line px-4 py-5">
+    <section className={`${compact ? "mt-0" : "mt-12"} rounded-lg border border-line px-4 py-5`}>
       <div className="flex items-center gap-2">
         <Wallet className="size-4 text-accent" aria-hidden />
         <h2 className="text-sm font-medium">Budget</h2>
+        <button type="button" className={`${buttonSecondary} ml-auto`} disabled={busy} onClick={() => void load()}>
+          Actualiser
+        </button>
       </div>
       <p className="mt-1 text-sm text-muted">
-        Suivi comptable du projet. Ce n&apos;est <strong className="font-medium text-ink">pas un plafond des dépenses</strong> tant
-        que le lot 01D.2 n&apos;a pas raccordé voix, Kling, script, inserts et export. Les boutons Générer du Studio ne
-        réservent encore rien. Les prix affichés à la génération sont des <strong className="font-medium text-ink">coûts estimés</strong>,
-        distincts d&apos;un montant réellement facturé.
+        Gestion de l&apos;enveloppe : autoriser, augmenter, réduire ou suspendre. Les générations payantes restent
+        bloquées côté serveur si le disponible ne suffit pas.
       </p>
       {loadError ? <p className="mt-3 text-sm text-danger">{loadError}</p> : null}
       <>
@@ -210,13 +227,13 @@ export function BudgetPanel({
               <button type="button" className={buttonPrimary} disabled={busy} onClick={() => void grant("authorize")}>
                 Autoriser
               </button>
-              <button type="button" className={buttonSecondary} disabled={busy} onClick={() => void grant("increase")}>
+              <button type="button" className={buttonSecondary} disabled={busy || budget.status === "unauthorized"} onClick={() => void grant("increase")}>
                 Augmenter
               </button>
-              <button type="button" className={buttonSecondary} disabled={busy} onClick={() => void grant("reduce")}>
+              <button type="button" className={buttonSecondary} disabled={busy || budget.status === "unauthorized"} onClick={() => void grant("reduce")}>
                 Réduire
               </button>
-              <button type="button" className={buttonSecondary} disabled={busy} onClick={() => void grant(budget.status === "suspended" ? "resume" : "suspend")}>
+              <button type="button" className={buttonSecondary} disabled={busy || budget.status === "unauthorized"} onClick={() => void grant(budget.status === "suspended" ? "resume" : "suspend")}>
                 {budget.status === "suspended" ? "Reprendre" : "Suspendre"}
               </button>
             </div>
@@ -236,20 +253,38 @@ export function BudgetPanel({
                   .map((item) => (
                     <li key={item.id} className="rounded-md border border-line px-3 py-2 text-sm">
                       <p>
-                        {KIND_LABELS[item.kind] ?? item.kind} · {item.amountLabel}
+                        {KIND_LABELS[item.kind] ?? item.kind} · demandé {item.amountLabel}
                       </p>
                       <p className="text-muted">{item.reason}</p>
-                      <p className="text-xs text-quiet">Assistant {item.assistantId}</p>
+                      <p className="text-xs text-quiet">
+                        Assistant {item.assistantId}
+                        {item.forecastId ? ` · prévisionnel ${item.forecastId}` : ""}
+                      </p>
                       {canGrant ? (
-                      <div className="mt-2 flex gap-2">
+                      <div className="mt-2 space-y-2">
+                        <label className="block text-xs text-muted">
+                          Montant à accorder (USD)
+                          <input
+                            value={requestAmounts[item.id] ?? String(item.amountUsd)}
+                            onChange={(event) => setRequestAmounts((current) => ({ ...current, [item.id]: event.target.value }))}
+                            className="mt-1 w-full rounded-lg border border-line bg-black px-3 py-2 text-sm"
+                            inputMode="decimal"
+                            autoComplete="off"
+                          />
+                        </label>
+                        <div className="flex gap-2">
                         <button
                           type="button"
                           className={buttonPrimary}
                           disabled={busy}
                           onClick={() => {
-                            setAmount(item.amountLabel.replace(" USD", ""));
+                            const granted = requestAmounts[item.id] ?? String(item.amountUsd);
+                            setAmount(granted);
                             setReason(item.reason);
-                            void grant(item.kind === "increase" ? "increase" : "authorize", item.id);
+                            void grant(item.kind === "increase" ? "increase" : "authorize", {
+                              requestId: item.id,
+                              amountUsd: granted,
+                            });
                           }}
                         >
                           Accorder
@@ -257,6 +292,7 @@ export function BudgetPanel({
                         <button type="button" className={buttonSecondary} disabled={busy} onClick={() => void reject(item.id)}>
                           Refuser
                         </button>
+                        </div>
                       </div>
                       ) : null}
                     </li>

@@ -22,13 +22,26 @@ export function usdToMicros(usd: number): UsdMicros | null {
 export function parseUsdAmount(raw: unknown): UsdMicros | null {
   if (typeof raw === "number") return usdToMicros(raw);
   if (typeof raw !== "string") return null;
-  const text = raw.trim().replace(",", ".");
+  const text = raw
+    .trim()
+    .replace(/\u00a0/g, " ")
+    .replace(",", ".")
+    .replace(/\s*USD\s*$/i, "")
+    .replace(/\s*\$\s*$/, "")
+    .trim();
   if (!/^\d+(\.\d{1,6})?$/.test(text)) return null;
   const [whole, frac = ""] = text.split(".");
   const padded = (frac + "000000").slice(0, 6);
   const micros = Number(whole) * USD_MICROS + Number(padded);
   if (!Number.isInteger(micros) || micros < 0 || micros > MAX_ENVELOPE_MICROS) return null;
   return micros;
+}
+
+/** Montant accordé : saisie grantor si valide, sinon montant demandé. */
+export function resolveGrantAmount(requested: UsdMicros, override?: UsdMicros): UsdMicros | null {
+  if (isUsdMicros(override) && override > 0) return override;
+  if (isUsdMicros(requested) && requested > 0) return requested;
+  return null;
 }
 
 export function microsToUsdNumber(micros: UsdMicros): number {

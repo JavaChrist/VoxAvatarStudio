@@ -15,7 +15,7 @@ import {
   snapshotOf,
   suspendEnvelope,
 } from "@/features/budget/engine";
-import { isUsdMicros, type UsdMicros } from "@/features/budget/money";
+import { isUsdMicros, resolveGrantAmount, type UsdMicros } from "@/features/budget/money";
 import type { BudgetHold, BudgetRequest, Envelope, LedgerEntry, LedgerKind } from "@/features/budget/types";
 import { budgetRequestDocId, isBudgetGrantor } from "@/features/budget/grantor";
 import { EXPENSES_CLEAR_LIMIT, emptiedExpenseArchive, type CompactExpenseArchive } from "@/features/budget/history";
@@ -211,52 +211,82 @@ export async function applyGrant(
   let error: string | null = null;
   await adminDb().runTransaction(async (transaction) => {
     const envelopeSnap = await transaction.get(envelopeRef);
+    const requestRef = input.requestId ? requestsCol(projectId).doc(input.requestId) : null;
+    const requestSnap = requestRef ? await transaction.get(requestRef) : null;
     if (envelopeSnap.exists && envelopeSnap.get("ownerUid") && envelopeSnap.get("ownerUid") !== user.uid) {
       error = "forbidden";
       return;
+    }
+    let amountMicros = input.amountMicros;
+    let acceptRequest = false;
+    if (input.requestId) {
+      if (
+        !requestSnap?.exists ||
+        requestSnap.get("ownerUid") !== user.uid ||
+        requestSnap.get("projectId") !== projectId
+      ) {
+        error = "request_not_found";
+        return;
+      }
+      if (requestSnap.get("status") !== "pending") {
+        error = "request_not_pending";
+        return;
+      }
+      const requested = Number(requestSnap.get("amountMicros"));
+      if (!isUsdMicros(requested) || requested <= 0) {
+        error = "invalid_amount";
+        return;
+      }
+      const granted = resolveGrantAmount(requested, input.amountMicros);
+      if (granted == null) {
+        error = "invalid_amount";
+        return;
+      }
+      amountMicros = granted;
+      acceptRequest = true;
     }
     const current = readEnvelope(envelopeSnap);
     let next = current;
     let kind: LedgerKind = "grant";
     let amount: UsdMicros = 0;
     if (action === "authorize") {
-      if (!isUsdMicros(input.amountMicros) || !input.amountMicros) {
+      if (!isUsdMicros(amountMicros) || !amountMicros) {
         error = "invalid_amount";
         return;
       }
-      const result = grantEnvelope(current, input.amountMicros);
+      const result = grantEnvelope(current, amountMicros);
       if (!result.ok) {
         error = result.error;
         return;
       }
       next = result.envelope;
-      amount = input.amountMicros;
+      amount = amountMicros;
       kind = "grant";
     } else if (action === "increase") {
-      if (!isUsdMicros(input.amountMicros) || !input.amountMicros) {
+      if (!isUsdMicros(amountMicros) || !amountMicros) {
         error = "invalid_amount";
         return;
       }
-      const result = increaseEnvelope(current, input.amountMicros);
+      const result = increaseEnvelope(current, amountMicros);
       if (!result.ok) {
         error = result.error;
         return;
       }
       next = result.envelope;
-      amount = input.amountMicros;
+      amount = amountMicros;
       kind = "increase";
     } else if (action === "reduce") {
-      if (!isUsdMicros(input.amountMicros) || !input.amountMicros) {
+      if (!isUsdMicros(amountMicros) || !amountMicros) {
         error = "invalid_amount";
         return;
       }
-      const result = reduceEnvelope(current, input.amountMicros);
+      const result = reduceEnvelope(current, amountMicros);
       if (!result.ok) {
         error = result.error;
         return;
       }
       next = result.envelope;
-      amount = input.amountMicros;
+      amount = amountMicros;
       kind = "reduce";
     } else if (action === "suspend") {
       const result = suspendEnvelope(current);
@@ -286,16 +316,15 @@ export async function applyGrant(
       { merge: true },
     );
     transaction.set(ledgerCol(projectId).doc(), ledgerPayload(user.uid, projectId, kind, amount, reason, actor));
-    if (input.requestId) {
-      const requestRef = requestsCol(projectId).doc(input.requestId);
-      const requestSnap = await transaction.get(requestRef);
-      if (requestSnap.exists && requestSnap.get("ownerUid") === user.uid && requestSnap.get("projectId") === projectId) {
-        transaction.update(requestRef, { status: "accepted", decidedAt: FieldValue.serverTimestamp(), decidedBy: user.email });
-        transaction.set(envelopeRef, { pendingRequestCount: FieldValue.increment(-1) }, { merge: true });
-      }
+    if (acceptRequest && requestRef) {
+      transaction.update(requestRef, { status: "accepted", decidedAt: FieldValue.serverTimestamp(), decidedBy: user.email });
+      transaction.set(envelopeRef, { pendingRequestCount: FieldValue.increment(-1) }, { merge: true });
     }
   });
-  if (error) return { ok: false as const, error, status: error === "invalid_amount" ? 400 : 409 };
+  if (error) {
+    const status = error === "invalid_amount" || error === "invalid_input" ? 400 : error === "forbidden" ? 403 : error === "request_not_found" || error === "not_found" ? 404 : 409;
+    return { ok: false as const, error, status };
+  }
   const loaded = await getProjectBudget(user.uid, projectId);
   return { ok: true as const, snapshot: loaded?.snapshot ?? snapshotOf(emptyEnvelope()) };
 }

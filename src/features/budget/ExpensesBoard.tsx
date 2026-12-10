@@ -19,7 +19,9 @@ import {
   type LibraryView,
   type ProjectCard,
 } from "@/features/projects/library";
-import { buttonDanger, buttonSecondary } from "@/ui/buttons";
+import { buttonDanger, buttonPrimary, buttonSecondary } from "@/ui/buttons";
+import { BudgetPanel } from "./BudgetPanel";
+import { grantErrorMessage } from "./grant-messages";
 import { Select } from "@/ui/Select";
 import { useModal } from "@/ui/modal/ModalProvider";
 import { USD_MICROS } from "./money";
@@ -42,7 +44,21 @@ const CHARGE_LABELS: Record<ChargeKind, string> = {
   zero: "0 USD",
 };
 
-type ExpenseView = LibraryView | { kind: "hidden" } | { kind: "deleted" };
+type ExpenseView = LibraryView | { kind: "hidden" } | { kind: "deleted" } | { kind: "pending" };
+
+export type PendingRequestRow = {
+  id: string;
+  projectId: string;
+  topic: string;
+  kind: string;
+  amountUsd: number;
+  amountLabel: string;
+  reason: string;
+  assistantId: string;
+  createdAt: string;
+  status: string;
+  forecastId?: string | null;
+};
 
 type Row = {
   card: ProjectCard;
@@ -53,6 +69,9 @@ type Row = {
     status: keyof typeof BUDGET_STATUS_LABELS;
     authorizedLabel: string;
     consumedLabel: string;
+    reservedLabel: string;
+    uncertainLabel: string;
+    overdraftLabel: string;
     availableLabel: string;
     availableMicros: number;
   };
@@ -106,18 +125,25 @@ export function ExpensesBoard({
   rows,
   pendingRequestCount,
   billingUnknownCount,
+  pendingRequests,
+  canGrant,
   canClearExpenses,
+  initialPending,
 }: {
   folders: ProjectFolder[];
   rows: Row[];
   pendingRequestCount: number;
   billingUnknownCount: number;
+  pendingRequests: PendingRequestRow[];
+  canGrant: boolean;
   canClearExpenses: boolean;
+  initialPending?: boolean;
 }) {
   const router = useRouter();
   const modal = useModal();
   const openIds = useOpenIds();
-  const [view, setView] = useState<ExpenseView>({ kind: "catalog" });
+  const [view, setView] = useState<ExpenseView>(initialPending ? { kind: "pending" } : { kind: "catalog" });
+  const [amountEdits, setAmountEdits] = useState<Record<string, string>>({});
   const [query, setQuery] = useState("");
   const [year, setYear] = useState<number | "all">("all");
   const [page, setPage] = useState(1);
@@ -144,6 +170,10 @@ export function ExpensesBoard({
 
   const cardsForView = useMemo(() => {
     const byYear = decorated.filter((row) => inYear(row.summary.latestAt, year) || inYear(row.card.createdAt, year));
+    if (view.kind === "pending") {
+      const pendingIds = new Set(pendingRequests.map((item) => item.projectId));
+      return searchProjects(byYear.filter((row) => pendingIds.has(row.card.id)).map((row) => row.card), query);
+    }
     if (view.kind === "hidden") return searchProjects(byYear.filter((row) => row.hidden).map((row) => row.card), query);
     if (view.kind === "deleted") return searchProjects(byYear.filter((row) => row.deleted).map((row) => row.card), query);
     return visibleProjects(
@@ -154,7 +184,7 @@ export function ExpensesBoard({
       "updatedAt",
       "desc",
     );
-  }, [decorated, view, query, year]);
+  }, [decorated, view, query, year, pendingRequests]);
 
   const visibleIds = cardsForView.map((card) => card.id);
   const paged = paginateIds(visibleIds, page);
@@ -181,6 +211,8 @@ export function ExpensesBoard({
         ? "Masqués"
         : view.kind === "deleted"
           ? "Projets supprimés"
+          : view.kind === "pending"
+            ? "Demandes en attente"
           : VIEW_LABELS[view.kind];
 
   const chooseView = (next: ExpenseView) => {
@@ -188,6 +220,51 @@ export function ExpensesBoard({
     setPage(1);
     setRailOpen(false);
     setSelected([]);
+  };
+
+  const decideRequest = async (item: PendingRequestRow, decision: "accept" | "reject") => {
+    const granted = amountEdits[item.id] ?? String(item.amountUsd);
+    const ok = await modal.confirm({
+      title: decision === "accept" ? "Accorder cette enveloppe ?" : "Refuser cette demande ?",
+      body:
+        decision === "accept"
+          ? `${item.topic} · ${granted} USD (demandé ${item.amountLabel}). Seul un compte Studio (Christian) peut valider.`
+          : "La demande restera dans l'historique, sans autoriser l'enveloppe.",
+      confirmLabel: decision === "accept" ? "Accorder" : "Refuser",
+    });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      const response =
+        decision === "reject"
+          ? await fetch(`/api/projects/${item.projectId}/budget/requests`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ decision: "reject", requestId: item.id, reason: "refus grantor" }),
+            })
+          : await fetch(`/api/projects/${item.projectId}/budget`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                action: item.kind === "increase" ? "increase" : "authorize",
+                amountUsd: granted,
+                reason: item.reason || "grant",
+                requestId: item.id,
+              }),
+            });
+      if (response.status === 401) return router.replace("/connexion");
+      if (!response.ok) {
+        const data = await response.json().catch(() => null);
+        await modal.error({
+          title: "Action impossible",
+          body: grantErrorMessage(typeof data?.error === "string" ? data.error : "server_error"),
+        });
+        return;
+      }
+      router.refresh();
+    } finally {
+      setBusy(false);
+    }
   };
 
   const hide = async (projectId: string, dashboardHidden: boolean) => {
@@ -361,6 +438,13 @@ export function ExpensesBoard({
       </button>
       <button
         type="button"
+        className={`rounded-md px-3 py-2 text-left text-sm ${view.kind === "pending" ? "bg-hover text-ink" : "text-muted hover:text-ink"}`}
+        onClick={() => chooseView({ kind: "pending" })}
+      >
+        Demandes en attente
+      </button>
+      <button
+        type="button"
         className={`rounded-md px-3 py-2 text-left text-sm ${view.kind === "deleted" ? "bg-hover text-ink" : "text-muted hover:text-ink"}`}
         onClick={() => chooseView({ kind: "deleted" })}
       >
@@ -371,12 +455,18 @@ export function ExpensesBoard({
     </nav>
   );
 
-  const kpiCard = (label: string, value: string) => (
-    <div className="rounded-xl border border-line bg-surface px-5 py-4">
-      <dt className="text-sm text-muted">{label}</dt>
-      <dd className="mt-2 text-3xl font-medium tracking-tight text-accent tabular-nums sm:text-4xl">{value}</dd>
-    </div>
-  );
+  const kpiCard = (label: string, value: string, onOpen?: () => void) =>
+    onOpen ? (
+      <button type="button" onClick={onOpen} className="rounded-xl border border-line bg-surface px-5 py-4 text-left hover:border-accent">
+        <dt className="text-sm text-muted">{label}</dt>
+        <dd className="mt-2 text-3xl font-medium tracking-tight text-accent tabular-nums sm:text-4xl">{value}</dd>
+      </button>
+    ) : (
+      <div className="rounded-xl border border-line bg-surface px-5 py-4">
+        <dt className="text-sm text-muted">{label}</dt>
+        <dd className="mt-2 text-3xl font-medium tracking-tight text-accent tabular-nums sm:text-4xl">{value}</dd>
+      </div>
+    );
 
   return (
     <div>
@@ -392,7 +482,7 @@ export function ExpensesBoard({
         {kpiCard("Dépenses de la vue", formatAmount(totals.computedMicros))}
         {kpiCard("Dépenses totales", formatAmount(global.computedMicros))}
         {kpiCard("Budgets disponibles", formatAmount(availableMicros))}
-        {kpiCard("Demandes en attente", String(pendingRequestCount))}
+        {kpiCard("Demandes en attente", String(pendingRequestCount), () => chooseView({ kind: "pending" }))}
       </dl>
       <p className="mt-3 text-sm text-muted">
         Estimé {formatAmount(totals.estimatedMicros)} · Inconnus {totals.unknownCount} ligne{totals.unknownCount > 1 ? "s" : ""} · Compte estimé{" "}
@@ -452,6 +542,56 @@ export function ExpensesBoard({
               <input value={query} onChange={(event) => { setQuery(event.target.value); setPage(1); }} placeholder="Rechercher un projet…" className="h-10 w-full rounded-lg border border-line bg-surface pr-3 pl-9 text-sm outline-none focus:border-accent" />
             </label>
           </div>
+          {view.kind === "pending" ? (
+            <ul className="mb-6 space-y-3">
+              {pendingRequests.length === 0 ? (
+                <li className="rounded-lg border border-line px-4 py-8 text-center text-sm text-muted">Aucune demande en attente.</li>
+              ) : (
+                pendingRequests.map((item) => (
+                  <li key={`${item.projectId}:${item.id}`} className="rounded-xl border border-line bg-surface px-4 py-3 text-sm">
+                    <p className="font-medium">{item.topic}</p>
+                    <p className="mt-1 text-muted">{item.reason}</p>
+                    <p className="mt-1 text-xs text-quiet">
+                      Assistant {item.assistantId} · {formatDate(item.createdAt)}
+                      {item.forecastId ? ` · prévisionnel ${item.forecastId}` : ""}
+                    </p>
+                    <p className="mt-1 text-xs text-muted">Demandé {item.amountLabel}</p>
+                    {canGrant ? (
+                      <label className="mt-3 block text-xs text-muted">
+                        Montant à accorder (USD)
+                        <input
+                          value={amountEdits[item.id] ?? String(item.amountUsd)}
+                          onChange={(event) => setAmountEdits((current) => ({ ...current, [item.id]: event.target.value }))}
+                          className="mt-1 h-10 w-full rounded-lg border border-line bg-black px-3 text-sm text-ink"
+                          inputMode="decimal"
+                          autoComplete="off"
+                        />
+                      </label>
+                    ) : (
+                      <p className="mt-2 text-accent tabular-nums">{item.amountLabel}</p>
+                    )}
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {canGrant ? (
+                        <>
+                          <button type="button" className={buttonPrimary} disabled={busy} onClick={() => void decideRequest(item, "accept")}>
+                            Accorder
+                          </button>
+                          <button type="button" className={buttonSecondary} disabled={busy} onClick={() => void decideRequest(item, "reject")}>
+                            Refuser
+                          </button>
+                        </>
+                      ) : (
+                        <p className="text-xs text-muted">Seul le grantor peut accorder ou refuser.</p>
+                      )}
+                      <Link href={`/projets/${item.projectId}`} className="text-xs text-accent hover:underline">
+                        Ouvrir le projet
+                      </Link>
+                    </div>
+                  </li>
+                ))
+              )}
+            </ul>
+          ) : null}
           {view.kind === "catalog" && !query ? (
             <ul className="mb-6 space-y-2">
               {childFolders(folders, null).map((folder) => {
@@ -481,6 +621,8 @@ export function ExpensesBoard({
               })}
             </ul>
           ) : null}
+          {view.kind === "pending" ? null : (
+          <>
           <div className="mb-3 flex flex-wrap items-center gap-2">
             <h2 className="text-xl">{title}</h2>
             {canClearExpenses && selected.length > 0 ? (
@@ -529,6 +671,16 @@ export function ExpensesBoard({
                   </div>
                   {expanded === row.card.id ? (
                     <div className="mt-3 space-y-3">
+                      {row.deleted ? null : (
+                        <BudgetPanel
+                          projectId={row.card.id}
+                          canGrant={canGrant}
+                          compact
+                          initialBudget={row.envelope}
+                          initialLedger={[]}
+                          initialRequests={pendingRequests.filter((item) => item.projectId === row.card.id)}
+                        />
+                      )}
                       {row.summary.lines.length === 0 ? (
                         <p className="text-sm text-muted">Aucun suivi en cours. Les générations suivantes reprendront le compteur.</p>
                       ) : (
@@ -591,6 +743,8 @@ export function ExpensesBoard({
               Charger {EXPENSE_PAGE_SIZE} projets de plus
             </button>
           ) : null}
+          </>
+          )}
         </section>
       </div>
     </div>

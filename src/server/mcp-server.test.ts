@@ -109,6 +109,14 @@ describe("contrat serveur MCP", () => {
     assert.doesNotMatch(budgetServer, /purgeDeletedProjectHistory/);
   });
 
+  it("lit la demande budgétaire avant d'écrire l'enveloppe", () => {
+    const fn = budgetServer.slice(budgetServer.indexOf("export async function applyGrant"), budgetServer.indexOf("export async function rejectBudgetRequest"));
+    const lastGet = fn.lastIndexOf("transaction.get");
+    const firstSet = fn.indexOf("transaction.set");
+    assert.ok(lastGet >= 0 && firstSet > lastGet);
+    assert.doesNotMatch(fn.slice(firstSet), /transaction\.get/);
+  });
+
   it("réserve l'enveloppe au grantor VOX_MCP_UID et isole par ownerUid", () => {
     assert.match(budgetServer, /isBudgetGrantor/);
     assert.match(budgetServer, /budgetRequestDocId/);

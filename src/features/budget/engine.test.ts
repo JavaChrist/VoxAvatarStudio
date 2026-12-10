@@ -41,6 +41,27 @@ describe("moteur budgétaire", () => {
     assert.equal(snapshotOf(granted.envelope).availableMicros, usd(10));
   });
 
+  it("refuse augmenter, réduire, suspendre et reprendre sans enveloppe autorisée", () => {
+    const empty = emptyEnvelope();
+    assert.equal(increaseEnvelope(empty, usd(1)).ok, false);
+    assert.equal(reduceEnvelope(empty, usd(1)).ok, false);
+    assert.equal(suspendEnvelope(empty).ok, false);
+    assert.equal(resumeEnvelope(empty).ok, false);
+    assert.deepEqual(increaseEnvelope(empty, usd(1)), { ok: false, error: "unauthorized" });
+  });
+
+  it("accorde 4.404 USD comme première autorisation, pas comme hausse", () => {
+    const granted = grantEnvelope(emptyEnvelope(), usd(4.404));
+    assert.ok(granted.ok);
+    if (!granted.ok) return;
+    assert.equal(granted.envelope.authorizedMicros, 4_404_000);
+    assert.equal(grantEnvelope(granted.envelope, usd(1)).ok, false);
+    const up = increaseEnvelope(granted.envelope, usd(1));
+    assert.ok(up.ok);
+    if (!up.ok) return;
+    assert.equal(up.envelope.authorizedMicros, 5_404_000);
+  });
+
   it("refuse une seconde autorisation initiale (augmenter à part)", () => {
     const first = grantEnvelope(emptyEnvelope(), usd(5));
     assert.ok(first.ok);

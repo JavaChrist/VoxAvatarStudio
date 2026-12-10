@@ -1,5 +1,5 @@
 import "server-only";
-import { presentBudget } from "@/features/budget/present";
+import { presentBudget, presentRequest } from "@/features/budget/present";
 import { snapshotOf, emptyEnvelope } from "@/features/budget/engine";
 import {
   applyLedgerPrecedence,
@@ -118,7 +118,7 @@ export async function listExpenseDashboard(uid: string) {
       { ...archive, deletedAt: archive.deletedAt || toIso(data.projectDeletedAt) },
       clearedAt.get(doc.id),
     );
-    if (summary.lines.length === 0) continue;
+    if (summary.lines.length === 0 && !(Number(data.pendingRequestCount) > 0)) continue;
     deletedRows.push({
       card: deletedCard(doc.id, archive),
       hidden: hidden.has(doc.id),
@@ -145,5 +145,28 @@ export async function listExpenseDashboard(uid: string) {
       envelope: presentBudget(envelopes.get(project.id) ?? snapshotOf(emptyEnvelope()), project.id, project.topic),
     };
   });
-  return { folders, rows: [...liveRows, ...deletedRows], pendingRequestCount, billingUnknownCount };
+  const pendingDocs = envelopesSnap.docs.filter((doc) => doc.get("ownerUid") === uid && Number(doc.get("pendingRequestCount")) > 0);
+  const pendingSnaps = await Promise.all(pendingDocs.map((doc) => doc.ref.collection("requests").where("status", "==", "pending").get()));
+  const topicById = new Map(liveRows.map((row) => [row.card.id, row.card.topic]));
+  for (const row of deletedRows) topicById.set(row.card.id, row.card.topic);
+  const pendingRequests = pendingSnaps.flatMap((snap, index) => {
+    const projectId = pendingDocs[index]?.id ?? "";
+    return snap.docs
+      .filter((doc) => doc.get("ownerUid") === uid)
+      .map((doc) => {
+        const presented = presentRequest({
+          id: doc.id,
+          kind: doc.get("kind") === "increase" ? "increase" : "open",
+          amountMicros: Number(doc.get("amountMicros")) || 0,
+          reason: String(doc.get("reason") ?? ""),
+          status: "pending",
+          assistantId: String(doc.get("assistantId") ?? ""),
+          clientOperationId: String(doc.get("clientOperationId") ?? ""),
+          createdAt: toIso(doc.get("createdAt")),
+          forecastId: typeof doc.get("forecastId") === "string" ? doc.get("forecastId") : undefined,
+        });
+        return { ...presented, projectId, topic: topicById.get(projectId) ?? projectId };
+      });
+  });
+  return { folders, rows: [...liveRows, ...deletedRows], pendingRequestCount, billingUnknownCount, pendingRequests };
 }

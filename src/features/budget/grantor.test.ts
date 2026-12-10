@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { grantErrorMessage } from "./grant-messages.ts";
 import { assertsSameOwner, budgetRequestDocId, isBudgetGrantor } from "./grantor.ts";
 import { MAX_ENVELOPE_MICROS, parseUsdAmount, usdToMicros } from "./money.ts";
 
@@ -20,6 +21,13 @@ describe("grantor budgétaire", () => {
     assert.notEqual(a, b);
     assert.equal(assertsSameOwner("owner-a", "owner-a"), true);
     assert.equal(assertsSameOwner("owner-a", "owner-b"), false);
+  });
+
+  it("explique chaque refus d'enveloppe sans message générique", () => {
+    assert.match(grantErrorMessage("unauthorized"), /Aucune enveloppe/);
+    assert.match(grantErrorMessage("already_authorized"), /hausse/);
+    assert.match(grantErrorMessage("invalid_amount"), /4\.404/);
+    assert.match(grantErrorMessage("inconnue"), /inconnue/);
   });
 });
 

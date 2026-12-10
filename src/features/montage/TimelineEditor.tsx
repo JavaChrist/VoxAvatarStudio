@@ -55,13 +55,10 @@ import { buttonPrimary, buttonSecondary } from "@/ui/buttons";
 import { Select } from "@/ui/Select";
 import { useModal } from "@/ui/modal/ModalProvider";
 import { DeleteProjectButton } from "@/features/projects/DeleteProjectButton";
-import { estimateExportCostUsd, estimateMontageCostUsd } from "@/features/projects/pricing";
 
 type SaveState = "saved" | "dirty" | "saving" | "error";
 
 const STEPS = ["1 Importer", "2 Assembler", "3 Personnaliser", "4 Prévisualiser", "5 Exporter"];
-const formatUsd = (amount: number) =>
-  amount.toLocaleString("fr-FR", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 function FoldRail({ label, side, onOpen }: { label: string; side: "left" | "right"; onOpen: () => void }) {
   return (
@@ -754,10 +751,6 @@ export function TimelineEditor({
             </button>
             {menuOpen ? (
               <div className="absolute right-0 z-30 mt-1 w-64 rounded-lg border border-line bg-surface py-1 shadow-lg">
-                <p className="px-3 py-1 text-[11px] text-quiet">
-                  Assemblage : coût estimé {formatUsd(estimateMontageCostUsd())}. Export : coût estimé{" "}
-                  {formatUsd(estimateExportCostUsd())}. Rien n&apos;est facturé. Export : lot suivant.
-                </p>
                 <DeleteProjectButton projectId={project.id} topic={project.topic} hasScript={false} hasVoice={false} variant="menu" />
               </div>
             ) : null}
