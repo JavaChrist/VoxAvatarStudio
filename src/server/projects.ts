@@ -12,6 +12,7 @@ import { readProjectMontage, readTimeline, type Timeline } from "@/features/proj
 import { getBackground } from "@/server/backgrounds";
 import { getMusic } from "@/server/music";
 import { getSignature } from "@/server/signatures";
+import { compactExpenseArchive, toExpenseSource } from "@/features/budget/history";
 import { hasActiveAvatar } from "@/features/projects/video";
 import { EMPTY_OVERRIDE } from "@/features/projects/signature-override";
 import type { AvatarVideo } from "@/features/projects/video";
@@ -507,6 +508,22 @@ export async function deleteProject(uid: string, id: string, removeFiles: Projec
     ...Object.values((snapshot.get("transparentRenders") ?? {}) as Record<string, { renderId?: unknown }>),
   ];
   const renderIds = renders.flatMap(({ renderId }) => (typeof renderId === "string" ? [renderId] : []));
+  const project = toProject(snapshot);
+  const budgetRef = adminDb().collection("projectBudgets").doc(id);
+  const budgetSnap = await budgetRef.get();
+  const rawCleared = budgetSnap.get("expensesClearedAt");
+  const clearedAt = typeof rawCleared === "string" ? rawCleared : rawCleared instanceof Timestamp ? rawCleared.toDate().toISOString() : null;
+  const archive = compactExpenseArchive(toExpenseSource(project), new Date().toISOString(), clearedAt);
+  await budgetRef.set(
+    {
+      ownerUid: uid,
+      projectId: id,
+      projectDeletedAt: FieldValue.serverTimestamp(),
+      expenseArchive: archive,
+      updatedAt: FieldValue.serverTimestamp(),
+    },
+    { merge: true },
+  );
   // Fichiers d'abord : si la suite échoue, le projet reste visible et la suppression peut être relancée.
   await removeFiles(id, renderIds);
   await adminDb().recursiveDelete(ref);

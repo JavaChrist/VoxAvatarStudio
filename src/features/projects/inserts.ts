@@ -3,10 +3,12 @@
 import { detectLogoType, LOGO_EXTENSIONS, LOGO_TYPES, type LogoType } from "@/features/signatures/schema";
 import { SCRIPT_LIMITS } from "./script";
 
+export { GENERATED_IMAGE_COST_USD, estimateInsertCostUsd } from "./pricing.ts";
+
 /** Description envoyée pour générer une image : pré-remplie avec l'idée visuelle de la scène, donc même plafond. */
 export const IMAGE_DESCRIPTION = { min: 3, max: SCRIPT_LIMITS.visualMax } as const;
 
-/** Prix affiché d'une image générée : Nano Banana sur fal, 0,0398 $ par image (page du modèle, le 2026-11-25). */
+/** Prix affiché d'une image générée : même tarif que `GENERATED_IMAGE_COST_USD`, libellé arrondi conservé. */
 export const GENERATED_IMAGE_COST_LABEL = "environ 0,04 $";
 
 /** Description nettoyée (espaces regroupés), ou null si elle est absente, trop courte ou trop longue. */

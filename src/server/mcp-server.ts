@@ -188,7 +188,7 @@ function registerRead(server: ToolHost) {
       "estimate_operation_cost",
       {
         title: "Estimer une opération",
-        description: "Coût local sans appel fournisseur. Fiabilité et tarifs datés du dépôt / cadrage 01A.",
+        description: "Coût estimé (fonctions Studio), pas un montant facturé. Aucun appel fournisseur.",
         annotations: MCP_READ_ANNOTATIONS,
         _meta: { securitySchemes: MCP_READ_SECURITY },
         inputSchema: z.object({
@@ -207,7 +207,7 @@ function registerRead(server: ToolHost) {
       "estimate_project_cost",
       {
         title: "Prévisionnel projet",
-        description: "Lignes, inconnus, marge prévisionnelle 20 % configurable. Distinct de la réserve d'opération. Aucun fournisseur.",
+        description: "Prévisionnel estimé (pas facturé). Marge 20 %. Montage et export peuvent valoir 0 USD. Aucun fournisseur.",
         annotations: MCP_READ_ANNOTATIONS,
         _meta: { securitySchemes: MCP_READ_SECURITY },
         inputSchema: z.object({

@@ -96,6 +96,19 @@ describe("contrat serveur MCP", () => {
     assert.match(auth, /resolveOauthIdentity/);
   });
 
+  it("conserve l'archive budgétaire à la suppression de projet", () => {
+    assert.match(projects, /expenseArchive/);
+    assert.match(projects, /projectDeletedAt/);
+    assert.doesNotMatch(projects, /recursiveDelete\(budgetRef\)/);
+  });
+
+  it("efface les dépenses d'un projet vivant sans recréditer l'enveloppe", () => {
+    assert.match(budgetServer, /clearProjectExpenses/);
+    assert.match(budgetServer, /expensesClearedAt/);
+    assert.doesNotMatch(budgetServer, /project_active/);
+    assert.doesNotMatch(budgetServer, /purgeDeletedProjectHistory/);
+  });
+
   it("réserve l'enveloppe au grantor VOX_MCP_UID et isole par ownerUid", () => {
     assert.match(budgetServer, /isBudgetGrantor/);
     assert.match(budgetServer, /budgetRequestDocId/);

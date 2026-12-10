@@ -1,6 +1,6 @@
 # VoxAvatar Studio — état et reprise
 
-Dernière mise à jour : 10 décembre 2026. Développement **sur `main` uniquement**. Livraison MCP 01D.1 en cours (grantor `VOX_MCP_UID`). Retour arrière Production : `78bd903`.
+Dernière mise à jour : 10 décembre 2026. Développement **sur `main` uniquement**. Complément MCP 01D.1 poussé (tableau Dépenses, tampon `expensesClearedAt`). Recette visuelle Christian et recette MCP Léo **en attente** : le lot n'est pas clôturé. Retour arrière Production : `d90b43e`. 01D.2 non commencé.
 
 ## Décisions retenues (LOT 00, validées par Léo, en attente de Christian)
 
@@ -258,7 +258,9 @@ Procédure : `docs/MCP_01C.md`. Pas de WorkOS.
 
 ## LOT MCP 01D.1 — enveloppe
 
-Moteur micros USD, 27 outils MCP, grantor = `VOX_MCP_UID`. Pas de raccordement des générations (01D.2) : l’enveloppe n’est pas un plafond réel. Procédure : `docs/MCP_01D1.md`. Retour arrière : `78bd903`.
+Moteur micros USD, 27 outils MCP, grantor = `VOX_MCP_UID`. Tarifs Studio mutualisés (`pricing.ts`). Tableau `/depenses` : suivi de production (pas comptabilité) ; Christian peut effacer les dépenses d'un projet encore ouvert (`expensesClearedAt`, sans recréditer l'enveloppe). Couleurs KPI orange / dossiers maquette. Pas de raccordement des générations (01D.2). Procédure : `docs/MCP_01D1.md`.
+
+Recette : **ne supprimer aucune dépense réelle** ; projets de test seulement. Recette visuelle Christian + MCP Léo (27 outils, OAuth ChatGPT, Cursor, REST) avant clôture. Retour arrière : redeploy Production `d90b43e`.
 
 ## Suite
 

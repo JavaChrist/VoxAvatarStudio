@@ -15,6 +15,8 @@ export const RENDER_STALL_AFTER_MS = 50 * 60 * 1000;
 /** Durée observée au test local du 2026-11-23 : environ 2 min pour 35 s de vidéo. Sert seulement à l'affichage. */
 export const RENDER_ESTIMATED_MINUTES = 5;
 
+export { estimateExportCostUsd, RENDER_EXPORT_COST_USD } from "./pricing.ts";
+
 /** Identifiant de rendu accepté par le workflow (même motif que .github/workflows/render.yml). */
 export const isValidRenderId = (id: string) => /^[A-Za-z0-9_-]{8,64}$/.test(id);
 

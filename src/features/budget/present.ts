@@ -13,6 +13,7 @@ export function presentBudget(snapshot: BudgetSnapshot, projectId: string, topic
     uncertainUsd: microsToUsdNumber(snapshot.uncertainMicros),
     overdraftUsd: microsToUsdNumber(snapshot.overdraftMicros),
     availableUsd: microsToUsdNumber(snapshot.availableMicros),
+    availableMicros: snapshot.availableMicros,
     authorizedLabel: formatUsd(snapshot.authorizedMicros),
     consumedLabel: formatUsd(snapshot.consumedMicros),
     reservedLabel: formatUsd(snapshot.reservedMicros),

@@ -417,7 +417,7 @@ function RowStatus({ video, voice, appearance, stalled, stale }: StatusProps) {
       {stale ? staleLabel(video, voice, appearance) : "Prête"}
       <span className="text-quiet">
         · {video.durationSeconds !== null ? formatSeconds(video.durationSeconds) : "durée inconnue"}
-        {video.costUsd !== null && ` · ${formatUsd(video.costUsd)}`}
+        {video.costUsd !== null && ` · ${formatUsd(video.costUsd)} d'après la durée (tarif Studio)`}
         {video.completedAt && ` · le ${formatDate(video.completedAt)}`}
       </span>
     </span>

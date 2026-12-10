@@ -1,9 +1,15 @@
 import { applyBps, DEFAULT_FORECAST_MARGIN_BPS, usdToMicros, type UsdMicros } from "./money.ts";
-
-/** Identiques à `video.ts` / `voice.ts` — pas d'import pour rester testable en Node sans graphe Studio. */
-const AVATAR_PRICE_PER_SECOND_USD = 0.115;
-const AVATAR_BILLED_TAIL_SECONDS = 1.6;
-const VOICE_PRICE_PER_1K_USD = 0.08;
+import {
+  estimateAvatarCostUsd,
+  estimateAvatarSeconds,
+  estimateExportCostUsd,
+  estimateInsertCostUsd,
+  estimateMontageCostUsd,
+  estimateVoiceCostUsd,
+  GENERATED_IMAGE_COST_USD,
+  VOICE_PRICE_PER_1K_USD,
+  AVATAR_PRICE_PER_SECOND_USD,
+} from "../projects/pricing.ts";
 
 export const BUDGET_OPERATIONS = [
   "generate_avatar_video",
@@ -11,6 +17,7 @@ export const BUDGET_OPERATIONS = [
   "generate_script",
   "adjust_script",
   "generate_inserts",
+  "compose_montage",
   "start_export",
 ] as const;
 
@@ -27,6 +34,8 @@ export interface EstimateLine {
   lineMicros: UsdMicros | null;
   reliability: EstimateReliability;
   source: string;
+  /** Toujours une estimation. Le montant facturé n'existe qu'après génération (01D.2). */
+  chargeKind: "estimated";
   unknownReason?: string;
 }
 
@@ -47,11 +56,18 @@ export interface ProjectForecast {
 
 const KLING_UNIT = usdToMicros(AVATAR_PRICE_PER_SECOND_USD) ?? 115_000;
 const VOICE_PER_1K = usdToMicros(VOICE_PRICE_PER_1K_USD) ?? 80_000;
-/** Page fal.ai/models/fal-ai/nano-banana et fal.ai/pricing, 9 déc. 2026. */
-const NANO_BANANA_IMAGE = usdToMicros(0.0398) ?? 39_800;
+const NANO_BANANA_IMAGE = usdToMicros(GENERATED_IMAGE_COST_USD) ?? 39_800;
 /** platform.claude.com models/sonnet-5-5, 9 déc. 2026. Plafond conservateur, pas un devis. */
 const CLAUDE_IN_PER_MTOK = usdToMicros(2) ?? 2_000_000;
 const CLAUDE_OUT_PER_MTOK = usdToMicros(10) ?? 10_000_000;
+
+function microsFromStudioUsd(usd: number): UsdMicros | null {
+  return usdToMicros(usd);
+}
+
+function estimatedLine(line: Omit<EstimateLine, "chargeKind">): EstimateLine {
+  return { ...line, chargeKind: "estimated" };
+}
 
 export function estimateOperation(
   operation: string,
@@ -67,30 +83,29 @@ export function estimateOperation(
   const kind = operation as BudgetOperation;
   if (kind === "generate_avatar_video") {
     const seconds = Number.isFinite(params.voiceSeconds) ? Math.max(0, params.voiceSeconds ?? 0) : 0;
-    const billed = seconds + AVATAR_BILLED_TAIL_SECONDS;
-    const lineMicros = Math.trunc(billed * KLING_UNIT);
+    const lineMicros = microsFromStudioUsd(estimateAvatarCostUsd(seconds));
     return {
       operation: kind,
       blocked: false,
-      line: {
+      line: estimatedLine({
         operation: kind,
         provider: "fal.ai kling-video/ai-avatar/v2/pro",
         unit: "seconde de vidéo produite",
-        quantity: billed,
+        quantity: estimateAvatarSeconds(seconds),
         unitMicros: KLING_UNIT,
         lineMicros,
         reliability: "high",
-        source: "AVATAR_PRICE_PER_SECOND_USD (fal, 2026-11-23) + queue 1,6 s (2026-11-22)",
-      },
+        source: "estimateAvatarCostUsd (features/projects/pricing.ts) — mêmes chiffres que VideoPanel",
+      }),
     };
   }
   if (kind === "generate_voice") {
     const characters = Number.isInteger(params.characters) ? Math.max(0, params.characters ?? 0) : 0;
-    const lineMicros = Math.trunc((characters * VOICE_PER_1K) / 1000);
+    const lineMicros = microsFromStudioUsd(estimateVoiceCostUsd(characters));
     return {
       operation: kind,
       blocked: false,
-      line: {
+      line: estimatedLine({
         operation: kind,
         provider: "ElevenLabs eleven_v4",
         unit: "1 000 caractères",
@@ -98,41 +113,60 @@ export function estimateOperation(
         unitMicros: VOICE_PER_1K,
         lineMicros,
         reliability: "high",
-        source: "VOICE_PRICE_PER_1K_USD + elevenlabs.io/pricing/api (9 déc. 2026)",
-      },
+        source: "estimateVoiceCostUsd (features/projects/pricing.ts) — mêmes chiffres que VoicePanel",
+      }),
     };
   }
   if (kind === "generate_inserts") {
     const imageCount = Number.isInteger(params.imageCount) ? Math.max(0, params.imageCount ?? 0) : 0;
+    const lineMicros = microsFromStudioUsd(estimateInsertCostUsd(imageCount));
     return {
       operation: kind,
       blocked: false,
-      line: {
+      line: estimatedLine({
         operation: kind,
         provider: "fal-ai/nano-banana",
         unit: "image",
         quantity: imageCount,
         unitMicros: NANO_BANANA_IMAGE,
-        lineMicros: imageCount * NANO_BANANA_IMAGE,
+        lineMicros,
         reliability: "high",
-        source: "fal.ai/models/fal-ai/nano-banana (9 déc. 2026)",
-      },
+        source: "estimateInsertCostUsd (pricing.ts) — même tarif que GENERATED_IMAGE_COST_LABEL",
+      }),
     };
   }
-  if (kind === "start_export") {
+  if (kind === "compose_montage") {
+    const lineMicros = microsFromStudioUsd(estimateMontageCostUsd()) ?? 0;
     return {
       operation: kind,
       blocked: false,
-      line: {
+      line: estimatedLine({
         operation: kind,
-        provider: "GitHub Actions ubuntu-24.04",
-        unit: "minute runner standard",
+        provider: "Studio (assemblage local)",
+        unit: "montage",
         quantity: 1,
         unitMicros: 0,
-        lineMicros: 0,
+        lineMicros,
         reliability: "high",
-        source: "Dépôt public JavaChrist/VoxAvatarStudio ; docs.github.com billing Actions (9 déc. 2026)",
-      },
+        source: "estimateMontageCostUsd — 0 USD, pas un montant facturé",
+      }),
+    };
+  }
+  if (kind === "start_export") {
+    const lineMicros = microsFromStudioUsd(estimateExportCostUsd()) ?? 0;
+    return {
+      operation: kind,
+      blocked: false,
+      line: estimatedLine({
+        operation: kind,
+        provider: "GitHub Actions ubuntu-24.04",
+        unit: "export / rendu",
+        quantity: 1,
+        unitMicros: 0,
+        lineMicros,
+        reliability: "high",
+        source: "estimateExportCostUsd — 0 USD dépôt public + runner standard ; pas un montant facturé",
+      }),
     };
   }
   const inputTokens = Number.isInteger(params.inputTokens) ? Math.max(0, params.inputTokens ?? 0) : 0;
@@ -141,7 +175,7 @@ export function estimateOperation(
     return {
       operation: kind,
       blocked: true,
-      line: {
+      line: estimatedLine({
         operation: kind,
         provider: "Anthropic Claude Sonnet 5.5",
         unit: "million de tokens",
@@ -151,7 +185,7 @@ export function estimateOperation(
         reliability: "blocked",
         source: "platform.claude.com (9 déc. 2026) — tokens inconnus, pas d’appel fournisseur",
         unknownReason: "Quantité de tokens non fournie : pas de devis inventé.",
-      },
+      }),
     };
   }
   const lineMicros =
@@ -159,7 +193,7 @@ export function estimateOperation(
   return {
     operation: kind,
     blocked: false,
-    line: {
+    line: estimatedLine({
       operation: kind,
       provider: "Anthropic Claude Sonnet 5.5",
       unit: "tokens in/out",
@@ -167,8 +201,8 @@ export function estimateOperation(
       unitMicros: CLAUDE_OUT_PER_MTOK,
       lineMicros,
       reliability: "medium",
-      source: "2 USD / MTok in, 10 USD / MTok out (Anthropic, 9 déc. 2026). Plafond, pas un devis facture.",
-    },
+      source: "2 USD / MTok in, 10 USD / MTok out (Anthropic, 9 déc. 2026). Estimation, pas une facture.",
+    }),
   };
 }
 
@@ -180,17 +214,19 @@ export function estimateProject(
   for (const item of operations) {
     const estimated = estimateOperation(item.operation, item);
     if (!estimated) {
-      lines.push({
-        operation: item.operation,
-        provider: "inconnu",
-        unit: "—",
-        quantity: item.quantity ?? 0,
-        unitMicros: null,
-        lineMicros: null,
-        reliability: "unknown",
-        source: "Aucun tarif dans le dépôt ni dans le cadrage 01A.",
-        unknownReason: "Opération non tarifée.",
-      });
+      lines.push(
+        estimatedLine({
+          operation: item.operation,
+          provider: "inconnu",
+          unit: "—",
+          quantity: item.quantity ?? 0,
+          unitMicros: null,
+          lineMicros: null,
+          reliability: "unknown",
+          source: "Aucun tarif dans le dépôt ni dans le cadrage 01A.",
+          unknownReason: "Opération non tarifée.",
+        }),
+      );
       continue;
     }
     lines.push(estimated.line);

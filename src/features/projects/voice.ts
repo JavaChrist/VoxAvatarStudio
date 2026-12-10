@@ -23,10 +23,7 @@ export interface Voice {
   generatedAt: string;
 }
 
-/** Tarif API ElevenLabs d'eleven_v4 (USD pour 1 000 caractères), relevé sur elevenlabs.io/pricing/api. Sert d'estimation affichée. */
-export const VOICE_PRICE_PER_1K_USD = 0.08;
-
-export const estimateVoiceCostUsd = (characters: number) => (characters / 1000) * VOICE_PRICE_PER_1K_USD;
+export { VOICE_PRICE_PER_1K_USD, estimateVoiceCostUsd } from "./pricing.ts";
 
 /** Séparateur entre deux scènes dans le texte envoyé à la synthèse vocale. */
 export const SCENE_SEPARATOR = "\n\n";

@@ -9,6 +9,7 @@ import { MUSIC_VOLUME_DEFAULT, MUSIC_VOLUME_MAX, MUSIC_VOLUME_MIN, parseMusicVol
 import { formatDate } from "@/features/projects/ProjectStatusBadge";
 import {
   RENDER_ESTIMATED_MINUTES,
+  estimateExportCostUsd,
   isRenderPending,
   isRenderStale,
   isRenderStalled,
@@ -68,6 +69,8 @@ const POLL_MS = 15_000;
 const ASPECT: Record<VideoFormat, string> = { "9:16": "aspect-[9/16] max-w-[280px]", "4:5": "aspect-[4/5] max-w-[360px]", "1:1": "aspect-square max-w-[400px]" };
 
 const formatMegabytes = (bytes: number) => `${(bytes / 1e6).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} Mo`;
+const formatUsd = (amount: number) =>
+  amount.toLocaleString("fr-FR", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 type RenderLinks = Record<string, { url: string; downloadUrl: string; expiresAt: string }>;
 type RenderStateResponse = {
@@ -252,7 +255,7 @@ export function RenderPanel({ projectId, formats, voice, appearance, animationPr
     if (current?.state === "done") {
       const ok = await modal.confirm({
         title: `Nouveau rendu ${format} ?`,
-        body: `Un rendu sera ajouté. Les vidéos déjà produites restent. Le rendu tourne sur GitHub Actions (gratuit) et prend environ ${RENDER_ESTIMATED_MINUTES} min.`,
+        body: `Un rendu sera ajouté. Les vidéos déjà produites restent. Le rendu tourne sur GitHub Actions (gratuit). Coût estimé : ${formatUsd(estimateExportCostUsd())} — ce n'est pas un montant facturé. Environ ${RENDER_ESTIMATED_MINUTES} min.`,
         confirmLabel: "Refaire",
         cancelLabel: "Annuler",
       });
@@ -412,8 +415,8 @@ export function RenderPanel({ projectId, formats, voice, appearance, animationPr
       </ul>
 
       <p className="text-xs text-quiet">
-        Détourage du fond vert, puis montage Remotion ou export WebM transparent, sur GitHub Actions · gratuit ·
-        liens privés, valables 15 min.
+        Détourage du fond vert, puis montage Remotion ou export WebM transparent, sur GitHub Actions · gratuit
+        (coût estimé {formatUsd(estimateExportCostUsd())}, pas un montant facturé) · liens privés, valables 15 min.
       </p>
     </section>
   );

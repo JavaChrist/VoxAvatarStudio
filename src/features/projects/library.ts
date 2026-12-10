@@ -30,6 +30,9 @@ export type LibraryView =
 export type SortKey = "topic" | "createdAt" | "updatedAt";
 export type SortDirection = "asc" | "desc";
 
+/** Même clé que le Manager : les dossiers dépliés restent partagés avec Dépenses. */
+export const LIBRARY_OPEN_FOLDERS_KEY = "vox-folders-open";
+
 export const VIEW_LABELS: Record<Exclude<LibraryView["kind"], "folder">, string> = {
   all: "Projets",
   catalog: "Tous les projets",
@@ -156,8 +159,9 @@ export function deletionConfirm(topics: readonly string[]): { title: string; bod
     body: [
       `${who} (script, voix, vidéos et rendus).`,
       "Le dossier qui les contient reste. Les fonds, musiques et signatures de la bibliothèque ne sont pas touchés.",
+      "Les dépenses du tableau restent jusqu'à une suppression séparée, réservée à Christian. Ce n'est pas de la comptabilité : les médias et l'enveloppe ne sont pas liés à cette action.",
       "Les fichiers et la fiche ne disparaissent pas en une seule opération : si l'un des deux échoue, relance la suppression.",
-      "Cette action est irréversible.",
+      "La suppression des médias est irréversible.",
     ].join(" "),
   };
 }

@@ -5,12 +5,15 @@ import { sameAnimationPrompt } from "./animation";
 import { DEFAULT_APPEARANCE, sameAppearance, type Appearance, type Framing, type Pose } from "./appearance";
 import type { VideoFormat } from "./schema";
 import type { Voice } from "./voice";
+import { estimateAvatarSeconds } from "./pricing.ts";
 
-/** Tarif relevé le 2026-11-23 sur fal.ai/models/fal-ai/kling-video/ai-avatar/v2/pro : facturé à la seconde de vidéo produite. */
-export const AVATAR_PRICE_PER_SECOND_USD = 0.115;
-
-/** Silence que Kling ajoute en fin de vidéo (mesuré au spike du 2026-11-22) : il est facturé aussi. */
-export const AVATAR_BILLED_TAIL_SECONDS = 1.6;
+export {
+  AVATAR_PRICE_PER_SECOND_USD,
+  AVATAR_BILLED_TAIL_SECONDS,
+  avatarCostUsd,
+  estimateAvatarSeconds,
+  estimateAvatarCostUsd,
+} from "./pricing.ts";
 
 /** Temps de génération observé au spike : environ 40 s par seconde de vidéo. Sert seulement à l'affichage. */
 export const AVATAR_GENERATION_SECONDS_PER_SECOND = 40;
@@ -68,11 +71,6 @@ export interface AvatarVideo {
 /** Une entrée par format déjà lancé. */
 export type AvatarVideos = Partial<Record<VideoFormat, AvatarVideo>>;
 
-export const avatarCostUsd = (videoSeconds: number) => videoSeconds * AVATAR_PRICE_PER_SECOND_USD;
-
-/** Estimation avant génération : durée de la voix plus la fin silencieuse facturée. */
-export const estimateAvatarSeconds = (voiceSeconds: number) => voiceSeconds + AVATAR_BILLED_TAIL_SECONDS;
-export const estimateAvatarCostUsd = (voiceSeconds: number) => avatarCostUsd(estimateAvatarSeconds(voiceSeconds));
 export const estimateAvatarMinutes = (voiceSeconds: number) =>
   Math.max(1, Math.ceil((estimateAvatarSeconds(voiceSeconds) * AVATAR_GENERATION_SECONDS_PER_SECOND) / 60));
 

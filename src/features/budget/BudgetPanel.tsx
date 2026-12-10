@@ -147,7 +147,8 @@ export function BudgetPanel({
       <p className="mt-1 text-sm text-muted">
         Suivi comptable du projet. Ce n&apos;est <strong className="font-medium text-ink">pas un plafond des dépenses</strong> tant
         que le lot 01D.2 n&apos;a pas raccordé voix, Kling, script, inserts et export. Les boutons Générer du Studio ne
-        réservent encore rien.
+        réservent encore rien. Les prix affichés à la génération sont des <strong className="font-medium text-ink">coûts estimés</strong>,
+        distincts d&apos;un montant réellement facturé.
       </p>
       {loadError ? <p className="mt-3 text-sm text-danger">{loadError}</p> : null}
       <>

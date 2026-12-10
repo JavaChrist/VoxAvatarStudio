@@ -18,6 +18,7 @@ import {
 import { isUsdMicros, type UsdMicros } from "@/features/budget/money";
 import type { BudgetHold, BudgetRequest, Envelope, LedgerEntry, LedgerKind } from "@/features/budget/types";
 import { budgetRequestDocId, isBudgetGrantor } from "@/features/budget/grantor";
+import { EXPENSES_CLEAR_LIMIT, emptiedExpenseArchive, type CompactExpenseArchive } from "@/features/budget/history";
 import { getProject } from "./projects";
 import { adminDb } from "./firebase-admin";
 import type { SessionUser } from "./session";
@@ -467,4 +468,65 @@ export async function settleProjectHold(
 
 export function newClientOperationId() {
   return randomBytes(16).toString("hex");
+}
+
+/** Masque un projet dans le tableau Dépenses. N'efface ni médias ni historique. Propriétaire du projet, pas le grantor. */
+export async function setDashboardHidden(user: SessionUser, projectId: string, hidden: boolean) {
+  const project = await ownedProjectOrNull(user.uid, projectId);
+  const budget = await budgetDoc(projectId).get();
+  if (!project && (!budget.exists || budget.get("ownerUid") !== user.uid)) {
+    return { ok: false as const, error: "not_found" as const, status: 404 };
+  }
+  await budgetDoc(projectId).set({ ownerUid: user.uid, projectId, dashboardHidden: hidden === true, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+  return { ok: true as const, hidden: hidden === true };
+}
+
+function isCompactArchive(value: unknown): value is CompactExpenseArchive {
+  if (!value || typeof value !== "object") return false;
+  const data = value as CompactExpenseArchive;
+  return typeof data.topic === "string" && Array.isArray(data.lines);
+}
+
+/**
+ * Oublie le suivi des coûts (projets vivants compris). Grantor seulement.
+ * Ne touche ni aux médias ni aux soldes d'enveloppe (pas de recréditation).
+ */
+export async function clearProjectExpenses(user: SessionUser, projectIds: readonly string[], confirmed: boolean) {
+  const grantor = requireBudgetGrantor(user);
+  if (!grantor.ok) return grantor;
+  if (!confirmed || projectIds.length === 0 || projectIds.length > EXPENSES_CLEAR_LIMIT) {
+    return { ok: false as const, error: "invalid_input" as const, status: 400 };
+  }
+  const unique = [...new Set(projectIds)];
+  const clearedAt = new Date().toISOString();
+  const cleared: string[] = [];
+  const notFound: string[] = [];
+  for (const projectId of unique) {
+    const live = await ownedProjectOrNull(user.uid, projectId);
+    const ref = budgetDoc(projectId);
+    const snapshot = await ref.get();
+    if (snapshot.exists && snapshot.get("ownerUid") !== user.uid) {
+      notFound.push(projectId);
+      continue;
+    }
+    if (!live && !snapshot.exists) {
+      notFound.push(projectId);
+      continue;
+    }
+    const archive = isCompactArchive(snapshot.get("expenseArchive"))
+      ? emptiedExpenseArchive(snapshot.get("expenseArchive") as CompactExpenseArchive, clearedAt)
+      : undefined;
+    await ref.set(
+      {
+        ownerUid: user.uid,
+        projectId,
+        expensesClearedAt: clearedAt,
+        updatedAt: FieldValue.serverTimestamp(),
+        ...(archive ? { expenseArchive: archive } : {}),
+      },
+      { merge: true },
+    );
+    cleared.push(projectId);
+  }
+  return { ok: true as const, clearedAt, cleared, notFound };
 }

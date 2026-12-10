@@ -58,7 +58,7 @@ export async function toolEstimateOperationCost(input: {
   return json({
     projectId: input.projectId,
     ...estimated,
-    note: "Aucun appel fournisseur. La réserve conservatrice par opération (holdMarginBps) n'est pas cette marge prévisionnelle.",
+    note: "Coût estimé, pas un montant facturé. Aucun appel fournisseur. La réserve d'opération (holdMarginBps) n'est pas cette estimation. Imputation réelle : lot 01D.2.",
   });
 }
 
@@ -87,7 +87,7 @@ export async function toolEstimateProjectCost(input: {
     projectId: input.projectId,
     ...forecast,
     holdMarginBps: owned.snapshot.holdMarginBps,
-    note: "Marge prévisionnelle = recommendedEnvelope. Réserve conservatrice = holdMarginBps, appliquée seulement à la réservation (01D.2).",
+    note: "Lignes en coût estimé, pas facturé. Marge prévisionnelle = recommendedEnvelope. Réserve = holdMarginBps (01D.2). Montage et export peuvent valoir 0 USD.",
   });
 }
 

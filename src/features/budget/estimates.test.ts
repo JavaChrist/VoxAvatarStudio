@@ -1,14 +1,36 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { estimateOperation, estimateProject } from "./estimates.ts";
-import { DEFAULT_FORECAST_MARGIN_BPS } from "./money.ts";
+import { DEFAULT_FORECAST_MARGIN_BPS, usdToMicros } from "./money.ts";
+import {
+  estimateAvatarCostUsd,
+  estimateExportCostUsd,
+  estimateInsertCostUsd,
+  estimateMontageCostUsd,
+  estimateVoiceCostUsd,
+} from "../projects/pricing.ts";
 
 describe("prévisionnel sans fournisseur", () => {
-  it("estime Kling et la voix à partir des constantes du dépôt", () => {
+  it("réutilise les fonctions Studio pour Kling et la voix", () => {
     const avatar = estimateOperation("generate_avatar_video", { voiceSeconds: 10 });
     assert.ok(avatar && !avatar.blocked && avatar.line.reliability === "high");
+    assert.equal(avatar.line.lineMicros, usdToMicros(estimateAvatarCostUsd(10)));
+    assert.equal(avatar.line.chargeKind, "estimated");
     const voice = estimateOperation("generate_voice", { characters: 1000 });
-    assert.ok(voice && voice.line.lineMicros === 80_000);
+    assert.ok(voice && voice.line.lineMicros === usdToMicros(estimateVoiceCostUsd(1000)));
+    assert.equal(voice.line.lineMicros, 80_000);
+  });
+
+  it("aligne les inserts et affiche 0 USD pour montage et export", () => {
+    const inserts = estimateOperation("generate_inserts", { imageCount: 2 });
+    assert.equal(inserts?.line.lineMicros, usdToMicros(estimateInsertCostUsd(2)));
+    const montage = estimateOperation("compose_montage");
+    assert.equal(montage?.line.lineMicros, usdToMicros(estimateMontageCostUsd()));
+    assert.equal(montage?.line.lineMicros, 0);
+    const exported = estimateOperation("start_export");
+    assert.equal(exported?.line.lineMicros, usdToMicros(estimateExportCostUsd()));
+    assert.equal(exported?.line.lineMicros, 0);
+    assert.equal(exported?.line.chargeKind, "estimated");
   });
 
   it("signale un script sans tokens comme coût inconnu, sans inventer", () => {

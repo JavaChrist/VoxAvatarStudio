@@ -10,6 +10,7 @@ import { ProjectStatusBadge, formatDate } from "@/features/projects/ProjectStatu
 import { PROJECT_STATUSES, STATUS_LABELS, durationLabel, toneLabel, type ProjectStatus } from "@/features/projects/schema";
 import {
   VIEW_LABELS,
+  LIBRARY_OPEN_FOLDERS_KEY,
   breadcrumb,
   childFolders,
   deletionConfirm,
@@ -28,7 +29,7 @@ import { Select } from "@/ui/Select";
 import { useModal } from "@/ui/modal/ModalProvider";
 
 const PREFS_KEY = "vox-library-prefs";
-const OPEN_KEY = "vox-folders-open";
+const OPEN_KEY = LIBRARY_OPEN_FOLDERS_KEY;
 const prefListeners = new Set<() => void>();
 
 interface LibraryPrefs {
