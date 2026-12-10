@@ -1,6 +1,6 @@
 # VoxAvatar Studio — état et reprise
 
-Dernière mise à jour : 10 décembre 2026. Développement **sur `main` uniquement**. Complément MCP 01D.1 en Production : `0dd0a2f` (`dpl_7RZ2LU592Js8jTeDGpZyxCGthEHV`, Ready). Recette visuelle Christian et recette MCP Léo **en attente** : le lot n'est pas clôturé. Retour arrière Production : `d90b43e`. 01D.2 non commencé.
+Dernière mise à jour : 10 décembre 2026. Développement **sur `main` uniquement**. LOT MCP 01D.1 **clôturé**. Production : `3e28e98` (`version.json` `3e28e989082d69c1a8bf402bb3c8fb3c0ff25d41`). Recette réelle Christian (Studio `/depenses`) et Léo / ChatGPT (enveloppe 16 USD, 6 mouvements). Retour arrière Production : `7b016d4`. LOT 01D.2 **non lancé** (travail local non poussé).
 
 ## Décisions retenues (LOT 00, validées par Léo, en attente de Christian)
 
@@ -208,7 +208,7 @@ Validé par Christian le 9 décembre 2026. Aucune implémentation dans ce lot. F
 | 01B.1 | Infra `/api/mcp`, jeton MCP dédié, lecture (`mcp.read`) |
 | 01B.2 | Écriture sans dépense (`mcp.write`) |
 | 01C | OAuth + ChatGPT lecture et écriture |
-| 01D.1 | Enveloppe budgétaire native |
+| 01D.1 | Enveloppe budgétaire native (clôturé 10 déc. 2026) |
 | 01D.2 | Générations et exports contrôlés (`mcp.execute`) |
 | 01E | Multi-assistants et recette finale |
 
@@ -256,12 +256,14 @@ Cursor Production rétabli (`696cae1`) : Bearer existant, 21 outils. Variable en
 
 Procédure : `docs/MCP_01C.md`. Pas de WorkOS.
 
-## LOT MCP 01D.1 — enveloppe
+## LOT MCP 01D.1 — enveloppe (clôturé)
 
-Moteur micros USD, 27 outils MCP, grantor = `VOX_MCP_UID`. Tarifs Studio mutualisés (`pricing.ts`). Tableau `/depenses` : suivi de production (pas comptabilité) ; Christian peut effacer les dépenses d'un projet encore ouvert (`expensesClearedAt`, sans recréditer l'enveloppe). Couleurs KPI orange / dossiers maquette. Pas de raccordement des générations (01D.2). Procédure : `docs/MCP_01D1.md`.
+Validé fonctionnellement par Christian et Léo le 10 décembre 2026, puis clôturé après les correctifs UX en Production `3e28e98`. Recette ChatGPT : projet MCP 16 USD autorisés / 16 disponibles / 0 consommé / 6 mouvements. Recette Studio : finance uniquement sur `/depenses` ; augmenter / réduire = nouveau total ; historique paginé.
 
-Production : `0dd0a2f`. Recette : **ne supprimer aucune dépense réelle** ; projets de test seulement. Recette visuelle Christian + MCP Léo (27 outils, OAuth ChatGPT, Cursor, REST) avant clôture. Retour arrière : redeploy Production `d90b43e`.
+Moteur micros USD, 27 outils MCP, grantor = `VOX_MCP_UID`. Tarifs Studio mutualisés (`pricing.ts`). Tableau `/depenses` : suivi de production (pas comptabilité) ; Christian peut effacer les dépenses d'un projet encore ouvert (`expensesClearedAt`, sans recréditer l'enveloppe). Pas de raccordement des générations. Procédure : `docs/MCP_01D1.md`.
+
+Retour arrière : redeploy Production `7b016d4`.
 
 ## Suite
 
-Recette réelle des sous-titres du Studio encore à faire. Motion Control n'est pas commencé. MCP 01D.2 non commencé.
+Recette réelle des sous-titres du Studio encore à faire. Motion Control n'est pas commencé. MCP 01D.2 **en attente du lancement officiel** (ne pas pousser le travail local).

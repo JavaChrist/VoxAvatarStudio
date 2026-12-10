@@ -1,6 +1,6 @@
 # LOT MCP 01D.1 — Enveloppe budgétaire native
 
-Production visée après push : SHA du commit de livraison. **Retour arrière : `d90b43e`** (livraison 01D.1 initiale, `version.json` Production actuel). Le SHA `78bd903` reste le retour arrière de cette première livraison.
+Lot **clôturé** le 10 décembre 2026. Production : `3e28e98` (`version.json` `buildId`). **Retour arrière de cette clôture : `7b016d4`**. Les SHA `2234432`, `0dd0a2f` et `d90b43e` restent des points de redeploy plus anciens.
 
 ## Architecture
 
@@ -86,21 +86,31 @@ Le tableau reconstruit à partir du document projet. Le ledger 01D.2 imputera le
 
 Filtres : recherche Manager, année, pagination 40, dossiers repliables partagés.
 
-## Livraison et recette (10 déc. 2026)
+## Livraison et recette réelle (10 déc. 2026)
 
-Poussé sur `main` → Production Ready `dpl_7RZ2LU592Js8jTeDGpZyxCGthEHV`. SHA Production : `0dd0a2f` (`version.json`).
+Poussé sur `main` uniquement, Production uniquement. Aucune Preview, aucune branche, aucune variable nouvelle, aucune rotation de secret, aucun appel fournisseur payant.
 
-**Retour arrière :** redeploy Vercel Production de `d90b43e` (première livraison 01D.1). Pas de force-push. Pas de rotation de secrets.
+| SHA | Rôle |
+|---|---|
+| `0dd0a2f` | Première livraison complète (moteur, 27 outils, `/depenses`, grantor) |
+| `2234432` | Accorder sans 500 Firestore (lectures avant écritures) ; finance hors Studio |
+| `7b016d4` | Augmenter / réduire = **nouveau total** d’enveloppe, pas un delta |
+| `3e28e98` | Clôture UX : historique paginé, Autoriser, KPI vs autorisé, Ouvrir le projet |
 
-Léo a validé techniquement. Christian a autorisé le push. **Lot non clôturé** tant que :
+**Retour arrière actuel :** redeploy Vercel Production de `7b016d4`. Pas de force-push.
 
-1. Recette visuelle Studio (`/depenses`) par Christian.
-2. Recette MCP Léo : 27 outils, OAuth ChatGPT, Cursor Bearer, REST inchangé.
+### Recette Studio — Christian
 
-Pendant la recette : **aucune suppression de dépense réelle**. Uniquement des projets de test.
+Validation fonctionnelle du LOT 01D.1. Finance uniquement sur `/depenses` (pas dans le Studio de montage). Projet de test `MCP-01D1-RECETTE-BUDGET` sous Non classés. Accorder / augmenter / réduire comme totaux d’enveloppe (ex. 4,404 puis 8 puis 16 USD). KPI orange = dépensé, distinct de l’autorisé / disponible. Historique replié par défaut, compteur, chargement 20 + 20. Autoriser désactivé une fois autorisé. Montant initial = enveloppe actuelle. Bouton « Ouvrir le projet ». Pas de copie 01D.2 « générations payantes ».
 
-Aucune Preview. Aucune variable nouvelle. Aucun appel fournisseur payant.
+### Recette MCP — Léo / ChatGPT
 
-## 01D.2 (non commencé)
+27 outils. Projet MCP de recette : enveloppe **16 USD autorisés**, **16 USD disponibles**, **0 consommé**, **6 mouvements** au ledger. Demandes MCP `authorized: false` ; seul le grantor Studio accorde. Cursor Bearer et REST inchangés. `mcp.execute` absent.
 
-Raccorder `reserveProjectHold` avant chaque génération / export.
+### Contrôles de clôture (`3e28e98`)
+
+`npm test` : 283 passés. `npm run lint` : 0 erreur (1 warning script local). `npm run typecheck`, `npm run check:secrets`, `npm run build` : OK. Production `https://vox-avatar-studio.vercel.app/version.json` = `3e28e989082d69c1a8bf402bb3c8fb3c0ff25d41`.
+
+## 01D.2 (non lancé)
+
+Le raccordement `reserveProjectHold` des générations / exports **n’est pas livré**. Un développement local peut exister : il reste hors `main` jusqu’au lancement officiel du LOT 01D.2.
