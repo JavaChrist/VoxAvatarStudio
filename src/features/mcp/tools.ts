@@ -33,6 +33,7 @@ export const MCP_WRITE_TOOLS = [
   "remove_clip",
   "request_project_budget",
   "request_budget_increase",
+  "import_media_from_url",
 ] as const;
 
 export type McpWriteTool = (typeof MCP_WRITE_TOOLS)[number];

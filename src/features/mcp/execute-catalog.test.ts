@@ -23,6 +23,7 @@ describe("catalogue execute préparé", () => {
       assert.ok(tool.params.some((param) => param.name === "projectId" && param.required));
     }
     assert.equal(mcpExecuteToolCountWhenActive(), MCP_READ_TOOLS.length + MCP_WRITE_TOOLS.length + 6);
-    assert.equal(MCP_READ_TOOLS.length + MCP_WRITE_TOOLS.length, 27);
+    assert.equal(MCP_READ_TOOLS.length + MCP_WRITE_TOOLS.length, 28);
+    assert.equal(mcpExecuteToolCountWhenActive(), 34);
   });
 });

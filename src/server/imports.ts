@@ -13,6 +13,7 @@ import { adminBucket, adminDb } from "./firebase-admin";
 import { getProject } from "./projects";
 import { stagedUpload } from "./uploads";
 import type { SessionUser } from "./session";
+import type { File as GcsFile } from "@google-cloud/storage";
 
 export class ImportUploadError extends Error {
   constructor(readonly code: "upload_missing" | "file_too_large" | "file_invalid" | "not_found" | "not_montage") {
@@ -32,19 +33,17 @@ export const IMPORT_UPLOAD_ERROR_STATUS: Record<ImportUploadError["code"], numbe
  * Finalise un import : vérifie le fichier en attente (tête seulement), le déplace sous projects/{id}/imports/,
  * déclare les métadonnées. Le fichier complet ne transite pas par la fonction.
  */
-export async function createMontageImport(
-  user: SessionUser,
+export async function finalizeStagedImport(
+  uid: string,
   projectId: string,
-  uploadId: unknown,
+  staged: GcsFile,
   fileName: unknown,
   announcedType: unknown,
   durationSeconds: unknown,
 ): Promise<MontageImport> {
-  const project = await getProject(user.uid, projectId);
+  const project = await getProject(uid, projectId);
   if (!project) throw new ImportUploadError("not_found");
   if (project.kind !== "montage") throw new ImportUploadError("not_montage");
-  const staged = stagedUpload(user.uid, uploadId);
-  if (!staged) throw new ImportUploadError("upload_missing");
   const [exists] = await staged.exists();
   if (!exists) throw new ImportUploadError("upload_missing");
 
@@ -93,4 +92,21 @@ export async function createMontageImport(
     throw error;
   }
   return record;
+}
+
+/**
+ * Finalise un import : vérifie le fichier en attente (tête seulement), le déplace sous projects/{id}/imports/,
+ * déclare les métadonnées. Le fichier complet ne transite pas par la fonction.
+ */
+export async function createMontageImport(
+  user: SessionUser,
+  projectId: string,
+  uploadId: unknown,
+  fileName: unknown,
+  announcedType: unknown,
+  durationSeconds: unknown,
+): Promise<MontageImport> {
+  const staged = stagedUpload(user.uid, uploadId);
+  if (!staged) throw new ImportUploadError("upload_missing");
+  return finalizeStagedImport(user.uid, projectId, staged, fileName, announcedType, durationSeconds);
 }

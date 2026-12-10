@@ -47,6 +47,7 @@ import {
   toolUpdateScript,
   toolUpdateTimeline,
 } from "./mcp-write";
+import { toolImportMediaFromUrl } from "./mcp-import";
 import {
   toolAdjustScript,
   toolGenerateAvatarVideo,
@@ -467,6 +468,22 @@ function registerWrite(server: ToolHost) {
       }),
     },
     async (args: never) => toolRequestProjectBudget(args),
+  );
+  server.registerTool(
+    "import_media_from_url",
+    {
+      title: "Importer un média depuis une URL",
+      description: "Télécharge un audio, une image ou une vidéo HTTPS allowlistée vers le montage (0 USD). Plafond 20 Mo. Les gros fichiers restent en PUT Studio.",
+      annotations: MCP_WRITE_IDEMPOTENT_ANNOTATIONS,
+      _meta: { securitySchemes: MCP_WRITE_SECURITY },
+      inputSchema: z.object({
+        projectId,
+        url: z.string().url(),
+        clientOperationId: opId,
+        durationSeconds: z.number().optional(),
+      }),
+    },
+    async (args: never) => toolImportMediaFromUrl(args),
   );
   server.registerTool(
     "request_budget_increase",

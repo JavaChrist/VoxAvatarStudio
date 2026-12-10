@@ -1,9 +1,10 @@
 /**
  * Catalogue MCP execute (01D.2).
  * Les 6 outils sont enregistrés sur mcpExecuteHandler si mcpExecuteRegistrationAllowed().
+ * Catalogue execute = lecture + écriture (dont import_media_from_url) + 6.
  * Aucun fournisseur ici. Studio REST et execute partagent runStudioPaid. cancel_job hors lot.
  */
-import { MCP_EXECUTE_TOOLS } from "./tools.ts";
+import { MCP_EXECUTE_TOOLS, MCP_READ_TOOLS, MCP_WRITE_TOOLS } from "./tools.ts";
 
 export const MCP_EXECUTE_PERMISSION = "mcp.execute" as const;
 
@@ -125,5 +126,5 @@ export const MCP_EXECUTE_CATALOG: readonly McpExecuteToolSpec[] = [
 export const MCP_EXECUTE_PREPARED_NAMES = MCP_EXECUTE_CATALOG.map((item) => item.name);
 
 export function mcpExecuteToolCountWhenActive(): number {
-  return 27 + MCP_EXECUTE_CATALOG.length;
+  return MCP_READ_TOOLS.length + MCP_WRITE_TOOLS.length + MCP_EXECUTE_CATALOG.length;
 }

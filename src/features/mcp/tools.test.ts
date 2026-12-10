@@ -38,6 +38,7 @@ describe("catalogue MCP", () => {
       "remove_clip",
       "request_project_budget",
       "request_budget_increase",
+      "import_media_from_url",
     ]);
     for (const name of MCP_WRITE_TOOLS) {
       assert.equal((MCP_READ_TOOLS as readonly string[]).includes(name), false);
@@ -46,8 +47,8 @@ describe("catalogue MCP", () => {
     assert.equal((MCP_WRITE_TOOLS as readonly string[]).includes("delete_folder"), false);
   });
 
-  it("compte 27 outils hors execute", () => {
-    assert.equal(MCP_READ_TOOLS.length + MCP_WRITE_TOOLS.length, 27);
+  it("compte 28 outils hors execute", () => {
+    assert.equal(MCP_READ_TOOLS.length + MCP_WRITE_TOOLS.length, 28);
   });
 
   it("n'offre aucun outil d'auto-autorisation budgétaire", () => {
