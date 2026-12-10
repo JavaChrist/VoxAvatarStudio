@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronRight, Wallet } from "lucide-react";
 import { BudgetChangeSummary } from "./BudgetChangeSummary";
+import { postProjectBudgetGrant } from "./grant-client";
 import { grantErrorMessage } from "./grant-messages";
 import { formatUsd, parseUsdAmount, usdInputFromMicros } from "./money";
 import { BUDGET_STATUS_LABELS } from "./present";
@@ -78,7 +79,9 @@ export function BudgetPanel({
   const [ledger, setLedger] = useState<LedgerView[]>(initialLedger);
   const [requests, setRequests] = useState<RequestView[]>(initialRequests);
   const [amount, setAmount] = useState(
-    usdInputFromMicros(initialBudget.authorizedMicros ?? parseUsdAmount(initialBudget.authorizedUsd ?? 0) ?? 0),
+    initialBudget.status === "unauthorized"
+      ? ""
+      : usdInputFromMicros(initialBudget.authorizedMicros ?? parseUsdAmount(initialBudget.authorizedUsd ?? 0) ?? 0),
   );
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -154,15 +157,11 @@ export function BudgetPanel({
     if (!ok) return;
     setBusy(true);
     try {
-      const response = await fetch(`/api/projects/${projectId}/budget`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action,
-          amountUsd: options?.amountUsd ?? amount,
-          reason: reason.trim() || action,
-          requestId: options?.requestId,
-        }),
+      const response = await postProjectBudgetGrant(projectId, {
+        action,
+        amountUsd: options?.amountUsd ?? amount,
+        reason: reason.trim() || action,
+        requestId: options?.requestId,
       });
       if (response.status === 401) return router.replace("/connexion");
       if (!response.ok) {

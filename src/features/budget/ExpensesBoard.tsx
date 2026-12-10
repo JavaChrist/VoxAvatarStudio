@@ -22,6 +22,7 @@ import {
 import { buttonDanger, buttonPrimary, buttonSecondary } from "@/ui/buttons";
 import { BudgetChangeSummary } from "./BudgetChangeSummary";
 import { BudgetPanel } from "./BudgetPanel";
+import { MANUAL_ENVELOPE_REASON, postProjectBudgetGrant } from "./grant-client";
 import { grantErrorMessage } from "./grant-messages";
 import { formatUsd, parseUsdAmount, USD_MICROS } from "./money";
 import { Select } from "@/ui/Select";
@@ -283,15 +284,11 @@ export function ExpensesBoard({
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ decision: "reject", requestId: item.id, reason: "refus grantor" }),
             })
-          : await fetch(`/api/projects/${item.projectId}/budget`, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                action: item.kind === "increase" ? "increase" : "authorize",
-                amountUsd: granted,
-                reason: item.reason || "grant",
-                requestId: item.id,
-              }),
+          : await postProjectBudgetGrant(item.projectId, {
+              action: item.kind === "increase" ? "increase" : "authorize",
+              amountUsd: granted,
+              reason: item.reason || "grant",
+              requestId: item.id,
             });
       if (response.status === 401) return router.replace("/connexion");
       if (!response.ok) {
@@ -303,6 +300,52 @@ export function ExpensesBoard({
         return;
       }
       await loadBudgetDetails(item.projectId);
+      router.refresh();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const createEnvelope = async (row: Row) => {
+    if (!canGrant || row.deleted || row.envelope.status !== "unauthorized") return;
+    const kindLabel = row.card.kind === "montage" ? "Montage" : "Short";
+    const usd = await modal.ask({
+      title: "Créer une enveloppe",
+      body: `${row.card.topic || row.card.id} · ${kindLabel}. Saisis le budget total en USD (pas un delta). Aucune demande d'assistant n'est requise. Les contrôles (montant, grantor, moteur) restent ceux d'une autorisation classique.`,
+      confirmLabel: "Créer l'enveloppe",
+      field: {
+        label: "Budget total (USD)",
+        initialValue: "",
+        minLength: 1,
+        maxLength: 20,
+        placeholder: "18",
+      },
+    });
+    if (usd == null) return;
+    if (parseUsdAmount(usd) == null) {
+      await modal.error({
+        title: "Montant illisible",
+        body: grantErrorMessage("invalid_amount"),
+      });
+      return;
+    }
+    setBusy(true);
+    try {
+      const response = await postProjectBudgetGrant(row.card.id, {
+        action: "authorize",
+        amountUsd: usd,
+        reason: MANUAL_ENVELOPE_REASON,
+      });
+      if (response.status === 401) return router.replace("/connexion");
+      if (!response.ok) {
+        const data = await response.json().catch(() => null);
+        await modal.error({
+          title: "Enveloppe non créée",
+          body: grantErrorMessage(typeof data?.error === "string" ? data.error : "server_error"),
+        });
+        return;
+      }
+      await loadBudgetDetails(row.card.id);
       router.refresh();
     } finally {
       setBusy(false);
@@ -712,8 +755,8 @@ export function ExpensesBoard({
                         </span>
                       </p>
                       <p className="mt-1 text-xs text-muted">
-                        autorisé {row.envelope.authorizedLabel} · disponible {row.envelope.availableLabel} ·{" "}
-                        {BUDGET_STATUS_LABELS[row.envelope.status]}
+                        {row.card.kind === "montage" ? "Montage" : "Short"} · autorisé {row.envelope.authorizedLabel} ·
+                        disponible {row.envelope.availableLabel} · {BUDGET_STATUS_LABELS[row.envelope.status]}
                       </p>
                       <p className="mt-1 text-xs text-quiet">
                         {formatDate(row.summary.latestAt)} · estimé {formatAmount(row.summary.estimatedMicros)}
@@ -723,13 +766,22 @@ export function ExpensesBoard({
                     {row.deleted ? (
                       <span className="text-xs text-quiet">Projet supprimé · archive compacte</span>
                     ) : (
-                      <Link
-                        href={`/projets/${row.card.id}`}
-                        className={`${buttonSecondary} ml-auto shrink-0 border-accent hover:border-accent`}
-                      >
-                        <FolderOpen className="size-4" aria-hidden />
-                        Ouvrir le projet
-                      </Link>
+                      <div className="ml-auto flex shrink-0 flex-col items-stretch gap-2">
+                        {canGrant && row.envelope.status === "unauthorized" ? (
+                          <button
+                            type="button"
+                            className={buttonPrimary}
+                            disabled={busy}
+                            onClick={() => void createEnvelope(row)}
+                          >
+                            Créer une enveloppe
+                          </button>
+                        ) : null}
+                        <Link href={`/projets/${row.card.id}`} className={`${buttonSecondary} border-accent hover:border-accent`}>
+                          <FolderOpen className="size-4" aria-hidden />
+                          Ouvrir le projet
+                        </Link>
+                      </div>
                     )}
                   </div>
                   {expanded === row.card.id ? (
