@@ -74,6 +74,7 @@ Le Bypass Preview n’est jamais copié sur Production.
 - **Consommateurs :** route `/api/mcp` ; connecteur Cursor de lecture Production (`docs/mcp-cursor.example.json`)
 - **Renouvellement :** autorisation Christian ; générer hors chat ; `vercel env update VOX_MCP_TOKEN <environnement>` (Preview : préciser la branche) ; mettre à jour le coffre et Cursor ; **redeploy** ; ne pas réutiliser REST ni write
 - **Vérification :** `initialize` 200 ; `tools/list` = 9 outils ; `create_project` absent ; sans Bearer 401 ; jeton REST sur `/api/mcp` 401
+- **Constat Production 10 déc. 2026 :** `VOX_MCP_TOKEN` est égal à `VOX_API_TOKEN`. Le Bearer Cursor (`VOX_MCP_WRITE_TOKEN`, distinct) fonctionne. À régulariser sans rotation : recopier `VOX_MCP_TOKEN` depuis le coffre (valeur déjà distincte du REST), puis redeploy. Ne pas supprimer cette note avant régularisation.
 
 ### `VOX_MCP_WRITE_TOKEN`
 

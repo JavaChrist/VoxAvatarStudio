@@ -50,10 +50,6 @@ function envTokenConfigured(value: string | undefined): boolean {
   return (value?.trim().length ?? 0) >= MCP_TOKEN_MIN_LENGTH;
 }
 
-function logStaticUnauthorized(reason: string, method: string, conflictEnv: readonly string[]): void {
-  console.info("[mcp] unauthorized", { reason, method, conflictEnv });
-}
-
 async function identityForUid(uid: string, assistantId: string, scopes: McpScope[]): Promise<McpIdentity | null> {
   if (!uid || !MCP_ASSISTANT_ID_RE.test(assistantId)) return null;
   try {
@@ -116,19 +112,7 @@ export async function authenticateMcpRequest(
   const staticClass = classifyPresentedStaticToken(token);
   let staticIdentity: McpIdentity | null = null;
   if (staticClass.outcome === "ok") {
-    if (staticClass.conflictEnv.length > 0) {
-      console.info("[mcp] sibling_conflict", {
-        grant: staticClass.grant,
-        method: request.method,
-        conflictEnv: staticClass.conflictEnv,
-      });
-    }
     staticIdentity = await resolveMcpIdentity(token);
-    if (!staticIdentity && !looksLikeMcpAccessJwt(token)) {
-      logStaticUnauthorized("identity_error", request.method, staticClass.conflictEnv);
-    }
-  } else if (!looksLikeMcpAccessJwt(token)) {
-    logStaticUnauthorized(staticClass.outcome, request.method, staticClass.conflictEnv);
   }
   const identity = staticIdentity ?? (await resolveOauthIdentity(token, request));
   if (!identity) return { ok: false, status: 401, error: "unauthorized" };
