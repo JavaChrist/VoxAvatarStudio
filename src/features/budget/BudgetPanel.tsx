@@ -3,13 +3,17 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Wallet } from "lucide-react";
+import { BudgetChangeSummary } from "./BudgetChangeSummary";
 import { grantErrorMessage } from "./grant-messages";
+import { formatUsd, parseUsdAmount } from "./money";
 import { BUDGET_STATUS_LABELS } from "./present";
 import { buttonPrimary, buttonSecondary } from "@/ui/buttons";
 import { useModal } from "@/ui/modal/ModalProvider";
 
 type BudgetView = {
   status: keyof typeof BUDGET_STATUS_LABELS;
+  authorizedMicros?: number;
+  authorizedUsd?: number;
   authorizedLabel: string;
   consumedLabel: string;
   reservedLabel: string;
@@ -20,7 +24,18 @@ type BudgetView = {
 };
 
 type LedgerView = { id: string; kind: string; amountLabel: string; reason: string; actorType: string; at: string };
-type RequestView = { id: string; kind: string; amountUsd: number; amountLabel: string; reason: string; status: string; assistantId: string; createdAt: string; forecastId?: string | null };
+type RequestView = {
+  id: string;
+  kind: string;
+  amountUsd: number;
+  amountMicros?: number;
+  amountLabel: string;
+  reason: string;
+  status: string;
+  assistantId: string;
+  createdAt: string;
+  forecastId?: string | null;
+};
 
 const KIND_LABELS: Record<string, string> = {
   grant: "Autorisation",
@@ -86,15 +101,18 @@ export function BudgetPanel({
     options?: { requestId?: string; amountUsd?: number | string },
   ) => {
     const titles: Record<typeof action, string> = {
-      authorize: "Autoriser cette enveloppe ?",
-      increase: "Augmenter l'enveloppe ?",
-      reduce: "Réduire l'enveloppe ?",
+      authorize: "Autoriser ce budget total ?",
+      increase: "Fixer ce nouveau budget total (hausse) ?",
+      reduce: "Fixer ce nouveau budget total (baisse) ?",
       suspend: "Suspendre les dépenses ?",
       resume: "Reprendre les dépenses ?",
     };
     const ok = await modal.confirm({
       title: titles[action],
-      body: "Seul un compte Studio (Christian) peut valider. Un assistant MCP ne peut pas s'autoriser un budget.",
+      body:
+        action === "increase" || action === "reduce" || action === "authorize"
+          ? `Nouveau budget total : ${options?.amountUsd ?? amount} USD. Ce montant remplace l'enveloppe actuelle, il n'est pas additionné. Seul un compte Studio (Christian) peut valider.`
+          : "Seul un compte Studio (Christian) peut valider. Un assistant MCP ne peut pas s'autoriser un budget.",
       confirmLabel: action === "suspend" ? "Suspendre" : "Confirmer",
     });
     if (!ok) return;
@@ -164,8 +182,9 @@ export function BudgetPanel({
         </button>
       </div>
       <p className="mt-1 text-sm text-muted">
-        Gestion de l&apos;enveloppe : autoriser, augmenter, réduire ou suspendre. Les générations payantes restent
-        bloquées côté serveur si le disponible ne suffit pas.
+        Hausse et baisse portent un <strong className="font-medium text-ink">nouveau budget total</strong>, pas un
+        delta. Le serveur calcule la différence. Les générations payantes restent bloquées si le disponible ne suffit
+        pas.
       </p>
       {loadError ? <p className="mt-3 text-sm text-danger">{loadError}</p> : null}
       <>
@@ -205,7 +224,7 @@ export function BudgetPanel({
           {canGrant ? (
           <form className="mt-6 space-y-3" onSubmit={(event) => event.preventDefault()}>
             <label className="block text-sm">
-              Montant USD
+              Nouveau budget total (USD)
               <input
                 value={amount}
                 onChange={(event) => setAmount(event.target.value)}
@@ -252,18 +271,21 @@ export function BudgetPanel({
                   .filter((item) => item.status === "pending")
                   .map((item) => (
                     <li key={item.id} className="rounded-md border border-line px-3 py-2 text-sm">
-                      <p>
-                        {KIND_LABELS[item.kind] ?? item.kind} · demandé {item.amountLabel}
-                      </p>
+                      <p>{KIND_LABELS[item.kind] ?? item.kind}</p>
                       <p className="text-muted">{item.reason}</p>
                       <p className="text-xs text-quiet">
                         Assistant {item.assistantId}
                         {item.forecastId ? ` · prévisionnel ${item.forecastId}` : ""}
                       </p>
+                      <BudgetChangeSummary
+                        currentAuthorizedMicros={budget.authorizedMicros ?? parseUsdAmount(budget.authorizedUsd ?? 0) ?? 0}
+                        requestedTotalMicros={item.amountMicros ?? parseUsdAmount(item.amountUsd) ?? 0}
+                        grantedTotalLabel={formatUsd(parseUsdAmount(requestAmounts[item.id] ?? String(item.amountUsd)) ?? 0)}
+                      />
                       {canGrant ? (
                       <div className="mt-2 space-y-2">
                         <label className="block text-xs text-muted">
-                          Montant à accorder (USD)
+                          Nouveau budget total accordé (USD)
                           <input
                             value={requestAmounts[item.id] ?? String(item.amountUsd)}
                             onChange={(event) => setRequestAmounts((current) => ({ ...current, [item.id]: event.target.value }))}

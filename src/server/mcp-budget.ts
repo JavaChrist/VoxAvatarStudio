@@ -3,7 +3,7 @@ import { paginate } from "@/features/mcp/pagination";
 import { clientOperationId } from "@/features/mcp/concurrency";
 import { estimateOperation, estimateProject } from "@/features/budget/estimates";
 import { parseUsdAmount } from "@/features/budget/money";
-import { presentBudget, presentLedger, presentRequest } from "@/features/budget/present";
+import { presentBudget, presentBudgetChange, presentLedger, presentRequest } from "@/features/budget/present";
 import { isStoredId } from "@/features/projects/organization";
 import { getProjectBudget, listProjectExpenses, requestBudget } from "./budget";
 import { logMcpCall } from "./mcp-log";
@@ -112,7 +112,12 @@ export async function toolRequestProjectBudget(input: {
     forecastId: input.forecastId,
   });
   if (!result.ok) return json({ error: result.error }, true);
-  return json({ authorized: false, request: presentRequest(result.request), replay: result.replay });
+  return json({
+    authorized: false,
+    request: presentRequest(result.request),
+    replay: result.replay,
+    note: "amountUsd est le budget total souhaité. Christian accorde un nouveau total dans Dépenses.",
+  });
 }
 
 export async function toolRequestBudgetIncrease(input: {
@@ -128,6 +133,8 @@ export async function toolRequestBudgetIncrease(input: {
   const amount = parseUsdAmount(input.amountUsd);
   const op = clientOperationId(input.clientOperationId);
   if (!amount || !op) return invalid("amountUsd or clientOperationId");
+  const owned = await getProjectBudget(identity.uid, input.projectId);
+  if (!owned) return missing();
   const result = await requestBudget(identity, input.projectId, {
     kind: "increase",
     amountMicros: amount,
@@ -136,5 +143,14 @@ export async function toolRequestBudgetIncrease(input: {
     forecastId: input.forecastId,
   });
   if (!result.ok) return json({ error: result.error }, true);
-  return json({ authorized: false, request: presentRequest(result.request), replay: result.replay });
+  const change = presentBudgetChange(owned.snapshot.authorizedMicros, amount);
+  return json({
+    authorized: false,
+    request: presentRequest(result.request),
+    replay: result.replay,
+    currentAuthorized: change.currentAuthorizedLabel,
+    desiredIncrease: change.desiredIncreaseLabel,
+    requestedTotal: change.requestedTotalLabel,
+    note: "amountUsd est le nouveau budget total souhaité, pas un delta. Le serveur n'additionne pas ce montant à l'enveloppe actuelle.",
+  });
 }

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
 const board = readFileSync(new URL("./ExpensesBoard.tsx", import.meta.url), "utf8");
+const change = readFileSync(new URL("./BudgetChangeSummary.tsx", import.meta.url), "utf8");
 const panel = readFileSync(new URL("./BudgetPanel.tsx", import.meta.url), "utf8");
 const depenses = readFileSync(new URL("../../app/(studio)/depenses/page.tsx", import.meta.url), "utf8");
 const projectPage = readFileSync(new URL("../../app/(studio)/projets/[id]/page.tsx", import.meta.url), "utf8");
@@ -20,7 +21,10 @@ describe("centralisation budgétaire Dépenses", () => {
   it("permet d'accorder, refuser et modifier le montant demandé", () => {
     assert.match(board, /decideRequest\(item, "accept"\)/);
     assert.match(board, /decideRequest\(item, "reject"\)/);
-    assert.match(board, /Montant à accorder \(USD\)/);
+    assert.match(board, /Nouveau budget total accordé \(USD\)/);
+    assert.match(change, /Budget actuel/);
+    assert.match(change, /Augmentation souhaitée/);
+    assert.match(change, /Nouveau budget total demandé/);
     assert.match(board, /amountUsd: granted/);
     assert.match(panel, /requestId: item\.id/);
     assert.match(panel, /amountUsd: granted/);
@@ -47,5 +51,7 @@ describe("centralisation budgétaire Dépenses", () => {
     const firstSet = fn.indexOf("transaction.set");
     assert.ok(lastGet >= 0 && firstSet > lastGet);
     assert.doesNotMatch(fn.slice(firstSet), /transaction\.get/);
+    assert.match(fn, /result\.deltaMicros/);
+    assert.match(budgetServer, /not_an_increase/);
   });
 });

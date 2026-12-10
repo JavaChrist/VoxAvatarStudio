@@ -273,10 +273,10 @@ export async function applyGrant(
         return;
       }
       next = result.envelope;
-      amount = amountMicros;
+      amount = result.deltaMicros;
       kind = "increase";
     } else if (action === "reduce") {
-      if (!isUsdMicros(amountMicros) || !amountMicros) {
+      if (!isUsdMicros(amountMicros)) {
         error = "invalid_amount";
         return;
       }
@@ -286,7 +286,7 @@ export async function applyGrant(
         return;
       }
       next = result.envelope;
-      amount = amountMicros;
+      amount = result.deltaMicros;
       kind = "reduce";
     } else if (action === "suspend") {
       const result = suspendEnvelope(current);
@@ -365,6 +365,9 @@ export async function requestBudget(
   }
   if (input.kind === "increase" && status === "unauthorized") {
     return { ok: false as const, error: "unauthorized" as const, status: 409 };
+  }
+  if (input.kind === "increase" && (owned?.snapshot.authorizedMicros ?? 0) >= input.amountMicros) {
+    return { ok: false as const, error: "not_an_increase" as const, status: 409 };
   }
   const docId = budgetRequestDocId(uid, projectId, input.clientOperationId);
   const ref = requestsCol(projectId).doc(docId);

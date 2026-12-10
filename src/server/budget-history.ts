@@ -165,7 +165,12 @@ export async function listExpenseDashboard(uid: string) {
           createdAt: toIso(doc.get("createdAt")),
           forecastId: typeof doc.get("forecastId") === "string" ? doc.get("forecastId") : undefined,
         });
-        return { ...presented, projectId, topic: topicById.get(projectId) ?? projectId };
+        return {
+          ...presented,
+          projectId,
+          topic: topicById.get(projectId) ?? projectId,
+          authorizedMicros: envelopes.get(projectId)?.authorizedMicros ?? 0,
+        };
       });
   });
   return { folders, rows: [...liveRows, ...deletedRows], pendingRequestCount, billingUnknownCount, pendingRequests };

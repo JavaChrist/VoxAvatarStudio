@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { grantErrorMessage } from "./grant-messages.ts";
+import { presentBudgetChange } from "./present.ts";
 import { assertsSameOwner, budgetRequestDocId, isBudgetGrantor } from "./grantor.ts";
-import { MAX_ENVELOPE_MICROS, parseUsdAmount, usdToMicros } from "./money.ts";
+import { formatUsd, MAX_ENVELOPE_MICROS, parseUsdAmount, usdToMicros } from "./money.ts";
 
 describe("grantor budgétaire", () => {
   it("n'accepte qu'un uid identique au grantor configuré", () => {
@@ -27,7 +28,13 @@ describe("grantor budgétaire", () => {
     assert.match(grantErrorMessage("unauthorized"), /Aucune enveloppe/);
     assert.match(grantErrorMessage("already_authorized"), /hausse/);
     assert.match(grantErrorMessage("invalid_amount"), /4\.404/);
+    assert.match(grantErrorMessage("not_an_increase"), /nouveau budget total/);
+    assert.match(grantErrorMessage("not_a_reduce"), /inférieur/);
     assert.match(grantErrorMessage("inconnue"), /inconnue/);
+    const change = presentBudgetChange(4_404_000, 8_000_000);
+    assert.equal(change.currentAuthorizedLabel, formatUsd(4_404_000));
+    assert.equal(change.requestedTotalLabel, formatUsd(8_000_000));
+    assert.equal(change.desiredIncreaseLabel, formatUsd(3_596_000));
   });
 });
 

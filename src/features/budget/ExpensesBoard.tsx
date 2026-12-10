@@ -20,11 +20,12 @@ import {
   type ProjectCard,
 } from "@/features/projects/library";
 import { buttonDanger, buttonPrimary, buttonSecondary } from "@/ui/buttons";
+import { BudgetChangeSummary } from "./BudgetChangeSummary";
 import { BudgetPanel } from "./BudgetPanel";
 import { grantErrorMessage } from "./grant-messages";
+import { formatUsd, parseUsdAmount, USD_MICROS } from "./money";
 import { Select } from "@/ui/Select";
 import { useModal } from "@/ui/modal/ModalProvider";
-import { USD_MICROS } from "./money";
 import {
   EXPENSE_PAGE_SIZE,
   accountTotals,
@@ -52,12 +53,14 @@ export type PendingRequestRow = {
   topic: string;
   kind: string;
   amountUsd: number;
+  amountMicros?: number;
   amountLabel: string;
   reason: string;
   assistantId: string;
   createdAt: string;
   status: string;
   forecastId?: string | null;
+  authorizedMicros?: number;
 };
 
 type Row = {
@@ -67,6 +70,7 @@ type Row = {
   summary: ProjectExpenseSummary;
   envelope: {
     status: keyof typeof BUDGET_STATUS_LABELS;
+    authorizedMicros?: number;
     authorizedLabel: string;
     consumedLabel: string;
     reservedLabel: string;
@@ -225,10 +229,10 @@ export function ExpensesBoard({
   const decideRequest = async (item: PendingRequestRow, decision: "accept" | "reject") => {
     const granted = amountEdits[item.id] ?? String(item.amountUsd);
     const ok = await modal.confirm({
-      title: decision === "accept" ? "Accorder cette enveloppe ?" : "Refuser cette demande ?",
+      title: decision === "accept" ? "Accorder ce nouveau budget total ?" : "Refuser cette demande ?",
       body:
         decision === "accept"
-          ? `${item.topic} · ${granted} USD (demandé ${item.amountLabel}). Seul un compte Studio (Christian) peut valider.`
+          ? `${item.topic} · nouveau total accordé ${granted} USD (demandé ${item.amountLabel}). Ce total remplace l'enveloppe actuelle, il n'est pas additionné. Seul un compte Studio (Christian) peut valider.`
           : "La demande restera dans l'historique, sans autoriser l'enveloppe.",
       confirmLabel: decision === "accept" ? "Accorder" : "Refuser",
     });
@@ -555,10 +559,18 @@ export function ExpensesBoard({
                       Assistant {item.assistantId} · {formatDate(item.createdAt)}
                       {item.forecastId ? ` · prévisionnel ${item.forecastId}` : ""}
                     </p>
-                    <p className="mt-1 text-xs text-muted">Demandé {item.amountLabel}</p>
+                    <BudgetChangeSummary
+                      currentAuthorizedMicros={item.authorizedMicros ?? 0}
+                      requestedTotalMicros={item.amountMicros ?? parseUsdAmount(item.amountUsd) ?? 0}
+                      grantedTotalLabel={
+                        canGrant
+                          ? formatUsd(parseUsdAmount(amountEdits[item.id] ?? String(item.amountUsd)) ?? 0)
+                          : item.amountLabel
+                      }
+                    />
                     {canGrant ? (
                       <label className="mt-3 block text-xs text-muted">
-                        Montant à accorder (USD)
+                        Nouveau budget total accordé (USD)
                         <input
                           value={amountEdits[item.id] ?? String(item.amountUsd)}
                           onChange={(event) => setAmountEdits((current) => ({ ...current, [item.id]: event.target.value }))}
@@ -567,9 +579,7 @@ export function ExpensesBoard({
                           autoComplete="off"
                         />
                       </label>
-                    ) : (
-                      <p className="mt-2 text-accent tabular-nums">{item.amountLabel}</p>
-                    )}
+                    ) : null}
                     <div className="mt-3 flex flex-wrap gap-2">
                       {canGrant ? (
                         <>

@@ -97,7 +97,9 @@ export type EngineFailure =
   | "billing_unknown"
   | "ambiguous"
   | "invalid_amount"
-  | "reduce_below_committed";
+  | "reduce_below_committed"
+  | "not_an_increase"
+  | "not_a_reduce";
 
 export type EngineOk<T> = { ok: true } & T;
 export type EngineErr = { ok: false; error: EngineFailure };

@@ -123,6 +123,7 @@ describe("contrat serveur MCP", () => {
     assert.match(budgetServer, /error: "forbidden"/);
     assert.match(budget, /authorized: false/);
     assert.doesNotMatch(server, /authorize_project_budget|grant_project_budget/);
+    assert.match(server, /nouveau budget total souhaité/);
   });
 
   it("compare updatedAt dans la transaction Firestore", () => {

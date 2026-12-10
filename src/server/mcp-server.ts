@@ -436,7 +436,7 @@ function registerWrite(server: ToolHost) {
     "request_project_budget",
     {
       title: "Demander une enveloppe",
-      description: "Crée une demande pending. N'autorise jamais le budget. Christian valide dans le Studio.",
+      description: "Demande pending du budget total souhaité (pas un delta). N'autorise jamais. Christian accorde un nouveau total dans Dépenses.",
       annotations: MCP_WRITE_IDEMPOTENT_ANNOTATIONS,
       _meta: { securitySchemes: MCP_WRITE_SECURITY },
       inputSchema: z.object({
@@ -453,7 +453,7 @@ function registerWrite(server: ToolHost) {
     "request_budget_increase",
     {
       title: "Demander une hausse",
-      description: "Demande d'augmentation pending. Pas une autorisation. Pas d'execute.",
+      description: "Demande pending : amountUsd = nouveau budget total souhaité, pas un delta à additionner. Christian accorde un nouveau total. Pas une autorisation. Pas d'execute.",
       annotations: MCP_WRITE_IDEMPOTENT_ANNOTATIONS,
       _meta: { securitySchemes: MCP_WRITE_SECURITY },
       inputSchema: z.object({

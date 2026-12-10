@@ -50,16 +50,24 @@ describe("moteur budgétaire", () => {
     assert.deepEqual(increaseEnvelope(empty, usd(1)), { ok: false, error: "unauthorized" });
   });
 
-  it("accorde 4.404 USD comme première autorisation, pas comme hausse", () => {
+  it("accorde 4.404 USD puis un nouveau total 8 USD, sans additionner", () => {
     const granted = grantEnvelope(emptyEnvelope(), usd(4.404));
     assert.ok(granted.ok);
     if (!granted.ok) return;
     assert.equal(granted.envelope.authorizedMicros, 4_404_000);
     assert.equal(grantEnvelope(granted.envelope, usd(1)).ok, false);
-    const up = increaseEnvelope(granted.envelope, usd(1));
-    assert.ok(up.ok);
-    if (!up.ok) return;
-    assert.equal(up.envelope.authorizedMicros, 5_404_000);
+    const askedSix = increaseEnvelope(granted.envelope, usd(6));
+    assert.ok(askedSix.ok);
+    if (!askedSix.ok) return;
+    assert.equal(askedSix.envelope.authorizedMicros, usd(6));
+    assert.equal(askedSix.deltaMicros, usd(6) - 4_404_000);
+    const grantedEight = increaseEnvelope(granted.envelope, usd(8));
+    assert.ok(grantedEight.ok);
+    if (!grantedEight.ok) return;
+    assert.equal(grantedEight.envelope.authorizedMicros, usd(8));
+    assert.equal(grantedEight.deltaMicros, usd(8) - 4_404_000);
+    assert.notEqual(grantedEight.envelope.authorizedMicros, 12_404_000);
+    assert.equal(increaseEnvelope(grantedEight.envelope, usd(8)).ok, false);
   });
 
   it("refuse une seconde autorisation initiale (augmenter à part)", () => {
@@ -67,10 +75,11 @@ describe("moteur budgétaire", () => {
     assert.ok(first.ok);
     if (!first.ok) return;
     assert.equal(grantEnvelope(first.envelope, usd(1)).ok, false);
-    const up = increaseEnvelope(first.envelope, usd(2));
+    const up = increaseEnvelope(first.envelope, usd(7));
     assert.ok(up.ok);
     if (!up.ok) return;
     assert.equal(up.envelope.authorizedMicros, usd(7));
+    assert.equal(up.deltaMicros, usd(2));
   });
 
   it("refuse une réserve par un statut unauthorized (assistant ne s'autorise pas)", () => {
@@ -257,11 +266,13 @@ describe("moteur budgétaire", () => {
     });
     assert.ok(reserved.ok);
     if (!reserved.ok) return;
-    assert.equal(reduceEnvelope(reserved.envelope, usd(7)).ok, false);
+    assert.equal(reduceEnvelope(reserved.envelope, usd(3)).ok, false);
+    assert.deepEqual(reduceEnvelope(reserved.envelope, usd(10)), { ok: false, error: "not_a_reduce" });
     const reduced = reduceEnvelope(reserved.envelope, usd(5));
     assert.ok(reduced.ok);
     if (!reduced.ok) return;
     assert.equal(reduced.envelope.authorizedMicros, usd(5));
+    assert.equal(reduced.deltaMicros, usd(5));
   });
 
   it("libère une réserve justifiée (échec avant soumission)", () => {

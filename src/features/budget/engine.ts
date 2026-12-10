@@ -67,24 +67,32 @@ export function grantEnvelope(envelope: Envelope, amount: UsdMicros): EngineResu
   return { ok: true, envelope: next };
 }
 
-export function increaseEnvelope(envelope: Envelope, amount: UsdMicros): EngineResult<{ envelope: Envelope }> {
-  const check = amountOrErr(amount);
-  if (!check.ok) return check;
-  if (!envelope.grantedOnce) return { ok: false, error: "unauthorized" };
-  const next = clone(envelope);
-  next.authorizedMicros += amount;
-  return { ok: true, envelope: next };
+export function committedMicros(envelope: Envelope): UsdMicros {
+  return envelope.consumedMicros + envelope.reservedMicros + envelope.uncertainMicros;
 }
 
-export function reduceEnvelope(envelope: Envelope, amount: UsdMicros): EngineResult<{ envelope: Envelope }> {
-  const check = amountOrErr(amount);
+/** `newTotal` = nouveau budget total autorisé, jamais un delta à additionner. */
+export function increaseEnvelope(envelope: Envelope, newTotal: UsdMicros): EngineResult<{ envelope: Envelope; deltaMicros: UsdMicros }> {
+  const check = amountOrErr(newTotal);
   if (!check.ok) return check;
   if (!envelope.grantedOnce) return { ok: false, error: "unauthorized" };
-  const committed = envelope.consumedMicros + envelope.reservedMicros + envelope.uncertainMicros;
-  if (envelope.authorizedMicros - amount < committed) return { ok: false, error: "reduce_below_committed" };
+  if (newTotal <= envelope.authorizedMicros) return { ok: false, error: "not_an_increase" };
   const next = clone(envelope);
-  next.authorizedMicros -= amount;
-  return { ok: true, envelope: next };
+  const deltaMicros = newTotal - envelope.authorizedMicros;
+  next.authorizedMicros = newTotal;
+  return { ok: true, envelope: next, deltaMicros };
+}
+
+/** `newTotal` = nouveau budget total autorisé. Doit rester ≥ consommé + réservé + incertain. */
+export function reduceEnvelope(envelope: Envelope, newTotal: UsdMicros): EngineResult<{ envelope: Envelope; deltaMicros: UsdMicros }> {
+  if (!isUsdMicros(newTotal)) return { ok: false, error: "invalid_amount" };
+  if (!envelope.grantedOnce) return { ok: false, error: "unauthorized" };
+  if (newTotal >= envelope.authorizedMicros) return { ok: false, error: "not_a_reduce" };
+  if (newTotal < committedMicros(envelope)) return { ok: false, error: "reduce_below_committed" };
+  const next = clone(envelope);
+  const deltaMicros = envelope.authorizedMicros - newTotal;
+  next.authorizedMicros = newTotal;
+  return { ok: true, envelope: next, deltaMicros };
 }
 
 export function suspendEnvelope(envelope: Envelope): EngineResult<{ envelope: Envelope }> {
