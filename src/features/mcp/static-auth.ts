@@ -4,12 +4,14 @@ export type McpStaticDenyReason =
   | "missing_environment_variable"
   | "static_token_mismatch"
   | "secrets_conflict"
+  | "ambiguous_scopes"
   | "revoked_token"
   | "invalid_assistant_id"
   | "identity_error";
 
-/** Ordre identique à resolveMcpIdentity (288553c et e8a763d). Aucune valeur secrète. */
-export function classifyStaticMcpAuth(input: {
+export type McpStaticConflictEnv = "VOX_MCP_TOKEN" | "VOX_MCP_WRITE_TOKEN";
+
+export type StaticMcpAuthInput = {
   primaryConfigured: boolean;
   writeConfigured: boolean;
   matchesPrimary: boolean;
@@ -19,13 +21,56 @@ export function classifyStaticMcpAuth(input: {
   revoked: boolean;
   uidConfigured: boolean;
   assistantId: string;
-}): McpStaticDenyReason | "ok" {
-  if (!input.primaryConfigured && !input.writeConfigured) return "missing_environment_variable";
-  if (!input.matchesPrimary && !input.matchesWrite) return "static_token_mismatch";
-  if (input.restConflictsPrimary || input.restConflictsWrite) return "secrets_conflict";
-  if (input.revoked) return "revoked_token";
-  if (!input.uidConfigured) return "missing_environment_variable";
+};
+
+export type StaticMcpAuthResult =
+  | { outcome: "ok"; grant: "read" | "write"; conflictEnv: McpStaticConflictEnv[] }
+  | { outcome: McpStaticDenyReason; conflictEnv: McpStaticConflictEnv[] };
+
+export function restConflictEnvNames(input: {
+  restConflictsPrimary: boolean;
+  restConflictsWrite: boolean;
+}): McpStaticConflictEnv[] {
+  const names: McpStaticConflictEnv[] = [];
+  if (input.restConflictsPrimary) names.push("VOX_MCP_TOKEN");
+  if (input.restConflictsWrite) names.push("VOX_MCP_WRITE_TOKEN");
+  return names;
+}
+
+/**
+ * Conflit REST isolé au jeton présenté. Un TOKEN égal au REST
+ * ne bloque pas un WRITE distinct, et inversement.
+ * TOKEN === WRITE (les deux utilisables) : scopes ambigus, refus.
+ */
+export function decideStaticMcpAuth(input: StaticMcpAuthInput): StaticMcpAuthResult {
+  const conflictEnv = restConflictEnvNames(input);
+  if (!input.primaryConfigured && !input.writeConfigured) {
+    return { outcome: "missing_environment_variable", conflictEnv };
+  }
+  if (!input.matchesPrimary && !input.matchesWrite) {
+    return { outcome: "static_token_mismatch", conflictEnv };
+  }
+  const primaryUsable = input.matchesPrimary && !input.restConflictsPrimary;
+  const writeUsable = input.matchesWrite && !input.restConflictsWrite;
+  if (!primaryUsable && !writeUsable) {
+    return { outcome: "secrets_conflict", conflictEnv };
+  }
+  if (primaryUsable && writeUsable) {
+    return { outcome: "ambiguous_scopes", conflictEnv };
+  }
+  if (input.revoked) {
+    return { outcome: "revoked_token", conflictEnv };
+  }
+  if (!input.uidConfigured) {
+    return { outcome: "missing_environment_variable", conflictEnv };
+  }
   const assistantId = input.assistantId.trim() || "default";
-  if (!MCP_ASSISTANT_ID_RE.test(assistantId)) return "invalid_assistant_id";
-  return "ok";
+  if (!MCP_ASSISTANT_ID_RE.test(assistantId)) {
+    return { outcome: "invalid_assistant_id", conflictEnv };
+  }
+  return { outcome: "ok", grant: writeUsable ? "write" : "read", conflictEnv };
+}
+
+export function classifyStaticMcpAuth(input: StaticMcpAuthInput): McpStaticDenyReason | "ok" {
+  return decideStaticMcpAuth(input).outcome;
 }

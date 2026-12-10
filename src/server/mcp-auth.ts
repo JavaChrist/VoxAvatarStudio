@@ -7,7 +7,7 @@ import { readAccessToken } from "@/features/mcp/oauth/tokens";
 import { mcpOriginAllowed, parseAllowedOrigins } from "@/features/mcp/origin";
 import { parseMcpScopes, READ_WRITE_SCOPES } from "@/features/mcp/scopes";
 import { MCP_SCOPE, type McpScope } from "@/features/mcp/tools";
-import { classifyStaticMcpAuth, MCP_ASSISTANT_ID_RE } from "@/features/mcp/static-auth";
+import { decideStaticMcpAuth, MCP_ASSISTANT_ID_RE } from "@/features/mcp/static-auth";
 import { MCP_TOKEN_MIN_LENGTH, mcpAndRestSecretsConflict, mcpRevokedFlag, tokensMatch } from "@/features/mcp/token";
 import { bearerToken } from "./api-token";
 import { allowedEmails } from "./env";
@@ -32,28 +32,17 @@ export function looksLikeMcpAccessJwt(token: string): boolean {
 }
 
 export function looksLikeMcpToken(token: string): boolean {
+  if (tokensMatch(token, process.env.VOX_API_TOKEN?.trim() ?? "")) return false;
   return looksLikePrimaryMcpToken(token) || looksLikeWriteMcpToken(token) || looksLikeMcpAccessJwt(token);
 }
 
-function secretsConflict(): boolean {
-  const rest = process.env.VOX_API_TOKEN;
-  const primary = process.env.VOX_MCP_TOKEN;
-  const write = process.env.VOX_MCP_WRITE_TOKEN;
-  if (mcpAndRestSecretsConflict(primary, rest)) return true;
-  if (mcpAndRestSecretsConflict(write, rest)) return true;
-  // TOKEN === WRITE : un seul Bearer 21 outils (état Production constaté). Couper tout MCP serait pire.
-  return false;
-}
-
 export function isConfiguredMcpToken(token: string): boolean {
-  if (!looksLikePrimaryMcpToken(token) && !looksLikeWriteMcpToken(token)) return false;
-  if (secretsConflict()) return false;
-  if (mcpRevokedFlag(process.env.VOX_MCP_REVOKED)) return false;
-  return true;
+  return classifyPresentedStaticToken(token).outcome === "ok";
 }
 
 function scopesForToken(token: string): McpScope[] {
-  if (looksLikeWriteMcpToken(token)) return [...READ_WRITE_SCOPES];
+  const decided = classifyPresentedStaticToken(token);
+  if (decided.outcome === "ok" && decided.grant === "write") return [...READ_WRITE_SCOPES];
   return parseMcpScopes(process.env.VOX_MCP_SCOPES);
 }
 
@@ -61,8 +50,8 @@ function envTokenConfigured(value: string | undefined): boolean {
   return (value?.trim().length ?? 0) >= MCP_TOKEN_MIN_LENGTH;
 }
 
-function logStaticUnauthorized(reason: string, method: string): void {
-  console.info("[mcp] unauthorized", { reason, method });
+function logStaticUnauthorized(reason: string, method: string, conflictEnv: readonly string[]): void {
+  console.info("[mcp] unauthorized", { reason, method, conflictEnv });
 }
 
 async function identityForUid(uid: string, assistantId: string, scopes: McpScope[]): Promise<McpIdentity | null> {
@@ -81,7 +70,7 @@ export function classifyPresentedStaticToken(token: string) {
   const primary = process.env.VOX_MCP_TOKEN;
   const write = process.env.VOX_MCP_WRITE_TOKEN;
   const rest = process.env.VOX_API_TOKEN;
-  return classifyStaticMcpAuth({
+  return decideStaticMcpAuth({
     primaryConfigured: envTokenConfigured(primary),
     writeConfigured: envTokenConfigured(write),
     matchesPrimary: looksLikePrimaryMcpToken(token),
@@ -126,13 +115,20 @@ export async function authenticateMcpRequest(
   }
   const staticClass = classifyPresentedStaticToken(token);
   let staticIdentity: McpIdentity | null = null;
-  if (staticClass === "ok") {
+  if (staticClass.outcome === "ok") {
+    if (staticClass.conflictEnv.length > 0) {
+      console.info("[mcp] sibling_conflict", {
+        grant: staticClass.grant,
+        method: request.method,
+        conflictEnv: staticClass.conflictEnv,
+      });
+    }
     staticIdentity = await resolveMcpIdentity(token);
     if (!staticIdentity && !looksLikeMcpAccessJwt(token)) {
-      logStaticUnauthorized("identity_error", request.method);
+      logStaticUnauthorized("identity_error", request.method, staticClass.conflictEnv);
     }
   } else if (!looksLikeMcpAccessJwt(token)) {
-    logStaticUnauthorized(staticClass, request.method);
+    logStaticUnauthorized(staticClass.outcome, request.method, staticClass.conflictEnv);
   }
   const identity = staticIdentity ?? (await resolveOauthIdentity(token, request));
   if (!identity) return { ok: false, status: 401, error: "unauthorized" };

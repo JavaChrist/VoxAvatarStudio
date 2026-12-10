@@ -49,6 +49,7 @@ describe("contrat serveur MCP", () => {
     assert.match(auth, /insufficient_scope/);
     assert.match(auth, /shouldAdvertiseOauthChallenge/);
     assert.match(auth, /classifyPresentedStaticToken/);
+    assert.match(auth, /decideStaticMcpAuth/);
     assert.match(auth, /\[mcp\] unauthorized/);
     assert.match(server, /MCP_READ_ANNOTATIONS/);
     assert.match(server, /MCP_WRITE_SECURITY/);
@@ -66,6 +67,9 @@ describe("contrat serveur MCP", () => {
   it("interdit le jeton MCP sur les routes REST", () => {
     assert.match(session, /if \(looksLikeMcpToken\(token\)\) return null/);
     assert.match(auth, /looksLikeMcpAccessJwt/);
+    assert.match(auth, /tokensMatch\(token, process\.env\.VOX_API_TOKEN/);
+    assert.match(auth, /if \(tokensMatch\(token, process\.env\.VOX_API_TOKEN/);
+    assert.match(auth, /export function looksLikeMcpToken/);
   });
 
   it("laisse publics MCP, OAuth et well-known", () => {
@@ -86,6 +90,8 @@ describe("contrat serveur MCP", () => {
     assert.match(auth, /parseMcpScopes\(process\.env\.VOX_MCP_SCOPES\)/);
     assert.match(auth, /READ_WRITE_SCOPES/);
     assert.doesNotMatch(auth, /mcpAndRestSecretsConflict\(primary, write\)/);
+    assert.match(auth, /mcpRevokedFlag\(process\.env\.VOX_MCP_REVOKED\)/);
+    assert.match(auth, /resolveOauthIdentity/);
   });
 
   it("compare updatedAt dans la transaction Firestore", () => {

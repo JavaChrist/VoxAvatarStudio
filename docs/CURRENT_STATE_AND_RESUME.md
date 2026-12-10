@@ -252,7 +252,7 @@ Recette ChatGPT Pro (Léo, 9 déc. 2026) : 21 outils ; 36 projets non archivés 
 
 `update_project(notes + showTitle=false)` renvoyait `invalid_input` (les deux drapeaux étaient exigés ensemble). Notes seules OK. Correctif sur `main`.
 
-Cursor Preview 01B.2 : 21 outils inchangés. Cursor Production : POST `initialize` avec le Bearer de `mcp.json` (Node, hors Cursor) → **401**, `WWW-Authenticate` absent : le serveur refuse le Bearer opaque. Journal temporaire `[mcp] unauthorized { reason, method }` (aucune valeur ni empreinte de secret). À retirer après résolution. Retour arrière : `e8a763d`.
+Cursor Preview 01B.2 : 21 outils inchangés. Production `5b18b76` : 401 `secrets_conflict` (conflit MCP/REST trop large). Correction : conflit isolé au jeton présenté. Journal temporaire `conflictEnv` (noms techniques seulement). Retour arrière de cette correction : `5b18b76`.
 
 Procédure : `docs/MCP_01C.md`. Pas de WorkOS. MCP 01D.1 non commencé.
 
