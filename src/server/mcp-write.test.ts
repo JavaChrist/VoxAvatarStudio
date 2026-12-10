@@ -35,11 +35,12 @@ describe("écritures MCP 01B.2", () => {
     assert.doesNotMatch(write, /Authorization|VOX_MCP_TOKEN|signedUrl/);
   });
 
-  it("aligne un clip MCP sur les défauts Studio sans recadrage", () => {
+  it("aligne un clip MCP sur les défauts Studio et transmet le placement", () => {
     assert.match(write, /snapStart/);
     assert.match(write, /sourceSeconds/);
     assert.match(write, /trim/);
-    assert.doesNotMatch(write, /object-cover|objectFit|crop/);
+    assert.match(write, /layout/);
+    assert.doesNotMatch(write, /object-cover|objectFit/);
   });
 
   it("accepte showTitle sans exiger showCaptions dans le même appel", () => {

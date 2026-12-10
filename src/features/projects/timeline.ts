@@ -1,3 +1,7 @@
+import { CLIP_POS_MAX, CLIP_POS_MIN, readClipLayout, type ClipLayout } from "./clip-layout.ts";
+
+export type { ClipLayout } from "./clip-layout.ts";
+
 // Timeline multiséquence. Lecture, validation, et export Remotion composition Montage (job version 2).
 // Un projet sans kind montage reste un montage simple (composition Short, job version 1).
 
@@ -150,6 +154,8 @@ export interface TitleStyle {
   color: string;
   align: TitleAlign;
   position: TitlePosition;
+  x?: number;
+  y?: number;
 }
 
 export const DEFAULT_TITLE_STYLE: TitleStyle = {
@@ -179,6 +185,8 @@ export interface TimelineItem {
   cues?: TimelineCue[];
   waveform?: boolean;
   sourceSeconds?: number;
+  showCaptions?: boolean;
+  layout?: ClipLayout;
 }
 
 export interface TimelineV2 {
@@ -610,6 +618,9 @@ function readTitleStyle(value: unknown, issues: string[], label: string): TitleS
   if (!color) issues.push(`${label} : couleur de titre refusée`);
   if (!(TITLE_ALIGNS as readonly string[]).includes(align as string)) issues.push(`${label} : alignement de titre refusé`);
   if (!(TITLE_POSITIONS as readonly string[]).includes(position as string)) issues.push(`${label} : position de titre refusée`);
+  const x = data.x === undefined ? undefined : typeof data.x === "number" && Number.isInteger(data.x) && data.x >= CLIP_POS_MIN && data.x <= CLIP_POS_MAX ? data.x : null;
+  const y = data.y === undefined ? undefined : typeof data.y === "number" && Number.isInteger(data.y) && data.y >= CLIP_POS_MIN && data.y <= CLIP_POS_MAX ? data.y : null;
+  if (x === null || y === null) issues.push(`${label} : position libre de titre refusée`);
   if (
     typeof fontSize !== "number" ||
     !Number.isInteger(fontSize) ||
@@ -617,11 +628,13 @@ function readTitleStyle(value: unknown, issues: string[], label: string): TitleS
     fontSize > TITLE_FONT_MAX ||
     !color ||
     !(TITLE_ALIGNS as readonly string[]).includes(align as string) ||
-    !(TITLE_POSITIONS as readonly string[]).includes(position as string)
+    !(TITLE_POSITIONS as readonly string[]).includes(position as string) ||
+    x === null ||
+    y === null
   ) {
     return undefined;
   }
-  return { fontSize, color, align: align as TitleAlign, position: position as TitlePosition };
+  return { fontSize, color, align: align as TitleAlign, position: position as TitlePosition, ...(x !== undefined ? { x } : {}), ...(y !== undefined ? { y } : {}) };
 }
 
 function readItem(value: unknown, issues: string[], index: number): TimelineItem | null {
@@ -663,6 +676,10 @@ function readItem(value: unknown, issues: string[], index: number): TimelineItem
   };
   const trim = readTrim(data.trim, durationSeconds, issues, label);
   if (trim) item.trim = trim;
+  if (data.showCaptions === false) item.showCaptions = false;
+  if (data.showCaptions === true) item.showCaptions = true;
+  const layout = readClipLayout(data.layout, issues, label);
+  if (layout) item.layout = layout;
   if (typeof data.sourceSeconds === "number" && Number.isFinite(data.sourceSeconds) && data.sourceSeconds > 0) {
     item.sourceSeconds = data.sourceSeconds;
   }

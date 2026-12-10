@@ -25,6 +25,7 @@ import {
   montageDurationSeconds,
   montageExportIssue,
   needsAvatarChroma,
+  voiceAlignmentPath,
   extensionOf,
   MONTAGE_JOB_VERSION,
   type MontageJobItem,
@@ -375,6 +376,7 @@ export async function startMontageRender(
 
   const backgroundIndex = new Map<string, number>();
   const musicIndex = new Map<string, number>();
+  const alignmentIndex = new Map<string, number>();
   const signaturePayload = new Map<string, NonNullable<MontageJobItem["signature"]>>();
 
   try {
@@ -439,6 +441,20 @@ export async function startMontageRender(
           signaturePayload.set(item.signatureId, signature);
         }
         mapped.signature = signature;
+      }
+      if (item.type === "audio" && item.media?.storagePath) {
+        const align = voiceAlignmentPath(item.media.storagePath);
+        if (align) {
+          let index = alignmentIndex.get(align);
+          if (index === undefined) {
+            const [exists] = await adminBucket().file(align).exists();
+            if (exists) {
+              index = await addFile(align, false);
+              alignmentIndex.set(align, index);
+            }
+          }
+          if (index !== undefined) mapped.alignmentAssetIndex = index;
+        }
       }
       jobItems.push(mapped);
     }

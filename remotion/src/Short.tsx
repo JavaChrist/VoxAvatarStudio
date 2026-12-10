@@ -2,8 +2,8 @@
 // et, si une signature est choisie, carte de fin de SIGNATURE_SECONDS après la voix. Musique de fond en option.
 // Images insérées en option : une carte flottante en haut pendant toute sa scène ; Chris rétrécit vers le bas pour lui laisser la place.
 // Plans en option, par scène, avec coupes franches : Chris seul, gros plan sur Chris, carte d'image ou image en plein écran.
-import { createTikTokStyleCaptions, type Caption, type TikTokPage } from "@remotion/captions";
-import { Audio, Video } from "@remotion/media";
+import { createTikTokStyleCaptions, type Caption } from "@remotion/captions";
+import { Audio } from "@remotion/media";
 import { useMemo, type ReactNode } from "react";
 import {
   AbsoluteFill,
@@ -12,7 +12,6 @@ import {
   Sequence,
   interpolate,
   spring,
-  staticFile,
   useCurrentFrame,
   useVideoConfig,
   type CalculateMetadataFunction,
@@ -20,6 +19,7 @@ import {
 import { alignmentToCaptions, type Alignment } from "./captions";
 import { END_CARD_LAYOUTS, EndCard, SIGNATURE_SECONDS, type EndCardSignature } from "./EndCard";
 import { FONT_FAMILY } from "./fonts";
+import { Avatar, Background, COLORS, CAPTION_BOTTOM, CAPTION_PAGE_MS, CaptionPage, resolveSrc } from "./layers";
 
 export const FPS = 30;
 
@@ -30,6 +30,7 @@ export const FORMATS = {
   "9:16": { width: 1080, height: 1920, avatarHeight: 0.86, captionTop: 0.64, titleSize: 68, captionSize: 76, insertTop: 0.06, insertHeight: 0.38 },
   "4:5": { width: 1080, height: 1350, avatarHeight: 0.84, captionTop: 0.66, titleSize: 58, captionSize: 64, insertTop: 0.05, insertHeight: 0.4 },
   "1:1": { width: 1080, height: 1080, avatarHeight: 0.82, captionTop: 0.7, titleSize: 52, captionSize: 58, insertTop: 0.05, insertHeight: 0.41 },
+  "16:9": { width: 1920, height: 1080, avatarHeight: 1, captionTop: 0.78, titleSize: 56, captionSize: 48, insertTop: 0.06, insertHeight: 0.42 },
 } as const;
 export type Format = keyof typeof FORMATS;
 
@@ -44,6 +45,7 @@ const SEATED_LAYOUTS: Record<Format, { avatarHeight: number; captionTop: number;
   "9:16": { avatarHeight: 1, captionTop: 0.85, insertTop: 0.06, insertHeight: 0.31 },
   "4:5": { avatarHeight: 1, captionTop: 0.89, insertTop: 0.05, insertHeight: 0.26 },
   "1:1": { avatarHeight: 1, captionTop: 0.88, insertTop: 0.04, insertHeight: 0.2 },
+  "16:9": { avatarHeight: 1, captionTop: 0.82, insertTop: 0.05, insertHeight: 0.28 },
 };
 
 /** Gros plan sur Chris : le fond et Chris sont agrandis ensemble, puis zooment lentement. */
@@ -52,13 +54,13 @@ const CLOSE_UP_SCALE = 1.4;
  * Chris debout en pied : sa tête est plus petite, l'agrandissement est plus fort pour le même gros plan. Rapports mesurés
  * entre les images de référence en pied et les anciennes, cadrées à mi-cuisses (9:16), aux hanches (4:5) et à la taille (1:1).
  */
-const FULL_BODY_CLOSE_UP_SCALE: Record<Format, number> = { "9:16": 1.7, "4:5": 2, "1:1": 2.2 };
+const FULL_BODY_CLOSE_UP_SCALE: Record<Format, number> = { "9:16": 1.7, "4:5": 2, "1:1": 2.2, "16:9": 1.55 };
 const CLOSE_UP_ZOOM = 0.04;
 /** Sommet de la tête sur les images de référence de Chris, en fraction de leur hauteur. */
 const STANDING_HEAD_TOP = 0.072;
-const SEATED_HEAD_TOP: Record<Format, number> = { "9:16": 0.4, "4:5": 0.34, "1:1": 0.26 };
+const SEATED_HEAD_TOP: Record<Format, number> = { "9:16": 0.4, "4:5": 0.34, "1:1": 0.26, "16:9": 0.22 };
 /** Hauteur où le gros plan place le sommet de la tête : sous le titre d'ouverture. */
-const CLOSE_UP_HEAD_TOP: Record<Format, number> = { "9:16": 0.18, "4:5": 0.19, "1:1": 0.21 };
+const CLOSE_UP_HEAD_TOP: Record<Format, number> = { "9:16": 0.18, "4:5": 0.19, "1:1": 0.21, "16:9": 0.16 };
 
 /** Image en plein écran : au-delà de cette part rognée, elle est montrée entière sur une copie floue d'elle-même. */
 const FULL_IMAGE_MAX_CROP = 0.1;
@@ -68,10 +70,6 @@ const FULL_IMAGE_WIDTH = 0.92;
 const FULL_IMAGE_TOP = 0.06;
 const FULL_IMAGE_TOP_UNDER_TITLE = 0.2;
 
-const COLORS = { black: "#0b0b0c", ink: "#ffffff", accent: "#ff7a1a", glow: "#3a1d08" };
-
-/** Sous-titres : marge sous eux, et hauteur d'un sous-titre de deux lignes avec son fond (en tailles de police). */
-const CAPTION_BOTTOM = 0.025;
 const CAPTION_TWO_LINES = 2.64;
 
 /** Durée d'affichage du titre d'ouverture. */
@@ -145,20 +143,6 @@ function Stage({ closeUps, scale, originY, children }: { closeUps: Window[]; sca
   );
 }
 
-function Avatar({ src, height, windows, closeUps }: { src: string; height: number; windows: Window[]; closeUps: Window[] }) {
-  const frame = useCurrentFrame();
-  // En gros plan, Chris garde sa taille : une carte voisine ne le fait pas rétrécir.
-  const scale = windowAt(frame, closeUps) ? 1 : avatarScale(frame, windows);
-  return (
-    <AbsoluteFill style={{ top: "auto", height: `${height * 100}%`, transform: `scale(${scale})`, transformOrigin: "50% 100%" }}>
-      <Video src={src} muted objectFit="contain" style={{ width: "100%", height: "100%" }} />
-    </AbsoluteFill>
-  );
-}
-
-/** Mots regroupés sur une même page de sous-titres. */
-const CAPTION_PAGE_MS = 1200;
-
 export type ShortProps = {
   format: Format;
   title: string;
@@ -198,7 +182,7 @@ export type ShortInsert = { scene?: number; src: string; start: number; end: num
 /** Mêmes plans que l'app ; start et end (secondes) couvrent la scène jusqu'au début de la suivante. */
 export type ShortShot = { scene: number; shot: "chris" | "chris_close" | "chris_image" | "image_close"; start: number; end: number };
 
-const resolve = (path: string) => (/^https?:\/\//.test(path) ? path : staticFile(path));
+const resolve = resolveSrc;
 
 /** Durée de la voix en images : l'avatar, l'audio et les sous-titres s'arrêtent là. */
 const voiceFrames = (durationSeconds: number) => Math.max(1, Math.ceil(durationSeconds * FPS));
@@ -226,23 +210,6 @@ function imageSize(src: string): Promise<{ width: number; height: number }> {
     image.onerror = () => fail(new Error("Image insérée illisible"));
     image.src = src;
   });
-}
-
-function Background({ image, solidColor }: { image: string | null; solidColor?: string | null }) {
-  if (image) {
-    // Recadrée pour remplir toute l'image, quel que soit le format.
-    return (
-      <AbsoluteFill>
-        <Img src={resolve(image)} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-      </AbsoluteFill>
-    );
-  }
-  if (solidColor) return <AbsoluteFill style={{ backgroundColor: solidColor }} />;
-  return (
-    <AbsoluteFill
-      style={{ background: `radial-gradient(circle at 50% 38%, ${COLORS.glow} 0%, ${COLORS.black} 62%)` }}
-    />
-  );
 }
 
 /**
@@ -379,49 +346,6 @@ function Title({ text, size }: { text: string; size: number }) {
       >
         {text}
         <div style={{ height: 8, width: 120, margin: "24px auto 0", borderRadius: 4, background: COLORS.accent }} />
-      </div>
-    </AbsoluteFill>
-  );
-}
-
-/**
- * Sous-titre placé à la hauteur `top`. S'il est trop haut pour tenir entre elle et la marge basse (deux lignes sur
- * Chris assis), il remonte au lieu d'être coupé : la cale au-dessus de lui rétrécit.
- */
-function CaptionPage({ page, top, size }: { page: TikTokPage; top: number; size: number }) {
-  const frame = useCurrentFrame();
-  const { fps, height } = useVideoConfig();
-  // Temps absolu en ms : la Sequence démarre au début de la page.
-  const nowMs = page.startMs + (frame / fps) * 1000;
-  const enter = spring({ frame, fps, config: { damping: 200 }, durationInFrames: 6 });
-  return (
-    <AbsoluteFill style={{ alignItems: "center", height: "auto", bottom: `${CAPTION_BOTTOM * 100}%` }}>
-      <div style={{ flex: `0 1 ${Math.round(top * height)}px` }} />
-      <div
-        style={{
-          flexShrink: 0,
-          maxWidth: "88%",
-          textAlign: "center",
-          fontFamily: FONT_FAMILY,
-          fontWeight: 700,
-          fontSize: size,
-          lineHeight: 1.15,
-          whiteSpace: "pre-wrap",
-          color: COLORS.ink,
-          // Fond sombre semi-transparent : les mots restent lisibles sur un décor clair (bureau en bois, fond blanc).
-          backgroundColor: "rgba(0,0,0,0.55)",
-          padding: "0.14em 0.42em 0.2em",
-          borderRadius: "0.32em",
-          // Ombre plutôt que contour : -webkit-text-stroke laisse des traits entre les lettres de Geist.
-          textShadow: "0 0 6px rgba(0,0,0,0.9), 0 4px 14px rgba(0,0,0,0.6)",
-          transform: `scale(${interpolate(enter, [0, 1], [0.9, 1])})`,
-        }}
-      >
-        {page.tokens.map((token) => (
-          <span key={token.fromMs} style={{ color: nowMs >= token.fromMs && nowMs < token.toMs ? COLORS.accent : COLORS.ink }}>
-            {token.text}
-          </span>
-        ))}
       </div>
     </AbsoluteFill>
   );

@@ -12,6 +12,7 @@ import {
   type TitleAlign,
   type TitlePosition,
 } from "@/features/projects/timeline";
+import { CLIP_CROP_MAX, CLIP_SCALE_MAX, CLIP_SCALE_MIN, DEFAULT_CLIP_LAYOUT } from "@/features/projects/clip-layout";
 import { snapStart, type MontageDraft } from "@/features/montage/edit";
 import { mediaTitle } from "@/features/montage/library-groups";
 import { clock, displaySeconds } from "@/features/montage/time";
@@ -201,12 +202,99 @@ function TitleFields({ item, onItem }: { item: TimelineItem; onItem: (item: Time
           className="mt-1"
           aria-label="Position du titre"
           value={style.position}
-          onChange={(event) => onItem({ ...item, titleStyle: { ...style, position: event.target.value as TitlePosition } })}
+          onChange={(event) => onItem({ ...item, titleStyle: { ...style, position: event.target.value as TitlePosition, x: undefined, y: undefined } })}
         >
           <option value="top">Haut</option>
           <option value="center">Milieu</option>
           <option value="bottom">Bas</option>
         </Select>
+      </div>
+      <label className="flex items-center justify-between gap-2 text-[11px] text-muted">
+        <span>Position libre</span>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={style.x !== undefined && style.y !== undefined}
+          className={`relative h-6 w-11 rounded-full ${style.x !== undefined && style.y !== undefined ? "bg-accent" : "bg-hover"}`}
+          onClick={() =>
+            onItem({
+              ...item,
+              titleStyle:
+                style.x !== undefined && style.y !== undefined
+                  ? { fontSize: style.fontSize, color: style.color, align: style.align, position: style.position }
+                  : { ...style, x: 50, y: 50 },
+            })
+          }
+        >
+          <span className={`absolute top-0.5 size-5 rounded-full bg-white transition ${style.x !== undefined && style.y !== undefined ? "left-5" : "left-0.5"}`} />
+        </button>
+      </label>
+      {style.x !== undefined && style.y !== undefined ? (
+        <div className="grid grid-cols-2 gap-2">
+          <PercentField label="X %" value={style.x} onCommit={(x) => onItem({ ...item, titleStyle: { ...style, x } })} />
+          <PercentField label="Y %" value={style.y} onCommit={(y) => onItem({ ...item, titleStyle: { ...style, y } })} />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function PercentField({ label, value, onCommit }: { label: string; value: number; onCommit: (value: number) => void }) {
+  return (
+    <label className="text-[11px] text-muted">
+      {label}
+      <input
+        type="number"
+        min={0}
+        max={100}
+        value={value}
+        className={`${inputClass} mt-1`}
+        onChange={(event) => onCommit(Math.max(0, Math.min(100, Math.round(Number(event.target.value) || 0))))}
+      />
+    </label>
+  );
+}
+
+function LayoutFields({
+  item,
+  onItem,
+  onLiveItem,
+  onLiveEnd,
+}: {
+  item: TimelineItem;
+  onItem: (item: TimelineItem) => void;
+  onLiveItem: (item: TimelineItem) => void;
+  onLiveEnd: () => void;
+}) {
+  const layout = item.layout ?? DEFAULT_CLIP_LAYOUT;
+  const patch = (next: typeof layout) => onItem({ ...item, layout: next });
+  const live = (next: typeof layout) => onLiveItem({ ...item, layout: next });
+  return (
+    <div className="flex flex-col gap-2 rounded-lg border border-line p-2">
+      <p className="text-xs font-medium">Placement</p>
+      <label className="text-[11px] text-muted">
+        Échelle {layout.scale} %
+        <input
+          type="range"
+          min={CLIP_SCALE_MIN}
+          max={CLIP_SCALE_MAX}
+          value={layout.scale}
+          className="mt-1 h-10 w-full cursor-pointer touch-none"
+          onPointerDown={(event) => event.currentTarget.setPointerCapture(event.pointerId)}
+          onChange={(event) => live({ ...layout, scale: Number(event.target.value) })}
+          onPointerUp={onLiveEnd}
+          onLostPointerCapture={onLiveEnd}
+        />
+      </label>
+      <div className="grid grid-cols-2 gap-2">
+        <PercentField label="X %" value={layout.x} onCommit={(x) => patch({ ...layout, x })} />
+        <PercentField label="Y %" value={layout.y} onCommit={(y) => patch({ ...layout, y })} />
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <PercentField label="Rognage gauche" value={layout.crop.left} onCommit={(left) => patch({ ...layout, crop: { ...layout.crop, left: Math.min(CLIP_CROP_MAX, left) } })} />
+        <PercentField label="Rognage droit" value={layout.crop.right} onCommit={(right) => patch({ ...layout, crop: { ...layout.crop, right: Math.min(CLIP_CROP_MAX, right) } })} />
+        <PercentField label="Rognage haut" value={layout.crop.top} onCommit={(top) => patch({ ...layout, crop: { ...layout.crop, top: Math.min(CLIP_CROP_MAX, top) } })} />
+        <PercentField label="Rognage bas" value={layout.crop.bottom} onCommit={(bottom) => patch({ ...layout, crop: { ...layout.crop, bottom: Math.min(CLIP_CROP_MAX, bottom) } })} />
       </div>
     </div>
   );
@@ -284,6 +372,21 @@ function ItemFields({
           />
         </label>
       ) : null}
+      {item.type === "audio" ? (
+        <label className="flex items-center justify-between gap-2 text-[11px] text-muted">
+          <span>Sous-titres de cette séquence</span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={item.showCaptions !== false}
+            className={`relative h-6 w-11 rounded-full ${item.showCaptions !== false ? "bg-accent" : "bg-hover"}`}
+            onClick={() => onItem({ ...item, showCaptions: item.showCaptions === false })}
+          >
+            <span className={`absolute top-0.5 size-5 rounded-full bg-white transition ${item.showCaptions !== false ? "left-5" : "left-0.5"}`} />
+          </button>
+        </label>
+      ) : null}
+      {item.type === "video" || item.type === "image" ? <LayoutFields item={item} onItem={onItem} onLiveItem={onLiveItem} onLiveEnd={onLiveEnd} /> : null}
       {item.type === "audio" ? <Waveform url={waveformUrl} /> : null}
       {item.type === "title" ? <TitleFields item={item} onItem={onItem} /> : null}
       {item.type === "signature" ? (

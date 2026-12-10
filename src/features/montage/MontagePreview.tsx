@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Pause, Play, SkipBack } from "lucide-react";
 import type { TimelineItem } from "@/features/projects/timeline";
-import { COMPOSITION_SIZE, DEFAULT_TITLE_STYLE, type CompositionFormat } from "@/features/projects/timeline";
+import { COMPOSITION_SIZE, DEFAULT_TITLE_STYLE, TITLE_FONT_DEFAULT, type CompositionFormat } from "@/features/projects/timeline";
+import { COMPOSITION_TYPE_METRICS, clipBoxStyle, type ClipLayout } from "@/features/projects/clip-layout";
 import { itemsAtSeconds, muteBakedVoice, rewindWhenFinished, sourceTime, usesLegacySoundtrack, volumeRatio } from "@/features/montage/playback";
 import { clock } from "@/features/montage/time";
 import { SignatureCard, type PreviewContent } from "@/features/signatures/SignaturePreview";
@@ -57,10 +58,19 @@ export function MontagePreview({
   const playLegacyBed = Boolean(soundtrackUrl) && usesLegacySoundtrack(items);
   const caption = captionsOn
     ? items
-        .filter((item) => item.type === "audio")
+        .filter((item) => item.type === "audio" && item.showCaptions !== false)
         .flatMap((item) => (item.cues ?? []).map((cue) => ({ text: cue.text, at: item.start + cue.start, end: item.start + cue.end })))
         .find((cue) => playhead >= cue.at && playhead < cue.end)?.text
     : null;
+  const metrics = COMPOSITION_TYPE_METRICS[format];
+  const mediaBox = (layout: ClipLayout | undefined) => {
+    const box = clipBoxStyle(layout);
+    const crop = layout?.crop;
+    return {
+      ...box,
+      clipPath: crop ? `inset(${crop.top}% ${crop.right}% ${crop.bottom}% ${crop.left}%)` : undefined,
+    };
+  };
   const rawAvatar = active.some((item) => item.type === "video" && item.media?.storagePath.includes("/avatar-") && !item.media.storagePath.endsWith(".webm"));
   const videoRefs = useRef<Record<string, HTMLVideoElement | null>>({});
   const audioRefs = useRef<Record<string, HTMLAudioElement | null>>({});
@@ -203,7 +213,7 @@ export function MontagePreview({
       </p>
       <div className="grid min-h-[20rem] flex-1 place-items-center p-3">
         <div
-          className="relative bg-black"
+          className="relative bg-black [container-type:size]"
           style={{
             aspectRatio: `${size.width} / ${size.height}`,
             width: `min(100%, calc(min(70vh, 40rem) * ${size.width} / ${size.height}))`,
@@ -211,6 +221,11 @@ export function MontagePreview({
             maxHeight: "min(70vh, 40rem)",
           }}
         >
+          <svg width="0" height="0" aria-hidden className="absolute">
+            <filter id="vox-chroma" colorInterpolationFilters="sRGB">
+              <feColorMatrix type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  -0.15 1.05 -0.15 0 0" />
+            </filter>
+          </svg>
           {background?.solidColor ? <div className="absolute inset-0" style={{ background: background.solidColor }} /> : null}
           {background && !background.solidColor && assets[background.id]?.url ? (
             // eslint-disable-next-line @next/next/no-img-element
@@ -224,7 +239,11 @@ export function MontagePreview({
                   videoRefs.current[item.id] = node;
                 }}
                 src={assets[item.id]!.url}
-                className={`absolute inset-0 h-full w-full object-contain ${active.some((row) => row.id === item.id) ? "" : "hidden"}`}
+                className={`object-contain ${active.some((row) => row.id === item.id) ? "" : "hidden"}`}
+                style={{
+                  ...mediaBox(item.layout),
+                  filter: item.media?.storagePath.includes("/avatar-") && item.media.storagePath.endsWith(".mp4") ? "url(#vox-chroma)" : undefined,
+                }}
                 playsInline
                 preload="auto"
               />
@@ -233,23 +252,29 @@ export function MontagePreview({
           {images.map((item) =>
             assets[item.id]?.url ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img key={item.id} src={assets[item.id]!.url} alt="" className="absolute inset-0 h-full w-full object-contain" />
+              <img key={item.id} src={assets[item.id]!.url} alt="" className="object-contain" style={mediaBox(item.layout)} />
             ) : null,
           )}
           {titles.map((item) => {
             const style = item.titleStyle ?? DEFAULT_TITLE_STYLE;
+            const fontSize = `${((metrics.titleSize * (style.fontSize / TITLE_FONT_DEFAULT)) / size.height) * 100}cqh`;
+            const free = typeof style.x === "number" && typeof style.y === "number";
             const vertical = style.position === "top" ? "flex-start" : style.position === "bottom" ? "flex-end" : "center";
             const horizontal = style.align === "left" ? "flex-start" : style.align === "right" ? "flex-end" : "center";
             return (
               <div
                 key={item.id}
-                className="pointer-events-none absolute inset-0 flex px-[6%] py-[8%]"
-                style={{ alignItems: vertical, justifyContent: horizontal }}
+                className={`pointer-events-none absolute inset-0 ${free ? "" : "flex px-[6%] py-[8%]"}`}
+                style={free ? undefined : { alignItems: vertical, justifyContent: horizontal }}
               >
                 <p
                   className="max-w-[88%] font-semibold drop-shadow"
                   style={{
-                    fontSize: `${style.fontSize}px`,
+                    position: free ? "absolute" : "relative",
+                    left: free ? `${style.x}%` : undefined,
+                    top: free ? `${style.y}%` : undefined,
+                    transform: free ? "translate(-50%, -50%)" : undefined,
+                    fontSize,
                     color: style.color,
                     textAlign: style.align,
                     lineHeight: 1.15,
@@ -270,7 +295,19 @@ export function MontagePreview({
               />
             </div>
           ) : null}
-          {caption ? <p className="absolute inset-x-4 bottom-4 rounded bg-black/70 px-2 py-1 text-center text-sm">{caption}</p> : null}
+          {caption ? (
+            <p
+              className="pointer-events-none absolute left-[6%] right-[6%] rounded-[0.32em] bg-black/55 px-[0.42em] py-[0.2em] text-center font-bold text-white"
+              style={{
+                bottom: "2.5%",
+                fontSize: `${(metrics.captionSize / size.height) * 100}cqh`,
+                lineHeight: 1.15,
+                textShadow: "0 0 6px rgba(0,0,0,0.9), 0 4px 14px rgba(0,0,0,0.6)",
+              }}
+            >
+              {caption}
+            </p>
+          ) : null}
           {duration === 0 ? <p className="absolute inset-0 grid place-items-center px-4 text-center text-xs text-muted">Ajoute un média pour prévisualiser le montage.</p> : null}
         </div>
       </div>
@@ -289,9 +326,8 @@ export function MontagePreview({
       {playError ? <p className="shrink-0 px-3 pb-2 text-[11px] text-danger">{playError}</p> : null}
       {assetErrors.length ? <p className="shrink-0 px-3 pb-2 text-[11px] text-danger">{assetErrors[0]}</p> : null}
       {rawAvatar ? (
-        <p className="shrink-0 px-3 pb-2 text-[11px] text-accent">
-          L&apos;avatar brut n&apos;est pas détouré dans cet aperçu : le fond vert reste visible. Un rendu WebM transparent déjà exporté peut être posé à part, il ne
-          remplace pas l&apos;avatar.
+        <p className="shrink-0 px-3 pb-2 text-[11px] text-quiet">
+          Aperçu : détourage approximatif. L&apos;export utilise le même filtre FFmpeg que les Shorts.
         </p>
       ) : null}
       {cutoutNote ? <p className="shrink-0 px-3 pb-2 text-[11px] text-quiet">{cutoutNote}</p> : null}

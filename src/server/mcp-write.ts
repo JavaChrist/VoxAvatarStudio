@@ -453,6 +453,11 @@ function asItem(raw: unknown, fallbackId: string): TimelineItem | null {
   if (data.trim && typeof data.trim === "object") item.trim = data.trim as TimelineItem["trim"];
   else if ((type === "video" || type === "audio") && durationSeconds > 0) item.trim = { start: 0, end: durationSeconds };
   if (typeof data.solidColor === "string") item.solidColor = data.solidColor;
+  if (data.showCaptions === false || data.showCaptions === true) item.showCaptions = data.showCaptions;
+  if (data.layout && typeof data.layout === "object") item.layout = data.layout as TimelineItem["layout"];
+  if (data.titleStyle && typeof data.titleStyle === "object") item.titleStyle = data.titleStyle as TimelineItem["titleStyle"];
+  if (Array.isArray(data.cues)) item.cues = data.cues as TimelineItem["cues"];
+  if (Array.isArray(data.speakers)) item.speakers = data.speakers as TimelineItem["speakers"];
   return item;
 }
 

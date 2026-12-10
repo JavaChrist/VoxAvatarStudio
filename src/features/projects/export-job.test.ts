@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
-import { jobItemFromTimeline, montageDurationSeconds, montageExportIssue, needsAvatarChroma } from "./export-job.ts";
+import { jobItemFromTimeline, montageDurationSeconds, montageExportIssue, needsAvatarChroma, voiceAlignmentPath } from "./export-job.ts";
 import { readTimeline, type TimelineItem } from "./timeline.ts";
 
 const media = { kind: "ref" as const, projectId: "proj1abcdefghijklmn", storagePath: "projects/proj1abcdefghijklmn/imports/a.mp3" };
@@ -36,6 +36,9 @@ describe("export montage", () => {
     assert.equal(needsAvatarChroma("projects/p/avatar-9x16.mp4"), true);
     assert.equal(needsAvatarChroma("projects/p/imports/demo.mp4"), false);
     assert.equal(needsAvatarChroma("projects/p/renders/x.webm"), false);
+    assert.equal(voiceAlignmentPath("projects/p/voice.mp3"), "projects/p/voice-alignment.json");
+    assert.equal(voiceAlignmentPath("projects/p/imports/a.mp3"), null);
+    assert.equal(job.showCaptions, undefined);
   });
 
   it("garde le job Short v1 et ajoute Montage v2", () => {
@@ -47,5 +50,11 @@ describe("export montage", () => {
     assert.match(job, /"Short"/);
     assert.match(root, /id="Short"/);
     assert.match(root, /id="Montage"/);
+    const montage = readFileSync(new URL("../../../remotion/src/Montage.tsx", import.meta.url), "utf8");
+    assert.match(montage, /durationInFrames=\{durationInFrames\}/);
+    assert.match(montage, /CaptionPage/);
+    assert.match(montage, /alignmentToCaptions/);
+    assert.match(job, /0:a:0\?/);
+    assert.match(job, /CHROMA_FILTER/);
   });
 });

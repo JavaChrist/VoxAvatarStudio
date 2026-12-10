@@ -8,16 +8,22 @@ import {
   type CompositionFormat,
   type TimelineItem,
   type TimelineRead,
+  type ClipLayout,
   type TitleStyle,
 } from "./timeline.ts";
 
 export const MONTAGE_JOB_VERSION = 2;
 export const MONTAGE_MAX_ASSETS = 80;
-export const ASSET_EXTENSIONS = ["mp4", "webm", "png", "jpg", "jpeg", "webp", "mp3", "m4a", "wav"] as const;
+export const ASSET_EXTENSIONS = ["mp4", "webm", "png", "jpg", "jpeg", "webp", "mp3", "m4a", "wav", "json"] as const;
 export type AssetExtension = (typeof ASSET_EXTENSIONS)[number];
 
 export function needsAvatarChroma(storagePath: string): boolean {
   return storagePath.includes("/avatar-") && storagePath.endsWith(".mp4");
+}
+
+export function voiceAlignmentPath(storagePath: string): string | null {
+  if (!storagePath.endsWith("/voice.mp3")) return null;
+  return storagePath.replace(/voice\.mp3$/, "voice-alignment.json");
 }
 
 export function extensionOf(storagePath: string): AssetExtension | null {
@@ -58,6 +64,9 @@ export type MontageJobItem = {
   trimStart: number;
   assetIndex: number | null;
   chroma: boolean;
+  showCaptions?: boolean;
+  alignmentAssetIndex?: number | null;
+  layout?: ClipLayout;
   title?: string;
   titleStyle?: TitleStyle;
   solidColor?: string;
@@ -86,6 +95,8 @@ export function jobItemFromTimeline(item: TimelineItem, assetIndex: number | nul
     assetIndex,
     chroma,
   };
+  if (item.showCaptions === false) next.showCaptions = false;
+  if (item.layout) next.layout = item.layout;
   if (item.title) next.title = item.title;
   if (item.titleStyle) next.titleStyle = item.titleStyle;
   if (item.solidColor) next.solidColor = item.solidColor;

@@ -404,6 +404,51 @@ describe("Timeline v2", () => {
     assert.equal(compositionFrames(converted.items), framesOf(6));
   });
 
+  it("accepte un placement, des sous-titres par séquence et un titre libre", () => {
+    const placed = readTimeline({
+      version: 2,
+      fps: 30,
+      compositionFormat: "16:9",
+      items: [
+        {
+          id: "v",
+          track: "video",
+          type: "video",
+          start: 0,
+          durationSeconds: 2,
+          media,
+          layout: { x: 40, y: 50, scale: 80, crop: { left: 0, right: 0, top: 10, bottom: 0 } },
+        },
+        {
+          id: "a",
+          track: "audio",
+          type: "audio",
+          start: 0,
+          durationSeconds: 2,
+          media: { ...media, storagePath: "projects/projet123/voice.mp3" },
+          showCaptions: false,
+          speakers: [{ id: "voix", name: "Voix", color: "#ff7a1a" }],
+          cues: [{ start: 0, end: 1, text: "Bonjour", speakerId: "voix" }],
+        },
+        {
+          id: "t",
+          track: "overlay",
+          type: "title",
+          start: 0,
+          durationSeconds: 2,
+          title: "Offre",
+          titleStyle: { fontSize: 40, color: "#ffffff", align: "center", position: "top", x: 30, y: 20 },
+        },
+      ],
+    });
+    assert.equal(placed.status, "valid");
+    if (placed.status === "valid" && placed.timeline.version === 2) {
+      assert.equal(placed.timeline.items[0]?.layout?.scale, 80);
+      assert.equal(placed.timeline.items[1]?.showCaptions, false);
+      assert.equal(placed.timeline.items[2]?.titleStyle?.x, 30);
+    }
+  });
+
   it("conserve le style de titre v2 et ignore un style sur un clip v1", () => {
     const styled = readTimeline({
       version: 2,

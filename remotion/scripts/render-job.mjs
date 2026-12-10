@@ -41,7 +41,7 @@ const FORMATS = ["9:16", "4:5", "1:1"];
 const MONTAGE_FORMATS = ["9:16", "4:5", "1:1", "16:9"];
 const MONTAGE_MAX_SECONDS = 180;
 const MONTAGE_MAX_ITEMS = 80;
-const ASSET_EXTENSIONS = ["mp4", "webm", "png", "jpg", "jpeg", "webp", "mp3", "m4a", "wav"];
+const ASSET_EXTENSIONS = ["mp4", "webm", "png", "jpg", "jpeg", "webp", "mp3", "m4a", "wav", "json"];
 /** Poses de Chris (src/features/projects/appearance.ts) : elles règlent le cadrage dans Short.tsx. */
 const POSES = ["standing", "seated"];
 /** Cadrages particuliers (Framing dans appearance.ts) : "full" = Chris en pied. */
@@ -204,6 +204,12 @@ function parseMontageItems(raw, assets, durationSeconds) {
       trimStart,
       assetIndex,
       chroma: item.chroma === true,
+      showCaptions: item.showCaptions !== false,
+      alignmentAssetIndex:
+        Number.isInteger(item.alignmentAssetIndex) && item.alignmentAssetIndex >= 0 && item.alignmentAssetIndex < assets.length
+          ? item.alignmentAssetIndex
+          : null,
+      layout: item.layout && typeof item.layout === "object" ? item.layout : undefined,
       title: typeof item.title === "string" ? item.title.slice(0, 200) : undefined,
       titleStyle: item.titleStyle && typeof item.titleStyle === "object" ? item.titleStyle : undefined,
       solidColor: typeof item.solidColor === "string" ? item.solidColor : undefined,
@@ -387,8 +393,11 @@ async function renderMontage(job, { bucket, work, output, renderId }) {
       "-v", "error", "-y",
       "-i", join(work, asset.file),
       "-vf", CHROMA_FILTER,
+      "-map", "0:v:0",
+      "-map", "0:a:0?",
       "-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-b:v", "0", "-crf", "30",
-      "-auto-alt-ref", "0", "-row-mt", "1", "-deadline", "good", "-cpu-used", "4", "-an",
+      "-auto-alt-ref", "0", "-row-mt", "1", "-deadline", "good", "-cpu-used", "4",
+      "-c:a", "libopus", "-b:a", "128k",
       join(work, keyed),
     ]);
     asset.local = keyed;
@@ -396,6 +405,8 @@ async function renderMontage(job, { bucket, work, output, renderId }) {
   const items = job.items.map((item) => {
     const asset = item.assetIndex === null ? null : files[item.assetIndex];
     const src = asset ? `jobs/${renderId}/${asset.local}` : null;
+    const alignmentAsset = item.alignmentAssetIndex === null || item.alignmentAssetIndex === undefined ? null : files[item.alignmentAssetIndex];
+    const alignmentSrc = alignmentAsset ? `jobs/${renderId}/${alignmentAsset.local}` : null;
     const signature = item.signature
       ? {
           ...item.signature,
@@ -405,7 +416,7 @@ async function renderMontage(job, { bucket, work, output, renderId }) {
               : `jobs/${renderId}/${files[item.signature.logoAssetIndex].local}`,
         }
       : null;
-    return { ...item, src, signature };
+    return { ...item, src, alignmentSrc, signature };
   });
   const props = {
     format: job.format,
