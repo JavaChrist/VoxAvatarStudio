@@ -16,6 +16,26 @@ export function parseRequestedOAuthScopes(raw: string | null): McpScope[] | null
   return parsed;
 }
 
+/** Champ POST du consentement execute. Jamais lu depuis le `scope` OAuth du client. */
+export const OAUTH_EXECUTE_CONSENT_FIELD = "grant_execute";
+
+export function oauthExecuteConsentGranted(raw: string | null | undefined): boolean {
+  return raw === "1";
+}
+
+/**
+ * Scopes du grant : demande client moins mcp.execute, plus execute seulement si Christian a coché.
+ * Compatible ChatGPT qui n'envoie que read+write (ou rien).
+ */
+export function scopesAfterOauthConsent(requested: readonly McpScope[], consentExecute: boolean): McpScope[] {
+  const granted: McpScope[] = requested.filter((scope) => scope !== MCP_SCOPE.execute);
+  if (!granted.includes(MCP_SCOPE.read)) granted.unshift(MCP_SCOPE.read);
+  if (consentExecute && mcpExecuteRegistrationAllowed() && !granted.includes(MCP_SCOPE.execute)) {
+    granted.push(MCP_SCOPE.execute);
+  }
+  return [...new Set(granted)];
+}
+
 export async function signOauthClient(
   secret: string,
   issuer: string,

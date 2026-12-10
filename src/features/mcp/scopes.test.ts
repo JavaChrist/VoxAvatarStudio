@@ -10,7 +10,7 @@ import {
   READ_WRITE_SCOPES,
   scopesForStaticGrant,
 } from "./scopes.ts";
-import { parseRequestedOAuthScopes } from "./oauth/tokens.ts";
+import { oauthExecuteConsentGranted, parseRequestedOAuthScopes, scopesAfterOauthConsent } from "./oauth/tokens.ts";
 import { MCP_SCOPE } from "./tools.ts";
 import { clientOperationId, isVersionConflict } from "./concurrency.ts";
 
@@ -39,6 +39,13 @@ describe("scopes MCP", () => {
     assert.equal(scopesForStaticGrant("read", "mcp.read,mcp.write,mcp.execute").includes(MCP_SCOPE.execute), false);
     assert.deepEqual(scopesForStaticGrant("write", "mcp.execute"), READ_WRITE_EXECUTE_SCOPES);
     assert.deepEqual(scopesForStaticGrant("write", undefined), READ_WRITE_SCOPES);
+    assert.equal(oauthExecuteConsentGranted("1"), true);
+    assert.equal(oauthExecuteConsentGranted("on"), false);
+    assert.equal(oauthExecuteConsentGranted("mcp.execute"), false);
+    assert.deepEqual(scopesAfterOauthConsent(READ_WRITE_SCOPES, false), READ_WRITE_SCOPES);
+    assert.deepEqual(scopesAfterOauthConsent(READ_WRITE_EXECUTE_SCOPES, false), READ_WRITE_SCOPES);
+    assert.deepEqual(scopesAfterOauthConsent(READ_WRITE_SCOPES, true), READ_WRITE_EXECUTE_SCOPES);
+    assert.deepEqual(scopesAfterOauthConsent(parseRequestedOAuthScopes(null) ?? [], true), READ_WRITE_EXECUTE_SCOPES);
   });
 
   it("refuse write tant que le scope n'est pas explicite", () => {

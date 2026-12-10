@@ -87,17 +87,14 @@ Ordre obligatoire :
 
 ### Reconnexion OAuth ChatGPT (Léo) — mcp.execute
 
-À faire **après** que Production `version.json` corresponde au SHA d’activation, et que `VOX_MCP_SCOPES=mcp.execute` soit en Production.
+ChatGPT n’envoie en général **pas** `mcp.execute` (DCR / authorize = read+write, ou `scope` omis). Le serveur **n’élargit pas** tout seul.
 
-1. ChatGPT → **Settings** → **Connectors** (Apps / MCP).
-2. Ouvrir **VoxAvatar Studio** → **Disconnect** / Remove. Ne pas seulement « Refresh » : le JWT actuel n’a pas `mcp.execute`.
-3. Ajouter à nouveau le serveur MCP : `https://vox-avatar-studio.vercel.app/api/mcp` (Production uniquement, pas de Preview).
-4. ChatGPT doit demander `mcp.read mcp.write mcp.execute` (métadonnées `scopes_supported`).
-5. Page `https://vox-avatar-studio.vercel.app/oauth/autoriser` : **Droits demandés** doit lister `mcp.read, mcp.write, mcp.execute` et la mention des générations payantes. Compte Firebase habilité uniquement.
-6. Accepter. Refuser si execute n’apparaît pas.
-7. Redécouvrir les outils (`tools/list`) : **33**. Les 6 nouveaux : `generate_script`, `adjust_script`, `generate_voice`, `generate_avatar_video`, `generate_inserts`, `start_export`. Absent : `cancel_job`.
-8. Sans reconnexion, l’ancien grant reste à **27** outils (scopes figés, voulu).
-9. Ne pas lancer Inès. Ne pas appeler les outils execute sans enveloppe Dépenses. Aucune génération payante de recette ici.
+1. ChatGPT → **Settings** → **Connectors** → Disconnect VoxAvatar Studio, puis reconnecter `https://vox-avatar-studio.vercel.app/api/mcp`.
+2. Page `/oauth/autoriser` : case **décochée** « Autoriser les générations et les exports dans la limite des enveloppes budgétaires accordées. »
+3. Christian (compte Firebase habilité) **coche** la case, puis Autoriser. Sans case : grant read+write → **27** outils. Avec case : **33**.
+4. Le champ caché `scope` ne suffit pas : le serveur n’ajoute execute que si `grant_execute=1` est posté par la case.
+5. Anciens grants : inchangés (**27**) jusqu’à cette nouvelle autorisation cochée.
+6. Jeton lecture Cursor : **13**. Write Cursor (`VOX_MCP_SCOPES=mcp.execute`) : **33**. Pas Inès.
 
 Couverture production (Inès / Chris / extrait téléphonique / montage) :
 

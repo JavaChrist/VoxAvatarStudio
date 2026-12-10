@@ -35,6 +35,7 @@ export function AuthorizeForm({ query }: { query: Record<string, string> }) {
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [grantExecute, setGrantExecute] = useState(false);
 
   const hidden = HIDDEN.map((name) => <input key={name} type="hidden" name={name} value={query[name] ?? ""} />);
 
@@ -46,6 +47,7 @@ export function AuthorizeForm({ query }: { query: Record<string, string> }) {
     body.set("email", email.trim());
     body.set("password", password);
     body.set("decision", decision);
+    if (decision === "allow" && grantExecute) body.set("grant_execute", "1");
     try {
       const response = await fetch("/api/oauth/authorize", {
         method: "POST",
@@ -165,6 +167,15 @@ export function AuthorizeForm({ query }: { query: Record<string, string> }) {
           </button>
         </div>
       </div>
+      <label className="flex items-start gap-3 text-sm font-medium">
+        <input
+          type="checkbox"
+          className="mt-0.5 size-4 shrink-0 accent-accent"
+          checked={grantExecute}
+          onChange={(event) => setGrantExecute(event.target.checked)}
+        />
+        <span>Autoriser les générations et les exports dans la limite des enveloppes budgétaires accordées.</span>
+      </label>
       <div className="mt-2 flex flex-col gap-2">
         <button type="submit" disabled={busy} className={`${buttonPrimary} w-full`}>
           {busy && <LoaderCircle className="size-4 animate-spin" aria-hidden />}

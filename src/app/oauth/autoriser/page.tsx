@@ -34,13 +34,10 @@ export default async function AuthorizePage({
         {inspection.ok ? (
           <>
             <p className="mt-2 mb-8 text-sm text-muted">
-              Le code d&apos;accès repart vers <strong className="text-ink">{inspection.host}</strong>. Droits demandés :{" "}
-              {inspection.scopes.join(", ")}.
-              {inspection.scopes.includes("mcp.execute")
-                ? " mcp.execute autorise les générations payantes (script, voix, avatar, images, export) sur l'enveloppe du projet."
-                : ""}{" "}
-              N&apos;accepte que si tu viens de lancer cette connexion dans ChatGPT ou Claude.
-              Seul le compte Firebase habilité peut accepter.
+              Le code d&apos;accès repart vers <strong className="text-ink">{inspection.host}</strong>. Droits demandés par
+              l&apos;application : {inspection.scopes.filter((scope) => scope !== "mcp.execute").join(", ") || "mcp.read"}.
+              Les générations payantes ne sont accordées que si tu coches la case ci-dessous. N&apos;accepte que si tu viens
+              de lancer cette connexion dans ChatGPT ou Claude. Seul le compte Firebase habilité peut accepter.
             </p>
             <AuthorizeForm query={Object.fromEntries(inspection.query.entries())} />
           </>

@@ -11,6 +11,8 @@ const budgetServer = readFileSync(new URL("./budget.ts", import.meta.url), "utf8
 const route = readFileSync(new URL("../app/api/mcp/route.ts", import.meta.url), "utf8");
 const auth = readFileSync(new URL("./mcp-auth.ts", import.meta.url), "utf8");
 const session = readFileSync(new URL("./session.ts", import.meta.url), "utf8");
+const authorizeForm = readFileSync(new URL("../app/oauth/autoriser/AuthorizeForm.tsx", import.meta.url), "utf8");
+const authorizeHttp = readFileSync(new URL("../features/mcp/oauth/http.ts", import.meta.url), "utf8");
 const proxy = readFileSync(new URL("../proxy.ts", import.meta.url), "utf8");
 const projects = readFileSync(new URL("./projects.ts", import.meta.url), "utf8");
 
@@ -144,6 +146,14 @@ describe("contrat serveur MCP", () => {
     assert.match(adjust, /operation: "adjust_script"/);
     assert.match(fal, /settleAvatarSpend/);
     assert.match(video, /settleMode: "deferred"/);
+  });
+
+  it("n'accorde mcp.execute OAuth que via le consentement POST, pas le scope caché", () => {
+    assert.match(authorizeForm, /const \[grantExecute, setGrantExecute\] = useState\(false\)/);
+    assert.match(authorizeForm, /grant_execute/);
+    assert.doesNotMatch(authorizeForm, /HIDDEN = \[[^\]]*grant_execute/s);
+    assert.match(authorizeHttp, /scopesAfterOauthConsent/);
+    assert.match(authorizeHttp, /oauthExecuteConsentGranted\(inspection\.query\.get\(OAUTH_EXECUTE_CONSENT_FIELD\)\)/);
   });
 
   it("compare updatedAt dans la transaction Firestore", () => {

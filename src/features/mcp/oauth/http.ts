@@ -6,10 +6,13 @@ import { clientIp, loginAttemptKey, type LoginGate } from "./login.ts";
 import { jsonHeaders } from "./metadata.ts";
 import { hostOf, redirectAllowed, safeRedirect } from "./redirect.ts";
 import {
+  oauthExecuteConsentGranted,
+  OAUTH_EXECUTE_CONSENT_FIELD,
   parseRequestedOAuthScopes,
   readAccessToken,
   readOauthCode,
   readRefreshToken,
+  scopesAfterOauthConsent,
   signAccessToken,
   signOauthClient,
   signOauthCode,
@@ -186,11 +189,15 @@ export async function completeAuthorize(
     return Response.json({ error: "access_denied" }, { status: 401, headers: jsonHeaders() });
   }
   if (loginGate) await loginGate.success(attemptKey);
+  const scopes = scopesAfterOauthConsent(
+    inspection.scopes,
+    oauthExecuteConsentGranted(inspection.query.get(OAUTH_EXECUTE_CONSENT_FIELD)),
+  );
   const code = await signOauthCode(config.secret, inspection.origin, {
     clientId: inspection.query.get("client_id") ?? "",
     redirectUri: inspection.redirectUri,
     challenge: inspection.query.get("code_challenge") ?? "",
-    scopes: inspection.scopes,
+    scopes,
     resource: mcpResourceUrl(inspection.origin),
     uid: config.uid,
   });

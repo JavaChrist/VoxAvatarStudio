@@ -1,6 +1,6 @@
 # VoxAvatar Studio — état et reprise
 
-Dernière mise à jour : 10 décembre 2026. Développement **sur `main` uniquement**. LOT MCP 01D.1 **clôturé**. LOT MCP 01D.2 : execute **activé** (6 outils, catalogues 13 / 27 / 33). Inès **non lancée**. Aucun 01E. Retour arrière execute : `d2f3994`.
+Dernière mise à jour : 10 décembre 2026. Développement **sur `main` uniquement**. LOT MCP 01D.1 **clôturé**. LOT MCP 01D.2 : execute **activé** ; OAuth ChatGPT : case consentement execute (pas d’élargissement auto). Inès **non lancée**. Aucun 01E. Retour arrière OAuth execute : `e02ada5`.
 
 ## Décisions retenues (LOT 00, validées par Léo, en attente de Christian)
 
@@ -266,7 +266,7 @@ Retour arrière 01D.1 : redeploy Production `7b016d4` (état avant clôture docs
 
 ## LOT MCP 01D.2 — raccord spend (étape A)
 
-REST Studio : `runStudioPaid` avant chaque fournisseur. `mcp.execute` **enregistré** (6 outils, pas `cancel_job`). `VOX_MCP_SCOPES=mcp.execute` Production uniquement : jeton lecture 13, write Cursor 33, anciens grants OAuth 27 jusqu’à reconnexion. Procédure Léo : `docs/MCP_01D2.md`. Retour arrière : `d2f3994`. Inès / 01E : pas commencées.
+REST Studio : `runStudioPaid` avant chaque fournisseur. `mcp.execute` **enregistré** (6 outils, pas `cancel_job`). `VOX_MCP_SCOPES=mcp.execute` Production : lecture 13, write Cursor 33. OAuth ChatGPT : case consentement execute (défaut off) ; sans case 27, avec case 33. Anciens grants inchangés. Procédure : `docs/MCP_01D2.md`. Retour arrière OAuth execute : `e02ada5`. Inès / 01E : pas commencées.
 
 ## Suite
 

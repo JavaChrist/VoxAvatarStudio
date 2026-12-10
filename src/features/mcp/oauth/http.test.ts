@@ -169,6 +169,7 @@ describe("flux authorization_code + PKCE", () => {
     assert.equal(issued.status, 200);
     const tokens = (await issued.json()) as { access_token: string; refresh_token: string; scope: string };
     assert.match(tokens.scope, /mcp\.write/);
+    assert.doesNotMatch(tokens.scope, /mcp\.execute/);
     assert.ok(tokens.access_token.split(".").length === 3);
 
     const refreshed = await tokenRequest(
@@ -404,6 +405,99 @@ describe("redirection après autorisation", () => {
     assert.equal(local.status, 200);
     const localBody = (await local.json()) as { redirect: string };
     assert.equal(new URL(localBody.redirect).origin + new URL(localBody.redirect).pathname, ipv4);
+  });
+});
+
+describe("consentement execute OAuth", () => {
+  async function issueFromAuthorize(extra: [string, string][]) {
+    const clientId = await register(CHATGPT_REDIRECT);
+    const authorized = await completeAuthorize(
+      new Request(`${ORIGIN}/api/oauth/authorize`, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
+        body: new URLSearchParams([
+          ...query(clientId, CHATGPT_REDIRECT),
+          ["decision", "allow"],
+          ["email", "a@exemple.test"],
+          ["password", "fictif"],
+          ...extra,
+        ]),
+      }),
+      async () => true,
+    );
+    const payload = (await authorized.json()) as { redirect: string };
+    const code = new URL(payload.redirect).searchParams.get("code") ?? "";
+    const issued = await issueToken(
+      new Request(`${ORIGIN}/api/oauth/token`, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          grant_type: "authorization_code",
+          code,
+          client_id: clientId,
+          redirect_uri: CHATGPT_REDIRECT,
+          code_verifier: "verifier-pkce-assez-long-pour-s256",
+          resource: RESOURCE,
+        }),
+      }),
+      createMemoryGrantStore(),
+    );
+    return (await issued.json()) as { scope: string; access_token: string };
+  }
+
+  it("reste à 27 outils si ChatGPT n'obtient pas la case execute", async () => {
+    const tokens = await issueFromAuthorize([]);
+    assert.equal(tokens.scope, "mcp.read mcp.write");
+    const claims = readAccessToken(SECRET, ORIGIN, tokens.access_token, RESOURCE, UID);
+    assert.deepEqual(claims?.scopes, ["mcp.read", "mcp.write"]);
+  });
+
+  it("accorde execute si Christian coche, même si ChatGPT n'a demandé que read+write", async () => {
+    const tokens = await issueFromAuthorize([["grant_execute", "1"]]);
+    assert.equal(tokens.scope, "mcp.read mcp.write mcp.execute");
+    const claims = readAccessToken(SECRET, ORIGIN, tokens.access_token, RESOURCE, UID);
+    assert.deepEqual(claims?.scopes, ["mcp.read", "mcp.write", "mcp.execute"]);
+  });
+
+  it("ignore mcp.execute glissé dans le scope client sans la case", async () => {
+    const clientId = await register(CHATGPT_REDIRECT);
+    const authorized = await completeAuthorize(
+      new Request(`${ORIGIN}/api/oauth/authorize`, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
+        body: new URLSearchParams([
+          ...query(clientId, CHATGPT_REDIRECT, { scope: "mcp.read mcp.write mcp.execute" }),
+          ["decision", "allow"],
+          ["email", "a@exemple.test"],
+          ["password", "fictif"],
+        ]),
+      }),
+      async () => true,
+    );
+    const payload = (await authorized.json()) as { redirect: string };
+    const code = new URL(payload.redirect).searchParams.get("code") ?? "";
+    const issued = await issueToken(
+      new Request(`${ORIGIN}/api/oauth/token`, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          grant_type: "authorization_code",
+          code,
+          client_id: clientId,
+          redirect_uri: CHATGPT_REDIRECT,
+          code_verifier: "verifier-pkce-assez-long-pour-s256",
+          resource: RESOURCE,
+        }),
+      }),
+      createMemoryGrantStore(),
+    );
+    const tokens = (await issued.json()) as { scope: string };
+    assert.equal(tokens.scope, "mcp.read mcp.write");
+  });
+
+  it("refuse un consentement execute falsifié autre que 1", async () => {
+    const tokens = await issueFromAuthorize([["grant_execute", "on"]]);
+    assert.equal(tokens.scope, "mcp.read mcp.write");
   });
 });
 
