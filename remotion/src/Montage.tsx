@@ -2,7 +2,7 @@ import type { Caption } from "@remotion/captions";
 import { createTikTokStyleCaptions } from "@remotion/captions";
 import { Audio, Video } from "@remotion/media";
 import { useMemo, type CSSProperties, type ReactNode } from "react";
-import { AbsoluteFill, Img, Sequence, interpolate, useCurrentFrame, type CalculateMetadataFunction } from "remotion";
+import { AbsoluteFill, Img, Sequence, interpolate, useCurrentFrame, type CalculateMetadataFunction, type VolumeProp } from "remotion";
 import { alignmentToCaptions, type Alignment } from "./captions";
 import { END_CARD_LAYOUTS, EndCard, type EndCardSignature } from "./EndCard";
 import { FONT_FAMILY } from "./fonts";
@@ -48,6 +48,8 @@ export type MontageItemProps = {
   waveform?: boolean;
   cues?: MontageCue[];
   fadeIn?: number;
+  voiceOf?: string;
+  bakedVoiceOf?: string;
   signature?: EndCardSignature | null;
 };
 
@@ -68,13 +70,26 @@ function volumeOf(item: MontageItemProps): number {
   return Math.min(1, Math.max(0, item.volume / 100));
 }
 
-function overlapsAudio(item: MontageItemProps, items: MontageItemProps[]): boolean {
-  if (item.type !== "video") return false;
-  const start = item.start;
-  const end = item.start + item.durationSeconds;
-  return items.some(
-    (other) => other.type === "audio" && other.start < end && other.start + other.durationSeconds > start,
-  );
+/**
+ * Plages (en secondes) où la voix d'un avatar joue aussi en clip audio séparé : même règle que l'aperçu
+ * (muteBakedVoice). Seule une vidéo avatar perd son son, et seulement face à la voix de son propre projet.
+ */
+function voiceRanges(item: MontageItemProps, items: MontageItemProps[]): Array<[number, number]> {
+  if (item.type !== "video" || !item.bakedVoiceOf) return [];
+  return items
+    .filter((other) => other.type === "audio" && other.id !== item.id && other.voiceOf === item.bakedVoiceOf)
+    .map((other) => [other.start, other.start + other.durationSeconds]);
+}
+
+/** Volume image par image : le niveau du clip, sauf pendant sa voix jouée à part. `frame` part du début du clip. */
+function clipVolume(item: MontageItemProps, items: MontageItemProps[]): VolumeProp {
+  const base = volumeOf(item);
+  const ranges = voiceRanges(item, items);
+  if (!ranges.length || base === 0) return base;
+  return (frame: number) => {
+    const at = item.start + frame / MONTAGE_FPS;
+    return ranges.some(([start, end]) => at >= start && at < end) ? 0 : base;
+  };
 }
 
 function cropOf(item: MontageItemProps) {
@@ -147,8 +162,8 @@ function Fading({ fade, children }: { fade: number; children: ReactNode }) {
 function Visual({ item, items, format }: { item: MontageItemProps; items: MontageItemProps[]; format: MontageFormat }) {
   const trimBefore = framesOf(item.trimStart);
   const durationInFrames = Math.max(1, framesOf(item.durationSeconds));
-  const muted = overlapsAudio(item, items) || item.volume === 0;
-  const volume = muted ? 0 : volumeOf(item);
+  const muted = item.volume === 0;
+  const volume = clipVolume(item, items);
   const metrics = FORMATS[format as Format] ?? FORMATS["16:9"];
 
   if (item.solidColor) return <Background image={null} solidColor={item.solidColor} />;

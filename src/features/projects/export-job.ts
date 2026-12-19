@@ -73,6 +73,10 @@ export type MontageJobItem = {
   waveform?: boolean;
   cues?: MontageJobCue[];
   fadeIn?: number;
+  /** Clip audio tiré d'un projet (sa voix) : identifiant de ce projet. */
+  voiceOf?: string;
+  /** Vidéo avatar d'un projet, voix incluse : identifiant de ce projet. Coupée là où sa voix joue en clip séparé. */
+  bakedVoiceOf?: string;
   signature?: {
     displayName: string;
     tagline: string;
@@ -103,5 +107,8 @@ export function jobItemFromTimeline(item: TimelineItem, assetIndex: number | nul
   if (item.waveform) next.waveform = true;
   if (item.cues?.length) next.cues = item.cues.map((cue) => ({ start: cue.start, end: cue.end, text: cue.text }));
   if (item.transition?.type === "fade") next.fadeIn = item.transition.durationSeconds ?? 0.4;
+  const projectId = item.media?.projectId;
+  if (projectId && item.type === "audio") next.voiceOf = projectId;
+  if (projectId && item.type === "video" && item.media?.storagePath.includes("/avatar-")) next.bakedVoiceOf = projectId;
   return next;
 }

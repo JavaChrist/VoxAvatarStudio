@@ -216,6 +216,8 @@ function parseMontageItems(raw, assets, durationSeconds) {
       waveform: item.waveform === true,
       cues: Array.isArray(item.cues) ? item.cues.slice(0, 200) : undefined,
       fadeIn: typeof item.fadeIn === "number" && item.fadeIn >= 0 ? item.fadeIn : undefined,
+      voiceOf: typeof item.voiceOf === "string" ? item.voiceOf.slice(0, 64) : undefined,
+      bakedVoiceOf: typeof item.bakedVoiceOf === "string" ? item.bakedVoiceOf.slice(0, 64) : undefined,
       signature,
     };
   });
