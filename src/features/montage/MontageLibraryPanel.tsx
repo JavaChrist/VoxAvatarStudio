@@ -151,7 +151,7 @@ export function MontageLibraryPanel({
         />
         <p className="text-[11px] text-quiet">MP4, WebM, PNG, JPG, WebP, MP3, WAV, M4A. Glisse aussi les fichiers ici.</p>
         {importProgress.length > 0 ? (
-          <ul className="space-y-1">
+          <ul className="scrollbar-none max-h-20 space-y-1 overflow-y-auto overscroll-contain">
             {importProgress.map((row) => (
               <li key={row.fileName} className="text-[11px] text-muted">
                 {row.fileName}
