@@ -106,3 +106,12 @@ body[data-montage] main {
   border-radius: 999px;
   background: var(--color-accent);
 }
+
+/* Scrolls with the wheel or touchpad, without a visible scrollbar. */
+@utility scrollbar-none {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
