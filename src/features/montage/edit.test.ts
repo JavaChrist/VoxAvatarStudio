@@ -170,6 +170,27 @@ describe("éléments v2", () => {
     }
     assert.equal(itemFromLibraryItem(videoItem({ durationSeconds: null }), 0).action, "incompatible");
   });
+
+  it("pose un MP3 historique dont la durée mesurée n'est pas calée à 30 i/s", () => {
+    const audio = videoItem({
+      id: "import:projet123:01",
+      category: "import",
+      clipTypes: ["audio"],
+      durationSeconds: null,
+      media: { kind: "upload", projectId: "projet123", storagePath: "projects/projet123/imports/01.mp3" },
+    });
+    const insert = itemFromLibraryItem(audio, 0, undefined, 5.123);
+    assert.equal(insert.action, "item");
+    if (insert.action !== "item") return;
+    assert.equal(insert.item.durationSeconds, 5.1);
+    assert.equal(insert.item.sourceSeconds, 5.123);
+    assert.deepEqual(insert.item.trim, { start: 0, end: 5.1 });
+    const placed = applyItemDiagnosed([], insert.item);
+    assert.equal(placed.ok, true);
+    const rounded = applyItemDiagnosed([], { ...insert.item, durationSeconds: 5.133333333333333, trim: { start: 0, end: 5.133333333333333 } });
+    assert.equal(rounded.ok, false);
+    if (!rounded.ok) assert.equal(rounded.issue.code, "invalid_trim");
+  });
 });
 
 describe("fonds, musique, sous-titres", () => {
@@ -325,6 +346,33 @@ describe("sauvegarde", () => {
     if (!conflict.ok) assert.equal(conflict.error, "conflict");
     const invalid = parseSaveBody({ expectedUpdatedAt: "2026-12-01T00:00:00.000Z", timeline: { version: 1, fps: 30, clips: [] } });
     assert.equal(invalid.ok, false);
+  });
+
+  it("ignore un export ou une génération qui a changé updatedAt mais pas la Timeline", () => {
+    const project = { kind: "montage" as const, updatedAt: "2026-12-03T00:00:00.000Z", timelineUpdatedAt: "2026-12-01T00:00:00.000Z" };
+    const parsed = parseSaveBody({ expectedUpdatedAt: "2026-12-01T00:00:00.000Z", expectedTimelineAt: "2026-12-01T00:00:00.000Z", timeline: null });
+    assert.equal(parsed.ok, true);
+    if (!parsed.ok) return;
+    assert.equal(planTimelineSave(project, parsed.expectedUpdatedAt, parsed.payload, parsed.guard).ok, true);
+  });
+
+  it("accepte un ancien projet sans timelineUpdatedAt, refuse s'il a été enregistré ailleurs", () => {
+    const old = { kind: "montage" as const, updatedAt: "2026-12-03T00:00:00.000Z" };
+    assert.equal(planTimelineSave(old, "2026-12-01T00:00:00.000Z", null, { expectedTimelineAt: null }).ok, true);
+    const savedElsewhere = { ...old, timelineUpdatedAt: "2026-12-02T00:00:00.000Z" };
+    const conflict = planTimelineSave(savedElsewhere, "2026-12-01T00:00:00.000Z", null, { expectedTimelineAt: null });
+    assert.equal(conflict.ok, false);
+    if (!conflict.ok) assert.equal(conflict.status, 409);
+  });
+
+  it("écrase sur demande et garde le contrôle updatedAt sans jeton de Timeline (MCP)", () => {
+    const project = { kind: "montage" as const, updatedAt: "2026-12-03T00:00:00.000Z", timelineUpdatedAt: "2026-12-02T00:00:00.000Z" };
+    assert.equal(planTimelineSave(project, "2026-12-01T00:00:00.000Z", null, { expectedTimelineAt: "2026-12-01T00:00:00.000Z", force: true }).ok, true);
+    assert.equal(planTimelineSave(project, "2026-12-01T00:00:00.000Z", null).ok, false);
+    assert.equal(planTimelineSave(project, "2026-12-03T00:00:00.000Z", null).ok, true);
+    const forced = parseSaveBody({ expectedUpdatedAt: "2026-12-01T00:00:00.000Z", force: true, timeline: null });
+    assert.equal(forced.ok && forced.guard.force, true);
+    assert.equal(parseSaveBody({ expectedUpdatedAt: "2026-12-01T00:00:00.000Z", expectedTimelineAt: 42, timeline: null }).ok, false);
   });
 
   it("rejette une nouvelle référence étrangère et conserve une référence déjà enregistrée", () => {

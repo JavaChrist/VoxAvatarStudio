@@ -30,7 +30,7 @@ import {
   type TrackId,
 } from "../projects/timeline.ts";
 import { SIGNATURE_SECONDS } from "../signatures/schema.ts";
-import { isUsableDuration, snapTimelineSeconds } from "./media-duration.ts";
+import { clipExceedsSource, clipSecondsWithinSource, isUsableDuration, snapTimelineSeconds } from "./media-duration.ts";
 
 export interface MontageDraft {
   compositionFormat: CompositionFormat;
@@ -207,8 +207,11 @@ export function diagnosePlace(items: readonly TimelineItem[], item: TimelineItem
   if (!Number.isFinite(item.durationSeconds) || framesOf(item.durationSeconds) < 1) {
     return { code: "invalid_duration", title: "Durée invalide", body: "La durée doit couvrir au moins une image à 30 fps." };
   }
-  if (item.sourceSeconds && framesOf(item.durationSeconds) > framesOf(item.sourceSeconds)) {
+  if (item.sourceSeconds && clipExceedsSource(item.durationSeconds, item.sourceSeconds)) {
     return { code: "invalid_trim", title: "Extrait source invalide", body: "L'extrait est plus long que le média source." };
+  }
+  if (item.trim && item.sourceSeconds && clipExceedsSource(item.trim.end, item.sourceSeconds)) {
+    return { code: "invalid_trim", title: "Extrait source invalide", body: "L'extrait dépasse le média source ou n'est pas calé sur une image." };
   }
   if (items.length >= TIMELINE_MAX_ITEMS) {
     return { code: "item_limit", title: "Trop d'éléments", body: "80 éléments au maximum sur un montage." };
@@ -280,7 +283,8 @@ export function resizeItem(items: readonly TimelineItem[], id: string, start: nu
     }
     void trimStart;
   }
-  if (current.sourceSeconds && framesOf(duration) > framesOf(current.sourceSeconds)) return null;
+  if (current.sourceSeconds && clipExceedsSource(duration, current.sourceSeconds)) return null;
+  if (patched.trim && current.sourceSeconds && clipExceedsSource(patched.trim.end, current.sourceSeconds)) return null;
   const next = items.map((item) => (item.id === id ? patched : item));
   if (compositionFrames(next) > TIMELINE_MAX_SECONDS * TIMELINE_FPS) return null;
   if (overlapsForbidden(next, patched.track)) return null;
@@ -327,18 +331,33 @@ export function splitItem(items: readonly TimelineItem[], id: string, atSeconds:
 
 export function setItemDuration(item: TimelineItem, durationSeconds: number): TimelineItem | null {
   if (!Number.isFinite(durationSeconds) || framesOf(durationSeconds) < 1) return null;
-  if (item.sourceSeconds && framesOf(durationSeconds) > framesOf(item.sourceSeconds)) return null;
-  const next = { ...item, durationSeconds };
-  if (item.trim) next.trim = { start: item.trim.start, end: item.trim.start + durationSeconds };
+  const clipped = item.sourceSeconds
+    ? clipSecondsWithinSource(Math.min(durationSeconds, item.sourceSeconds))
+    : snapTimelineSeconds(durationSeconds);
+  if (clipped == null || framesOf(clipped) < 1) return null;
+  if (item.sourceSeconds && clipExceedsSource(clipped, item.sourceSeconds)) return null;
+  const next = { ...item, durationSeconds: clipped };
+  if (item.trim) {
+    next.trim = { start: item.trim.start, end: item.trim.start + clipped };
+    if (item.sourceSeconds && clipExceedsSource(next.trim.end, item.sourceSeconds)) return null;
+  }
   return next;
 }
 
 export function setItemTrim(item: TimelineItem, start: number, end: number): TimelineItem | null {
   if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start) return null;
-  const durationSeconds = end - start;
-  if (framesOf(end) - framesOf(start) !== framesOf(durationSeconds)) return null;
-  if (item.sourceSeconds && framesOf(end) > framesOf(item.sourceSeconds)) return null;
-  return { ...item, durationSeconds, trim: { start, end } };
+  const startSeconds = snapStart(start);
+  let endSeconds = snapTimelineSeconds(end);
+  if (item.sourceSeconds) {
+    const max = clipSecondsWithinSource(item.sourceSeconds);
+    if (max == null) return null;
+    if (endSeconds > max) endSeconds = max;
+  }
+  const durationSeconds = endSeconds - startSeconds;
+  if (framesOf(endSeconds) - framesOf(startSeconds) !== framesOf(durationSeconds)) return null;
+  if (framesOf(durationSeconds) < 1) return null;
+  if (item.sourceSeconds && clipExceedsSource(endSeconds, item.sourceSeconds)) return null;
+  return { ...item, durationSeconds, trim: { start: startSeconds, end: endSeconds } };
 }
 
 export function clipTypeForItem(item: MediaLibraryItem): ClipType | "soundtrack" | "background" | "music" | null {
@@ -367,15 +386,17 @@ export type LibraryInsert =
   | { action: "incompatible" };
 
 export function musicItem(musicId: string, start: number, durationSeconds: number, volume = SOUNDTRACK_VOLUME_DEFAULT): TimelineItem {
+  const clipped = clipSecondsWithinSource(durationSeconds) ?? snapTimelineSeconds(Math.max(1 / TIMELINE_FPS, durationSeconds));
   return {
     id: newMontageId("m"),
     track: "music",
     type: "music",
     start: snapStart(start),
-    durationSeconds: snapTimelineSeconds(Math.max(1 / TIMELINE_FPS, durationSeconds)),
+    durationSeconds: clipped,
     volume,
     musicId,
-    sourceSeconds: snapTimelineSeconds(Math.max(1 / TIMELINE_FPS, durationSeconds)),
+    sourceSeconds: durationSeconds,
+    trim: { start: 0, end: clipped },
   };
 }
 
@@ -405,8 +426,15 @@ export function itemFromLibraryItem(item: MediaLibraryItem, start: number, gener
   const media: MediaRef =
     generation && item.media.generation === undefined ? { ...item.media, generation } : { ...item.media };
   const rawDuration = isUsableDuration(measuredSeconds) ? measuredSeconds : item.durationSeconds;
-  const durationSeconds = role === "image" ? (isUsableDuration(rawDuration) ? snapTimelineSeconds(rawDuration) : 3) : isUsableDuration(rawDuration) ? snapTimelineSeconds(rawDuration) : NaN;
-  if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) return { action: "incompatible" };
+  const durationSeconds =
+    role === "image"
+      ? isUsableDuration(rawDuration)
+        ? (clipSecondsWithinSource(rawDuration) ?? snapTimelineSeconds(rawDuration))
+        : 3
+      : isUsableDuration(rawDuration)
+        ? clipSecondsWithinSource(rawDuration)
+        : null;
+  if (durationSeconds == null || !Number.isFinite(durationSeconds) || durationSeconds <= 0) return { action: "incompatible" };
   const next: TimelineItem = {
     id: newMontageId("c"),
     track: trackForClipType(role),
@@ -415,14 +443,18 @@ export function itemFromLibraryItem(item: MediaLibraryItem, start: number, gener
     durationSeconds,
     volume: CLIP_VOLUME_DEFAULT,
     media,
-    sourceSeconds: durationSeconds,
+    sourceSeconds: isUsableDuration(rawDuration) ? rawDuration : durationSeconds,
     trim: role === "image" ? undefined : { start: 0, end: durationSeconds },
   };
   if (role === "audio") {
     next.waveform = true;
     if (item.captionCues?.length) {
       next.speakers = [{ id: "voix", name: "Voix", color: "#ff7a1a" }];
-      next.cues = item.captionCues.map((cue) => ({ ...cue, speakerId: "voix" }));
+      next.cues = item.captionCues.flatMap((cue) => {
+        const end = Math.min(cue.end, durationSeconds);
+        if (!(end > cue.start) || framesOf(end) > framesOf(durationSeconds)) return [];
+        return [{ ...cue, end, speakerId: "voix" as const }];
+      });
     } else {
       next.speakers = [];
       next.cues = [];
@@ -605,25 +637,54 @@ export function emptySaveLosses(draft: MontageDraft): string[] {
   return [];
 }
 
-export function parseSaveBody(raw: unknown): { ok: true; expectedUpdatedAt: string; payload: Record<string, unknown> | null } | { ok: false; error: string } {
+/**
+ * Contrôle de conflit d'un enregistrement de Timeline.
+ * - expectedTimelineAt absent : contrôle historique sur updatedAt (outils MCP).
+ * - expectedTimelineAt présent (chaîne ou null) : seule une autre écriture de la Timeline est un conflit,
+ *   pas un export, une voix ou une tenue.
+ * - force : l'utilisateur a choisi d'écraser la version enregistrée.
+ */
+export type TimelineGuard = { expectedTimelineAt?: string | null; force?: boolean };
+
+export function parseSaveBody(
+  raw: unknown,
+): { ok: true; expectedUpdatedAt: string; payload: Record<string, unknown> | null; guard: TimelineGuard } | { ok: false; error: string } {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ok: false, error: "invalid_input" };
   const data = raw as Record<string, unknown>;
   if (typeof data.expectedUpdatedAt !== "string" || data.expectedUpdatedAt.length < 10) return { ok: false, error: "invalid_input" };
-  if (data.timeline === null) return { ok: true, expectedUpdatedAt: data.expectedUpdatedAt, payload: null };
+  const guard: TimelineGuard = {};
+  if ("expectedTimelineAt" in data) {
+    const at = data.expectedTimelineAt;
+    if (at !== null && (typeof at !== "string" || at.length < 10)) return { ok: false, error: "invalid_input" };
+    guard.expectedTimelineAt = at;
+  }
+  if (data.force === true) guard.force = true;
+  if (data.timeline === null) return { ok: true, expectedUpdatedAt: data.expectedUpdatedAt, payload: null, guard };
   if (!data.timeline || typeof data.timeline !== "object" || Array.isArray(data.timeline)) return { ok: false, error: "invalid_input" };
   const read = readTimeline(data.timeline);
   if (read.status !== "valid") return { ok: false, error: "invalid_timeline" };
-  return { ok: true, expectedUpdatedAt: data.expectedUpdatedAt, payload: serializeTimeline(read.timeline) };
+  return { ok: true, expectedUpdatedAt: data.expectedUpdatedAt, payload: serializeTimeline(read.timeline), guard };
+}
+
+export function isTimelineConflict(
+  project: { updatedAt: string; timelineUpdatedAt?: string | null },
+  expectedUpdatedAt: string,
+  guard: TimelineGuard = {},
+): boolean {
+  if (guard.force) return false;
+  if (guard.expectedTimelineAt !== undefined) return (project.timelineUpdatedAt ?? null) !== guard.expectedTimelineAt;
+  return project.updatedAt !== expectedUpdatedAt;
 }
 
 export function planTimelineSave(
-  project: { kind: "montage" | null; updatedAt: string } | null,
+  project: { kind: "montage" | null; updatedAt: string; timelineUpdatedAt?: string | null } | null,
   expectedUpdatedAt: string,
   payload: Record<string, unknown> | null,
+  guard: TimelineGuard = {},
 ): { ok: true; action: "delete" | "set"; timeline?: Record<string, unknown> } | { ok: false; error: string; status: number } {
   if (!project) return { ok: false, error: "not_found", status: 404 };
   if (project.kind !== "montage") return { ok: false, error: "not_montage", status: 422 };
-  if (project.updatedAt !== expectedUpdatedAt) return { ok: false, error: "conflict", status: 409 };
+  if (isTimelineConflict(project, expectedUpdatedAt, guard)) return { ok: false, error: "conflict", status: 409 };
   if (payload === null) return { ok: true, action: "delete" };
   const read = readTimeline(payload);
   if (read.status !== "valid") return { ok: false, error: "invalid_timeline", status: 400 };

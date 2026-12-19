@@ -13,7 +13,7 @@ import {
   type TitlePosition,
 } from "@/features/projects/timeline";
 import { CLIP_CROP_MAX, CLIP_SCALE_MAX, CLIP_SCALE_MIN, DEFAULT_CLIP_LAYOUT } from "@/features/projects/clip-layout";
-import { snapStart, type MontageDraft } from "@/features/montage/edit";
+import { setItemDuration, setItemTrim, snapStart, type MontageDraft } from "@/features/montage/edit";
 import { mediaTitle } from "@/features/montage/library-groups";
 import { clock, displaySeconds } from "@/features/montage/time";
 import { buttonSecondary } from "@/ui/buttons";
@@ -328,9 +328,8 @@ function ItemFields({
         label="Durée (s)"
         value={item.durationSeconds}
         onCommit={(durationSeconds) => {
-          const next = { ...item, durationSeconds: Math.max(1 / TIMELINE_FPS, durationSeconds) };
-          if (item.trim) next.trim = { start: item.trim.start, end: item.trim.start + next.durationSeconds };
-          onItem(next);
+          const next = setItemDuration(item, durationSeconds);
+          if (next) onItem(next);
         }}
       />
       {item.type === "video" || item.type === "audio" || item.type === "music" ? (
@@ -339,7 +338,9 @@ function ItemFields({
             label="Début de l'extrait"
             value={item.trim?.start ?? 0}
             onCommit={(start) => {
-              onItem({ ...item, trim: { start: Math.max(0, start), end: Math.max(0, start) + item.durationSeconds }, durationSeconds: item.durationSeconds });
+              const end = (item.trim?.end ?? item.durationSeconds);
+              const next = setItemTrim(item, start, end);
+              if (next) onItem(next);
             }}
           />
           <SecondsField
@@ -347,7 +348,8 @@ function ItemFields({
             value={item.trim?.end ?? item.durationSeconds}
             onCommit={(end) => {
               const start = item.trim?.start ?? 0;
-              onItem({ ...item, durationSeconds: Math.max(1 / TIMELINE_FPS, end - start), trim: { start, end } });
+              const next = setItemTrim(item, start, end);
+              if (next) onItem(next);
             }}
           />
         </div>

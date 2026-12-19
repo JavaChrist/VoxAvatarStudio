@@ -7,7 +7,7 @@ import { clientOperationId, isIsoTimestamp } from "@/features/mcp/concurrency";
 import { mcpRequestFingerprint } from "@/features/mcp/idempotency";
 import { presentFolder, presentProject, stripSignedUrls } from "@/features/mcp/views";
 import { emptyTimelineV2, applyItemDiagnosed, draftFromProject, draftToPayload, moveItem, parseMontageCreate, parseSaveBody, removeItem, snapStart, updateItem } from "@/features/montage/edit";
-import { snapTimelineSeconds } from "@/features/montage/media-duration";
+import { clipSecondsWithinSource, snapTimelineSeconds } from "@/features/montage/media-duration";
 import { isStoredId } from "@/features/projects/organization";
 import { DURATION_PRESETS, validateProjectInput, type DurationPreset, type Project, type Tone } from "@/features/projects/schema";
 import { toScene, totals, validateScriptEdit, type Script } from "@/features/projects/script";
@@ -426,7 +426,8 @@ function asItem(raw: unknown, fallbackId: string): TimelineItem | null {
     return null;
   }
   const start = snapStart(typeof data.start === "number" ? data.start : 0);
-  const durationSeconds = snapTimelineSeconds(typeof data.durationSeconds === "number" ? data.durationSeconds : 0);
+  const rawDuration = typeof data.durationSeconds === "number" ? data.durationSeconds : 0;
+  const durationSeconds = clipSecondsWithinSource(rawDuration) ?? snapTimelineSeconds(rawDuration);
   const volume = typeof data.volume === "number" ? data.volume : CLIP_VOLUME_DEFAULT;
   const track = TRACK_IDS.includes(data.track as TrackId)
     ? (data.track as TrackId)

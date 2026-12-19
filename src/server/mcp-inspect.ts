@@ -19,6 +19,7 @@ import { parseSceneIndex } from "@/features/projects/inserts";
 import { adminBucket } from "./firebase-admin";
 import { mcpIdentity } from "./mcp-context";
 import { logMcpCall } from "./mcp-log";
+import { persistImportDuration } from "./imports";
 import { getProject } from "./projects";
 import { refreshOwnedRenders } from "./mcp-read";
 
@@ -259,6 +260,9 @@ export async function toolInspectMedia(input: {
     }
     if (imported.kind === "video") {
       const probe = await inspectStoredVideo(imported.storagePath, meta.sizeBytes, imported.durationSeconds);
+      if (probe.durationSeconds != null && imported.durationSeconds == null) {
+        await persistImportDuration(mcpIdentity().uid, project.id, imported.id, probe.durationSeconds);
+      }
       return json({
         kind: "import",
         projectId: project.id,
@@ -275,6 +279,9 @@ export async function toolInspectMedia(input: {
     const head = await probeBytes(imported.storagePath, meta.sizeBytes);
     const probed = probeMediaDurationSeconds(head, imported.contentType, meta.sizeBytes);
     const durationSeconds = probed ?? imported.durationSeconds;
+    if (probed != null && imported.durationSeconds == null) {
+      await persistImportDuration(mcpIdentity().uid, project.id, imported.id, probed);
+    }
     return json({
       kind: "import",
       projectId: project.id,

@@ -1,6 +1,7 @@
 import "server-only";
 import type { MediaListDeps, MediaResolveDeps } from "@/features/projects/media";
-import { handleResolveHttp, runListMedia } from "@/features/projects/media";
+import { handleResolveHttp, runListMedia, type MediaLibraryItem } from "@/features/projects/media";
+import { fillMissingImportDurations } from "./imports";
 import { getBackground, listBackgrounds } from "./backgrounds";
 import { adminBucket, errorCode } from "./firebase-admin";
 import { getMusic, listMusic } from "./music";
@@ -34,8 +35,13 @@ function resolveDeps(): MediaResolveDeps {
   };
 }
 
-export function listMediaForUser(user: SessionUser | null, projectIdParam: string | null) {
-  return runListMedia(user, projectIdParam, listDeps());
+export async function listMediaForUser(user: SessionUser | null, projectIdParam: string | null) {
+  const listed = await runListMedia(user, projectIdParam, listDeps());
+  if (listed.status === 200 && user && listed.body && typeof listed.body === "object" && "items" in listed.body) {
+    const items = (listed.body as { items: MediaLibraryItem[] }).items;
+    if (Array.isArray(items)) await fillMissingImportDurations(user.uid, items);
+  }
+  return listed;
 }
 
 export function resolveMediaFromRequest(user: SessionUser | null, request: Request) {
