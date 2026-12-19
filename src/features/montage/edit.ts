@@ -72,6 +72,14 @@ export function draftFromProject(timeline: TimelineRead, fallback: CompositionFo
   };
 }
 
+/**
+ * Refus de relecture d'une Timeline enregistrée, ou null si elle est absente ou lisible.
+ * L'éditeur s'ouvre alors vide : enregistrer remplacerait la Timeline stockée, il faut prévenir.
+ */
+export function unreadableTimeline(timeline: TimelineRead): string[] | null {
+  return timeline.status === "invalid" ? timeline.issues : null;
+}
+
 export function draftToPayload(draft: MontageDraft): Record<string, unknown> {
   return {
     version: TIMELINE_V2,

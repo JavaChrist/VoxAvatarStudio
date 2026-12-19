@@ -46,6 +46,7 @@ import {
   splitItem,
   titleItem,
   totalSeconds,
+  unreadableTimeline,
   updateItem,
   type MontageDraft,
 } from "./edit.ts";
@@ -443,5 +444,18 @@ describe("diagnostics médias", () => {
     assert.ok(diagnoseResolve("media_replaced")?.body.includes("explicitement"));
     assert.ok(diagnoseResolve("file_missing"));
     assert.equal(diagnoseResolve("ok"), null);
+  });
+});
+
+describe("Timeline enregistrée illisible", () => {
+  it("signale les refus d'une Timeline stockée invalide", () => {
+    assert.deepEqual(unreadableTimeline({ status: "invalid", issues: ["clip 1 : durée invalide"] }), ["clip 1 : durée invalide"]);
+  });
+
+  it("ne signale rien pour une Timeline absente ou valide", () => {
+    assert.equal(unreadableTimeline({ status: "absent" }), null);
+    const valid = readDraft({ compositionFormat: "9:16", items: [videoEl("v1")] });
+    assert.equal(valid.status, "valid");
+    assert.equal(unreadableTimeline(valid), null);
   });
 });

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
-import { ArrowLeft, Expand, Film, LoaderCircle, MoreHorizontal, PanelLeft, PanelRight, RotateCcw, Save } from "lucide-react";
+import { ArrowLeft, Expand, Film, LoaderCircle, MoreHorizontal, PanelLeft, PanelRight, RotateCcw, Save, TriangleAlert } from "lucide-react";
 import type { MediaLibraryItem, MediaLibraryResponse, ResolveItemResult } from "@/features/projects/media";
 import type { Project } from "@/features/projects/schema";
 import { timelineShowsCaptions, type TimelineItem, type TrackId } from "@/features/projects/timeline";
@@ -19,6 +19,7 @@ import {
   hasBakedCaptionVideo,
   hasEditableCaptions,
   draftFromProject,
+  unreadableTimeline,
   draftToPayload,
   duplicateItem,
   itemFromLibraryItem,
@@ -142,6 +143,8 @@ export function TimelineEditor({
 }) {
   const modal = useModal();
   const [draft, setDraft] = useState<MontageDraft>(() => draftFromProject(project.timeline));
+  // Timeline stockée mais illisible : l'éditeur s'ouvre vide, il ne doit pas l'écraser sans accord.
+  const [unreadable, setUnreadable] = useState<string[] | null>(() => unreadableTimeline(project.timeline));
   const [past, setPast] = useState<MontageDraft[]>([]);
   const [future, setFuture] = useState<MontageDraft[]>([]);
   const [updatedAt, setUpdatedAt] = useState(project.updatedAt);
@@ -560,6 +563,15 @@ export function TimelineEditor({
       await modal.error({ title: "Timeline invalide", body: structural.issues.join(" ") });
       return false;
     }
+    if (unreadable && !force) {
+      const replace = await modal.destructive({
+        title: "Remplacer la Timeline enregistrée ?",
+        body: "La Timeline enregistrée de ce projet n'a pas pu être relue : l'éditeur s'est ouvert sans elle. Elle est toujours intacte. Enregistrer la remplace définitivement par celle affichée ici.",
+        confirmLabel: "Remplacer",
+        cancelLabel: "Ne pas enregistrer",
+      });
+      if (!replace) return false;
+    }
     setSaveState("saving");
     try {
       const response = await fetch(`/api/projects/${project.id}/timeline`, {
@@ -595,6 +607,7 @@ export function TimelineEditor({
       }
       setUpdatedAt(data.project.updatedAt);
       setTimelineAt(data.project.timelineUpdatedAt ?? null);
+      setUnreadable(null);
       setSaveState("saved");
       return true;
     } catch {
@@ -863,6 +876,16 @@ export function TimelineEditor({
           </div>
         </div>
       </header>
+
+      {unreadable ? (
+        <div role="alert" data-unreadable-timeline className="flex items-start gap-2 border-b border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger">
+          <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+          <p>
+            La Timeline enregistrée de ce projet n&apos;a pas pu être relue, l&apos;éditeur s&apos;ouvre donc vide. Elle est toujours intacte : n&apos;enregistre pas si tu veux la garder.
+            {unreadable[0] ? <span className="text-danger/80"> Détail : {unreadable[0]}</span> : null}
+          </p>
+        </div>
+      ) : null}
 
       <div ref={columnsRef} className="flex min-w-0 flex-col lg:flex-row">
         {studioLayout.libraryOpen ? (

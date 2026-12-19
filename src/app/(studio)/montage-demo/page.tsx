@@ -13,6 +13,7 @@ const SCENARIOS = [
   { id: "audio", label: "C · Démo audio" },
   { id: "slides", label: "D · Diaporama" },
   { id: "legacy", label: "G · Timeline v1" },
+  { id: "unreadable", label: "H · Timeline illisible" },
 ] as const;
 
 /** Démonstration authentifiée, données fictives, aucun écriture Firebase. */
@@ -22,6 +23,7 @@ export default function MontageDemoPage() {
   const project = useMemo((): Project => {
     const base = mockMontageProject();
     if (scenario === "legacy") return base;
+    if (scenario === "unreadable") return { ...base, timeline: { status: "invalid", issues: ["clip 1 : durée invalide"] } };
     return { ...base, timeline: { status: "valid", timeline: demoDrafts[scenario] } };
   }, [scenario]);
 
