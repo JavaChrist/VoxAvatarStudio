@@ -124,7 +124,7 @@ export function MontageLibraryPanel({
   };
 
   return (
-    <aside className="flex flex-col border-line bg-black lg:border-r" onDragOver={(event) => event.preventDefault()} onDrop={dropFiles}>
+    <aside className="flex max-h-[85vh] flex-col overflow-hidden border-line bg-black lg:absolute lg:inset-0 lg:max-h-none lg:border-r" onDragOver={(event) => event.preventDefault()} onDrop={dropFiles}>
       <div className="shrink-0 space-y-2 border-b border-line p-3">
         <div className="flex items-center justify-between gap-2">
           <p className="text-[11px] font-medium tracking-wide text-muted uppercase">1. Importer</p>
@@ -151,7 +151,7 @@ export function MontageLibraryPanel({
         />
         <p className="text-[11px] text-quiet">MP4, WebM, PNG, JPG, WebP, MP3, WAV, M4A. Glisse aussi les fichiers ici.</p>
         {importProgress.length > 0 ? (
-          <ul className="space-y-1">
+          <ul className="scrollbar-none max-h-20 space-y-1 overflow-y-auto overscroll-contain">
             {importProgress.map((row) => (
               <li key={row.fileName} className="text-[11px] text-muted">
                 {row.fileName}
@@ -180,7 +180,7 @@ export function MontageLibraryPanel({
         </div>
         {truncated ? <p className="text-[11px] text-accent">Liste tronquée : affine la recherche.</p> : null}
       </div>
-      <div ref={listRef} className="p-2">
+      <div ref={listRef} className="scrollbar-none min-h-0 flex-1 overflow-y-auto overscroll-contain p-2">
         {folders.length === 0 ? <p className="px-2 py-6 text-center text-xs text-muted">Aucun média pour l&apos;instant. Importe un fichier ou ouvre un projet source.</p> : null}
         {origin === "others" ? (
           <p className="mb-2 px-2 text-[11px] text-quiet">Le filtre « Autres projets » masque les médias importés de ce montage.</p>

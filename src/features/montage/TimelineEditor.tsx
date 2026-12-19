@@ -867,7 +867,7 @@ export function TimelineEditor({
       <div ref={columnsRef} className="flex min-w-0 flex-col lg:flex-row">
         {studioLayout.libraryOpen ? (
           <>
-        <div className="w-full min-w-0 lg:shrink-0" style={wide ? { width: libraryPx } : undefined}>
+        <div className="relative w-full min-w-0 lg:shrink-0" style={wide ? { width: libraryPx } : undefined}>
           <MontageLibraryPanel
             key={revealFolderIds.join("|") || "library"}
             items={items}
