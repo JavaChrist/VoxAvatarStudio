@@ -93,6 +93,11 @@ export interface Project extends ProjectInput, ProjectPlacement {
   kind: ProjectMontageFields["kind"];
   /** Absent, invalide ou valide. Une timeline invalide n'est pas réécrite. */
   timeline: ProjectMontageFields["timeline"];
+  /**
+   * Date du dernier enregistrement de la Timeline, null si jamais enregistrée depuis ce champ.
+   * Jeton de conflit de la Timeline : un export, une voix ou une tenue changent updatedAt, pas lui.
+   */
+  timelineUpdatedAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }

@@ -41,6 +41,28 @@ describe("export montage", () => {
     assert.equal(job.showCaptions, undefined);
   });
 
+  it("repère la voix d'un projet et la vidéo avatar qui la contient déjà", () => {
+    const voice = jobItemFromTimeline(
+      { id: "v", track: "audio", type: "audio", start: 0, durationSeconds: 4, volume: 100, media: { ...media, storagePath: "projects/proj1abcdefghijklmn/voice.mp3" } },
+      0,
+      false,
+    );
+    assert.equal(voice.voiceOf, "proj1abcdefghijklmn");
+    const avatar = jobItemFromTimeline(
+      { id: "a", track: "video", type: "video", start: 0, durationSeconds: 4, volume: 100, media: { ...media, storagePath: "projects/proj1abcdefghijklmn/avatar-16x9.mp4" } },
+      1,
+      true,
+    );
+    assert.equal(avatar.bakedVoiceOf, "proj1abcdefghijklmn");
+    const imported = jobItemFromTimeline(
+      { id: "i", track: "video", type: "video", start: 0, durationSeconds: 4, volume: 100, media: { ...media, storagePath: "projects/proj1abcdefghijklmn/imports/demo.mp4" } },
+      2,
+      false,
+    );
+    assert.equal(imported.bakedVoiceOf, undefined);
+    assert.equal(imported.voiceOf, undefined);
+  });
+
   it("garde le job Short v1 et ajoute Montage v2", () => {
     const job = readFileSync(new URL("../../../remotion/scripts/render-job.mjs", import.meta.url), "utf8");
     const root = readFileSync(new URL("../../../remotion/src/Root.tsx", import.meta.url), "utf8");

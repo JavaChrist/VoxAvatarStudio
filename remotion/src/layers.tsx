@@ -2,7 +2,7 @@
 import type { TikTokPage } from "@remotion/captions";
 import { Video } from "@remotion/media";
 import type { CSSProperties } from "react";
-import { AbsoluteFill, Img, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
+import { AbsoluteFill, Img, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig, type VolumeProp } from "remotion";
 import { FONT_FAMILY } from "./fonts";
 
 export const COLORS = { black: "#0b0b0c", ink: "#ffffff", muted: "#b8b8bd", accent: "#ff7a1a", glow: "#3a1d08" };
@@ -48,7 +48,7 @@ export function Avatar({
   windows?: Window[];
   closeUps?: Window[];
   muted?: boolean;
-  volume?: number;
+  volume?: VolumeProp;
   trimBefore?: number;
   durationInFrames?: number;
   crop?: { left: number; right: number; top: number; bottom: number };

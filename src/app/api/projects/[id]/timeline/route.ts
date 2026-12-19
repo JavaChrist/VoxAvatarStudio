@@ -20,7 +20,7 @@ export async function PATCH(request: Request, { params }: Context) {
   const parsed = parseSaveBody(body);
   if (!parsed.ok) return reply(400, { error: parsed.error });
   try {
-    const result = await saveTimeline(user.uid, id, parsed.expectedUpdatedAt, parsed.payload);
+    const result = await saveTimeline(user.uid, id, parsed.expectedUpdatedAt, parsed.payload, parsed.guard);
     if (!result.ok) return reply(result.status, { error: result.error });
     return reply(200, { project: result.project });
   } catch (error) {

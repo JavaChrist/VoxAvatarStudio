@@ -6,7 +6,7 @@ import { planNewProjectFolder, planProjectFlags, planProjectMove, readPlacement,
 import { VIDEO_FORMATS, type Project, type ProjectInput } from "@/features/projects/schema";
 import { toScene, totals, type Script, type ScriptEdit } from "@/features/projects/script";
 import { collectRenders, hasActiveRenderList, isRenderFilePath, isValidRenderId, type ProjectRender } from "@/features/projects/render";
-import { hasUnauthorizedNewRefs, newAssetRefs, planTimelineSave, splitMediaKey } from "@/features/montage/edit";
+import { hasUnauthorizedNewRefs, newAssetRefs, planTimelineSave, splitMediaKey, type TimelineGuard } from "@/features/montage/edit";
 import { declaredMedia } from "@/features/projects/media";
 import { readProjectMontage, readTimeline, type Timeline } from "@/features/projects/timeline";
 import { getBackground } from "@/server/backgrounds";
@@ -59,6 +59,7 @@ function toProject(snapshot: DocumentSnapshot): Project {
     appearance: readAppearance(data.appearance),
     animationPrompt: typeof data.animationPrompt === "string" ? data.animationPrompt : "",
     ...readProjectMontage(data),
+    timelineUpdatedAt: data.timelineUpdatedAt ? toIso(data.timelineUpdatedAt) : null,
     createdAt: toIso(data.createdAt),
     updatedAt: toIso(data.updatedAt),
     // Absent sur les projets d'avant les dossiers : non classé, pas favori, pas archivé. Aucune écriture ici.
@@ -325,6 +326,7 @@ export async function saveTimeline(
   id: string,
   expectedUpdatedAt: string,
   payload: Record<string, unknown> | null,
+  guard: TimelineGuard = {},
 ): Promise<{ ok: true; project: Project } | { ok: false; error: string; status: number }> {
   if (!isValidId(id)) return { ok: false, error: "not_found", status: 404 };
   const current = await getProject(uid, id);
@@ -345,15 +347,23 @@ export async function saveTimeline(
       outcome = { ok: false, error: "not_found", status: 404 };
       return;
     }
-    const plan = planTimelineSave(toProject(snapshot), expectedUpdatedAt, payload);
+    const plan = planTimelineSave(toProject(snapshot), expectedUpdatedAt, payload, guard);
     if (!plan.ok) {
       outcome = plan;
       return;
     }
     if (plan.action === "delete") {
-      transaction.update(ref, { timeline: FieldValue.delete(), updatedAt: FieldValue.serverTimestamp() });
+      transaction.update(ref, {
+        timeline: FieldValue.delete(),
+        timelineUpdatedAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
     } else {
-      transaction.update(ref, { timeline: plan.timeline, updatedAt: FieldValue.serverTimestamp() });
+      transaction.update(ref, {
+        timeline: plan.timeline,
+        timelineUpdatedAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
     }
     outcome = { ok: true };
   });

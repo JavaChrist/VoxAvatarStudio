@@ -10,6 +10,8 @@ import {
   type MontageImport,
 } from "@/features/montage/imports";
 import { probeMediaDurationSeconds } from "@/features/media/probe-duration";
+import { isUsableDuration } from "@/features/montage/media-duration";
+import { MCP_INSPECT_PROBE_BYTES } from "@/features/mcp/inspect-media";
 import { adminBucket, adminDb } from "./firebase-admin";
 import { getProject } from "./projects";
 import { stagedUpload } from "./uploads";
@@ -115,4 +117,82 @@ export async function createMontageImport(
   const staged = stagedUpload(user.uid, uploadId);
   if (!staged) throw new ImportUploadError("upload_missing");
   return finalizeStagedImport(user.uid, projectId, staged, fileName, announcedType, durationSeconds);
+}
+
+async function probeStoredImportDuration(imported: MontageImport): Promise<number | null> {
+  if (imported.kind !== "audio" && imported.kind !== "video") return null;
+  const file = adminBucket().file(imported.storagePath);
+  const [metadata] = await file.getMetadata();
+  const sizeBytes = Number(metadata.size ?? imported.sizeBytes ?? 0);
+  if (!(sizeBytes > 0)) return null;
+  const end = Math.max(0, Math.min(sizeBytes, MCP_INSPECT_PROBE_BYTES) - 1);
+  const [head] = await file.download({ start: 0, end });
+  return probeMediaDurationSeconds(new Uint8Array(head), imported.contentType, sizeBytes);
+}
+
+/** Enregistre la durée réelle sans toucher updatedAt ni la timeline. */
+export async function persistImportDuration(uid: string, projectId: string, importId: string, durationSeconds: number): Promise<void> {
+  if (!isUsableDuration(durationSeconds)) return;
+  const project = await getProject(uid, projectId);
+  const current = project?.imports?.[importId];
+  if (!current || isUsableDuration(current.durationSeconds)) return;
+  await adminDb()
+    .collection("projects")
+    .doc(projectId)
+    .update(new FieldPath("imports", importId, "durationSeconds"), durationSeconds);
+}
+
+export async function ensureImportDuration(uid: string, projectId: string, imported: MontageImport): Promise<number | null> {
+  if (isUsableDuration(imported.durationSeconds)) return imported.durationSeconds;
+  const duration = await probeStoredImportDuration(imported);
+  if (!isUsableDuration(duration)) return imported.durationSeconds;
+  await persistImportDuration(uid, projectId, imported.id, duration);
+  return duration;
+}
+
+const IMPORT_LIBRARY_ID = /^import:([A-Za-z0-9]{1,64}):([A-Za-z0-9]{1,64})$/;
+
+/** Complète les imports historiques sans durée, puis reflète le résultat dans la bibliothèque. */
+export async function fillMissingImportDurations(
+  uid: string,
+  items: { id: string; durationSeconds?: number | null }[],
+): Promise<void> {
+  const missing = items.filter((item) => IMPORT_LIBRARY_ID.test(item.id) && !isUsableDuration(item.durationSeconds));
+  if (missing.length === 0) return;
+  const byProject = new Map<string, string[]>();
+  for (const item of missing.slice(0, 20)) {
+    const match = IMPORT_LIBRARY_ID.exec(item.id);
+    if (!match) continue;
+    const list = byProject.get(match[1]!) ?? [];
+    list.push(match[2]!);
+    byProject.set(match[1]!, list);
+  }
+  const recovered = new Map<string, number>();
+  for (const [projectId, importIds] of byProject) {
+    const project = await getProject(uid, projectId);
+    if (!project) continue;
+    const writes: unknown[] = [];
+    for (const importId of importIds) {
+      const imported = project.imports?.[importId];
+      if (!imported) continue;
+      if (isUsableDuration(imported.durationSeconds)) {
+        recovered.set(`import:${projectId}:${importId}`, imported.durationSeconds);
+        continue;
+      }
+      const duration = await probeStoredImportDuration(imported);
+      if (!isUsableDuration(duration)) continue;
+      recovered.set(`import:${projectId}:${importId}`, duration);
+      writes.push(new FieldPath("imports", importId, "durationSeconds"), duration);
+    }
+    if (writes.length > 0) {
+      await adminDb()
+        .collection("projects")
+        .doc(projectId)
+        .update(...(writes as [FieldPath, number, ...Array<FieldPath | number>]));
+    }
+  }
+  for (const item of items) {
+    const duration = recovered.get(item.id);
+    if (isUsableDuration(duration)) item.durationSeconds = duration;
+  }
 }

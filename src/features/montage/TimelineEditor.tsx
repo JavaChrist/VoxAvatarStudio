@@ -145,6 +145,8 @@ export function TimelineEditor({
   const [past, setPast] = useState<MontageDraft[]>([]);
   const [future, setFuture] = useState<MontageDraft[]>([]);
   const [updatedAt, setUpdatedAt] = useState(project.updatedAt);
+  // Jeton de conflit propre à la Timeline : un export ou une génération ne bloquent plus l'enregistrement.
+  const [timelineAt, setTimelineAt] = useState<string | null>(project.timelineUpdatedAt ?? null);
   const [saveState, setSaveState] = useState<SaveState>("saved");
   const [selectedId, setSelectedId] = useState<string | null>(draft.items[0]?.id ?? null);
   const [playhead, setPlayhead] = useState(0);
@@ -396,6 +398,7 @@ export function TimelineEditor({
   };
 
   const durationForLibrary = async (libraryItem: MediaLibraryItem, role: "video" | "audio" | "soundtrack"): Promise<number | null> => {
+    if (isUsableDuration(libraryItem.durationSeconds)) return libraryItem.durationSeconds;
     const kind = role === "video" ? "video" : "audio";
     let url: string | undefined;
     if (libraryItem.media) {
@@ -421,7 +424,6 @@ export function TimelineEditor({
     }
     const probed = url ? await probeMediaDuration(url, kind) : null;
     if (isUsableDuration(probed)) return probed;
-    if (isUsableDuration(libraryItem.durationSeconds)) return libraryItem.durationSeconds;
     return null;
   };
 
@@ -548,7 +550,7 @@ export function TimelineEditor({
     if (item.type === "title" || item.type === "signature") openProperties();
   };
 
-  const save = async () => {
+  const save = async (force = false): Promise<boolean> => {
     if (disableNetwork) {
       setSaveState("saved");
       return true;
@@ -563,16 +565,23 @@ export function TimelineEditor({
       const response = await fetch(`/api/projects/${project.id}/timeline`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ expectedUpdatedAt: updatedAt, timeline: draftToPayload(draft) }),
+        body: JSON.stringify({
+          expectedUpdatedAt: updatedAt,
+          expectedTimelineAt: timelineAt,
+          timeline: draftToPayload(draft),
+          ...(force ? { force: true } : {}),
+        }),
       });
       const data = await response.json().catch(() => null);
       if (response.status === 409) {
         setSaveState("dirty");
-        await modal.error({
-          title: "Enregistrement refusé",
-          body: "Le projet a été modifié ailleurs. Tes modifications restent à l'écran.",
+        const overwrite = await modal.destructive({
+          title: "Timeline modifiée ailleurs",
+          body: "La Timeline a été enregistrée depuis un autre écran ou par Claude. Écraser la remplace par celle affichée ici. Sinon, tes modifications restent à l'écran : recharge la page pour voir l'autre version (elles seront alors perdues).",
+          confirmLabel: "Écraser",
+          cancelLabel: "Garder à l'écran",
         });
-        return false;
+        return overwrite ? save(true) : false;
       }
       if (response.status === 400 && data?.error === "invalid_ref") {
         setSaveState("dirty");
@@ -585,6 +594,7 @@ export function TimelineEditor({
         return false;
       }
       setUpdatedAt(data.project.updatedAt);
+      setTimelineAt(data.project.timelineUpdatedAt ?? null);
       setSaveState("saved");
       return true;
     } catch {
