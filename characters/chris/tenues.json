@@ -164,6 +164,22 @@
       }
     },
     {
+      "id": "menuisier-mains-libres",
+      "name": "Menuisier — Mains libres",
+      "poses": {
+        "standing": {
+          "source": "Personnage/Tenues/Menuisier — Mains libres/debout.png",
+          "thumbnail": "/characters/chris/menuisier-mains-libres-standing.webp",
+          "reference_images": {
+            "9:16": "characters/chris/tenues/menuisier-mains-libres/standing/chris-full-9x16.png",
+            "4:5": "characters/chris/tenues/menuisier-mains-libres/standing/chris-full-4x5.png",
+            "1:1": "characters/chris/tenues/menuisier-mains-libres/standing/chris-full-1x1.png"
+          },
+          "framing": "full"
+        }
+      }
+    },
+    {
       "id": "plombier",
       "name": "Plombier",
       "poses": {

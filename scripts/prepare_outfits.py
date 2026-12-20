@@ -227,9 +227,13 @@ def main() -> None:
                 continue
             print(f"{folder.name} / {pose}")
             out.mkdir(parents=True, exist_ok=True)
-            source = Image.open(source_path).convert("RGB")
-            cutter = cutter or load_cutter()
-            cutout = cutter(source)
+            original = Image.open(source_path).convert("RGBA")
+            source = original.convert("RGB")
+            if original.getchannel("A").getextrema()[0] < 255:
+                cutout = original  # Preserve an existing transparent cutout.
+            else:
+                cutter = cutter or load_cutter()
+                cutout = cutter(source)
             retouches = folder / "retouches.json"
             if retouches.exists():
                 cutout = retouch(source, cutout, json.loads(retouches.read_text(encoding="utf-8")).get(pose, {}))
