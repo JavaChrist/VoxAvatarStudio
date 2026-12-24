@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { buildAdjustPrompt, buildScriptUserPrompt, parseScriptMode, scriptPersistMethod, SYSTEM_PROMPT } from "./script-prompt.ts";
+import { buildAdjustPrompt, buildScriptUserPrompt, parseScriptMode, scriptPersistMethod, systemPrompt } from "./script-prompt.ts";
 import { toScene, totals } from "./script.ts";
 
 const project = {
@@ -16,8 +16,8 @@ describe("modes de script", () => {
     assert.match(automatic, /<notes>Ne pas inventer d'ancienneté/);
     assert.match(automatic, /ne sont pas le texte parlé/);
     assert.doesNotMatch(automatic, /texte_source/);
-    assert.match(SYSTEM_PROMPT, /N'invente aucun fait/);
-    assert.match(SYSTEM_PROMPT, /ne sont pas automatiquement le texte parlé/);
+    assert.match(systemPrompt("chris"), /N'invente aucun fait/);
+    assert.match(systemPrompt("chris"), /ne sont pas automatiquement le texte parlé/);
   });
 
   it("en adaptation, le texte source est le discours à respecter", () => {
@@ -47,6 +47,21 @@ describe("modes de script", () => {
     assert.match(prompt, /<texte_source>/);
     assert.match(prompt, /N'invente aucun fait nouveau/);
     assert.match(prompt, /Conserve le contexte initial/);
+  });
+
+  it("impose le vouvoiement à tous les personnages", () => {
+    for (const character of ["chris", "ines"] as const) {
+      const system = systemPrompt(character);
+      assert.match(system, /Vouvoiement obligatoire/);
+      assert.match(system, /passe avant le ton demandé, les notes, le texte source/);
+      assert.doesNotMatch(system, /tutoie le spectateur/);
+    }
+  });
+
+  it("présente le bon personnage", () => {
+    assert.match(systemPrompt("ines"), /Inès, une avatar féminine/);
+    assert.doesNotMatch(systemPrompt("ines"), /Chris|masculin/);
+    assert.doesNotMatch(systemPrompt("chris"), /Inès|féminin/);
   });
 
   it("enregistre un premier script manuel par PUT, les suivants par PATCH", () => {

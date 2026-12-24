@@ -169,7 +169,7 @@ function registerRead(server: ToolHost) {
       "list_outfits",
       {
         title: "Lister les tenues",
-        description: "Catalogue Chris (identifiants et poses), sans fichiers.",
+        description: "Catalogue des personnages Chris et Inès (personnage, identifiants et poses), sans fichiers.",
         annotations: MCP_READ_ANNOTATIONS,
         _meta: { securitySchemes: MCP_READ_SECURITY },
         inputSchema: z.object({}),

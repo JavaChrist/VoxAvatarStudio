@@ -1,4 +1,5 @@
 import "server-only";
+import { voiceCharacter } from "@/features/projects/voice";
 import { FieldPath, FieldValue } from "firebase-admin/firestore";
 import {
   detectInsertType,
@@ -145,7 +146,7 @@ export async function generateInsert(
 ): Promise<Project> {
   requireScene(project, scene);
   hooks?.onBilledAttempt?.();
-  const { bytes, contentType } = await generateImage(description, imageRatio(project, scene));
+  const { bytes, contentType } = await generateImage(description, imageRatio(project, scene), voiceCharacter(project.appearance));
   const storagePath = insertPath(project.id, scene, contentType);
   return attachInsert(uid, project, scene, { storagePath, contentType, sizeBytes: bytes.length, source: "generated" }, () =>
     adminBucket()

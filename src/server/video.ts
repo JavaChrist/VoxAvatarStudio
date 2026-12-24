@@ -3,7 +3,7 @@ import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream as WebReadableStream } from "node:stream/web";
 import { ApiError } from "@fal-ai/client";
-import { outfitPose, type Appearance } from "@/features/projects/appearance";
+import { appearanceCharacter, outfitPose, type Appearance } from "@/features/projects/appearance";
 import { KLING_PROMPT_MAX, klingAvatarPrompt, readAnimationPrompt } from "@/features/projects/animation";
 import type { Project, VideoFormat } from "@/features/projects/schema";
 import {
@@ -15,6 +15,7 @@ import {
   isAvatarStalled,
   type AvatarVideo,
   type FalOutput,
+  avatarAppearance,
 } from "@/features/projects/video";
 import { contentDisposition, videoFileName } from "./file-name";
 import { adminBucket } from "./firebase-admin";
@@ -112,7 +113,11 @@ export async function startAvatar(
   if (!appearance) throw new AvatarGenerationError("appearance_missing", "aucune tenue choisie");
   const instructions = readAnimationPrompt(project.animationPrompt);
   if (instructions === null) throw new AvatarGenerationError("prompt_invalid", "instruction trop longue");
-  const prompt = klingAvatarPrompt(instructions, { pose: appearance.pose, framing: outfitPose(appearance)?.framing });
+  const prompt = klingAvatarPrompt(instructions, {
+    pose: appearance.pose,
+    framing: outfitPose(appearance)?.framing,
+    character: appearanceCharacter(appearance),
+  });
   if (prompt && prompt.length > KLING_PROMPT_MAX) throw new AvatarGenerationError("prompt_invalid", "instruction trop longue");
   const imagePath = referencePath(appearance, format);
   const framing = outfitPose(appearance)?.framing;
@@ -329,6 +334,6 @@ export function applyFalCall(video: AvatarVideo, call: FalCall): AvatarVideo | n
 /** Lien de lecture temporaire du MP4 (URL signée V4, gratuite). Le propriétaire doit avoir été vérifié par getProject. */
 export async function avatarUrl(video: AvatarVideo, topic: string): Promise<{ url: string; expiresAt: string } | null> {
   if (video.state !== "done" || !video.storagePath) return null;
-  const name = videoFileName(topic, video.format, "chris");
+  const name = videoFileName(topic, video.format, appearanceCharacter(avatarAppearance(video)));
   return signedReadUrl(video.storagePath, AVATAR_URL_TTL_SECONDS, "video/mp4", contentDisposition("inline", name));
 }

@@ -4,7 +4,15 @@ import { useState, useTransition } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { LoaderCircle, Plus, RefreshCw, UserRound } from "lucide-react";
-import { POSE_LABELS, outfitById, outfitPose, sameAppearance, type Appearance } from "@/features/projects/appearance";
+import {
+  CHARACTER_LABELS,
+  POSE_LABELS,
+  appearanceCharacter,
+  outfitById,
+  outfitPose,
+  sameAppearance,
+  type Appearance,
+} from "@/features/projects/appearance";
 import { OutfitDialog } from "@/features/projects/OutfitDialog";
 import { hasActiveAvatar, isAvatarOtherAppearance, type AvatarVideos } from "@/features/projects/video";
 import { useModal } from "@/ui/modal/ModalProvider";
@@ -14,7 +22,7 @@ const APPEARANCE_ERRORS: Record<string, string> = {
   pose_invalid: "Cette pose n'existe pas.",
   outfit_invalid: "Cette tenue n'existe plus. Recharge la page.",
   pose_unavailable: "Cette tenue n'existe pas dans cette pose.",
-  video_in_progress: "Une vidéo de Chris est en cours. Attends qu'elle soit terminée pour changer de tenue.",
+  video_in_progress: "Une vidéo est en cours. Attends qu'elle soit terminée pour changer de personnage ou de tenue.",
   not_found: "Ce projet n'existe plus.",
   conflict: "Le projet a été modifié ailleurs. Recharge la page puis choisis à nouveau la tenue.",
 };
@@ -25,14 +33,14 @@ const card =
 interface Props {
   projectId: string;
   updatedAt: string;
-  /** Tenue et pose du projet ; null : projet neuf, la carte est vide. */
+  /** Personnage, tenue et pose du projet ; null : projet neuf, la carte est vide. */
   appearance: Appearance | null;
   avatars: AvatarVideos;
 }
 
 /**
- * Tenue et pose de Chris pour ce projet : une seule carte, qui ouvre le choix.
- * Gratuit, mais une vidéo de Chris faite avec une autre apparence est à refaire.
+ * Personnage, tenue et pose pour ce projet : une seule carte, qui ouvre le choix.
+ * Gratuit, mais une vidéo faite avec une autre apparence est à refaire.
  */
 export function CharacterPanel({ projectId, updatedAt, appearance, avatars }: Props) {
   const router = useRouter();
@@ -47,19 +55,19 @@ export function CharacterPanel({ projectId, updatedAt, appearance, avatars }: Pr
   /** Applique le choix fait dans la fenêtre. Vrai : la fenêtre peut se fermer. */
   const choose = async (next: Appearance) => {
     if (appearance && sameAppearance(next, appearance)) return true;
-    // Les vidéos de Chris déjà faites avec l'apparence actuelle deviendront périmées.
+    // Les vidéos déjà faites avec l'apparence actuelle deviendront périmées.
     const affected = appearance
       ? Object.values(avatars).filter((video) => video.state === "done" && !isAvatarOtherAppearance(video, appearance))
       : [];
     if (affected.length > 0) {
       const name = outfitById(next.outfit)?.name ?? next.outfit;
       const ok = await modal.confirm({
-        title: `Passer à « ${name} », ${POSE_LABELS[next.pose].toLowerCase()} ?`,
+        title: `Passer à ${CHARACTER_LABELS[appearanceCharacter(next)]}, « ${name} », ${POSE_LABELS[next.pose].toLowerCase()} ?`,
         body: [
           affected.length > 1
-            ? `Les ${affected.length} vidéos de Chris de ce projet ont été faites avec l'apparence actuelle : elles deviendront périmées.`
-            : "La vidéo de Chris de ce projet a été faite avec l'apparence actuelle : elle deviendra périmée.",
-          "Pour le montage, il faudra regénérer Chris avec Kling, un appel facturé sur ton compte fal.",
+            ? `Les ${affected.length} vidéos de ce projet ont été faites avec l'apparence actuelle : elles deviendront périmées.`
+            : "La vidéo de ce projet a été faite avec l'apparence actuelle : elle deviendra périmée.",
+          "Pour le montage, il faudra regénérer la vidéo avec Kling, un appel facturé sur ton compte fal.",
           "Tu peux revenir à l'apparence actuelle plus tard : les vidéos redeviendront utilisables.",
         ].join(" "),
         confirmLabel: "Changer",
@@ -98,6 +106,7 @@ export function CharacterPanel({ projectId, updatedAt, appearance, avatars }: Pr
     }
   };
 
+  const character = appearance ? CHARACTER_LABELS[appearanceCharacter(appearance)] : null;
   const name = appearance ? (outfitById(appearance.outfit)?.name ?? appearance.outfit) : null;
   const thumbnail = appearance ? outfitPose(appearance)?.thumbnail : undefined;
   // Pas désactivée pendant l'enregistrement : elle doit pouvoir reprendre le focus à la fermeture de la fenêtre.
@@ -113,7 +122,7 @@ export function CharacterPanel({ projectId, updatedAt, appearance, avatars }: Pr
       </h2>
 
       {busy && (
-        <p className="text-sm text-accent-soft">Une vidéo de Chris est en cours : la tenue pourra changer une fois terminée.</p>
+        <p className="text-sm text-accent-soft">Une vidéo est en cours : le personnage et la tenue pourront changer une fois terminée.</p>
       )}
 
       {appearance ? (
@@ -127,8 +136,10 @@ export function CharacterPanel({ projectId, updatedAt, appearance, avatars }: Pr
             )}
           </span>
           <span className="flex min-w-0 flex-1 flex-col justify-center gap-1 px-4">
-            <span className="text-sm font-medium break-words">{name}</span>
-            <span className="text-xs text-muted">{POSE_LABELS[appearance.pose]}</span>
+            <span className="text-sm font-medium break-words">{character}</span>
+            <span className="text-xs break-words text-muted">
+              {name} · {POSE_LABELS[appearance.pose]}
+            </span>
             {!busy && (
               <span className="mt-3 inline-flex items-center gap-1.5 text-sm text-accent-soft">
                 <RefreshCw className="size-4" aria-hidden />
@@ -149,13 +160,13 @@ export function CharacterPanel({ projectId, updatedAt, appearance, avatars }: Pr
           ) : (
             <Plus className="size-6 text-accent" aria-hidden />
           )}
-          <span className="text-sm font-medium">Choisir une tenue</span>
-          <span className="text-xs text-muted">Aucune tenue choisie pour ce projet.</span>
+          <span className="text-sm font-medium">Choisir un personnage</span>
+          <span className="text-xs text-muted">Chris ou Inès, puis sa tenue.</span>
         </button>
       )}
 
       <p className="text-xs text-quiet">
-        Choisir ou changer de tenue est gratuit. Une vidéo de Chris faite avec une autre tenue ou une autre pose est à regénérer avant le montage (Kling, payant).
+        Changer de personnage ou de tenue est gratuit. Une vidéo faite avec une autre apparence est à regénérer avant le montage (Kling, payant).
       </p>
 
       {open && <OutfitDialog current={appearance} saving={saving} onPick={choose} onClose={() => setOpen(false)} />}

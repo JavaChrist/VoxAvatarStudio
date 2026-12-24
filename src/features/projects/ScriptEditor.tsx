@@ -520,7 +520,7 @@ export function ScriptEditor({
                 onChange={(event) => updateScene(index, { spokenText: event.target.value })}
                 maxLength={SCRIPT_LIMITS.spokenMax}
                 disabled={disabled}
-                placeholder="Ce que Chris dit face caméra"
+                placeholder="Texte dit face caméra"
                 aria-invalid={Boolean(error)}
                 className={textareaClass}
               />
@@ -590,8 +590,8 @@ export function ScriptEditor({
       </div>
 
       <p className="text-xs text-quiet">
-        Plan automatique : l&apos;image de la scène, si elle en a une, s&apos;affiche en carte au-dessus de Chris. Changer un plan ou une
-        idée visuelle ne refait ni la voix ni la vidéo de Chris : enregistre, puis relance le montage.
+        Plan automatique : l&apos;image de la scène, si elle en a une, s&apos;affiche en carte au-dessus du personnage. Changer un plan ou une
+        idée visuelle ne refait ni la voix ni la vidéo du personnage : enregistre, puis relance le montage.
       </p>
 
       <p className="text-xs text-quiet">

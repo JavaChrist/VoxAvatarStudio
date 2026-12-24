@@ -36,6 +36,7 @@ saved `cutout.png` without cutting anything out again.
 A project uses one outfit and one pose; a Chris video made with another one must be generated again.
 
 ## Voice
+Always addresses viewers with "vous", never "tu".
 ElevenLabs library voice. Its ID is read from `ELEVENLABS_VOICE_ID` (in `.env.local`, not versioned). Model `eleven_multilingual_v2`, French.
 
 ## Known behaviour (tests of 2026-11-22)

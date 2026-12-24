@@ -6,7 +6,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "VoxAvatar Studio",
     short_name: "VoxAvatar",
-    description: "Vidéos courtes présentées par Chris, du script à l'export MP4.",
+    description: "Vidéos courtes présentées par Chris ou Inès, du script à l'export MP4.",
     lang: "fr",
     start_url: "/",
     display: "standalone",

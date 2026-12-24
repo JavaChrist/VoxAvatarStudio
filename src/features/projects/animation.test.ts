@@ -25,6 +25,15 @@ describe("instructions d'animation", () => {
     assert.equal(gestureForPrompt(""), "");
   });
 
+  it("reprend un préréglage de Chris avec le prénom et l'apparence d'Inès", () => {
+    const prompt = klingAvatarPrompt(animationPresetText("welcome", "chris"), { pose: "standing", framing: "full", character: "ines" }) ?? "";
+    assert.match(prompt, /^Inès accueille/);
+    assert.match(prompt, /cheveux bouclés/);
+    assert.doesNotMatch(prompt, /Chris|barbe/);
+    assert.equal(gestureForPrompt(animationPresetText("left", "ines")), "left");
+    assert.match(klingAvatarPrompt("Un clin d'œil.", { character: "ines" }) ?? "", /^Un clin d'œil\./);
+  });
+
   it("refuse un texte trop long et marque la vidéo périmée si l'instruction change", () => {
     assert.equal(readAnimationPrompt("x".repeat(ANIMATION_PROMPT_MAX + 1)), null);
     assert.equal(sameAnimationPrompt(undefined, ""), true);

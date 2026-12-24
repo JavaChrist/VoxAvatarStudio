@@ -43,9 +43,9 @@ const RENDER_ERRORS: Record<string, string> = {
   ...SPEND_MESSAGES,
   not_configured: "Le jeton GitHub du rendu n'est pas configuré sur le serveur (GITHUB_RENDER_TOKEN).",
   format_invalid: "Ce format n'est pas prévu pour ce projet.",
-  avatar_missing: "La vidéo de Chris de ce format n'est pas encore prête.",
-  avatar_stale: "La vidéo de Chris ne correspond plus à la voix. Relance-la avant le montage.",
-  voice_stale: "La voix ne correspond plus au script. Régénère la voix, puis la vidéo.",
+  avatar_missing: "La vidéo du personnage de ce format n'est pas encore prête.",
+  avatar_stale: "La vidéo du personnage ne correspond plus à la voix. Relance-la avant le montage.",
+  voice_stale: "La voix ne correspond plus au script ou au personnage. Régénère la voix, puis la vidéo.",
   too_long: "La vidéo dépasse la durée maximale du montage (120 s).",
   in_progress: "Une génération ou un rendu est déjà en cours pour ce projet. Patiente quelques secondes.",
   already_running: "Un rendu est déjà en cours pour ce format.",
@@ -221,7 +221,7 @@ export function RenderPanel({ projectId, formats, voice, appearance, animationPr
   const removeRender = async (render: ProjectRender) => {
     const ok = await modal.destructive({
       title: "Supprimer ce rendu ?",
-      body: "Ce fichier sera supprimé. La vidéo de Chris sur fond vert, la voix et les autres rendus restent.",
+      body: "Ce fichier sera supprimé. La vidéo du personnage sur fond vert, la voix et les autres rendus restent.",
       confirmLabel: "Supprimer le rendu",
       cancelLabel: "Annuler",
     });
@@ -327,7 +327,7 @@ export function RenderPanel({ projectId, formats, voice, appearance, animationPr
       <section className="mt-10 rounded-lg border border-line px-6 py-8 text-center">
         <Film className="mx-auto size-6 text-quiet" aria-hidden />
         <p className="mt-3 text-sm font-medium">Montage</p>
-        <p className="mx-auto mt-2 max-w-sm text-sm text-muted">Le montage sera disponible une fois une vidéo de Chris prête.</p>
+        <p className="mx-auto mt-2 max-w-sm text-sm text-muted">Le montage sera disponible une fois une vidéo du personnage prête.</p>
       </section>
     );
   }
@@ -351,7 +351,7 @@ export function RenderPanel({ projectId, formats, voice, appearance, animationPr
       />
 
       {backdrop === "transparent" ? (
-        <p className="text-xs text-quiet">Chris seul, sans titre ni sous-titres. Le damier du lecteur n&apos;est pas dans le fichier.</p>
+        <p className="text-xs text-quiet">Personnage seul, sans titre ni sous-titres. Le damier du lecteur n&apos;est pas dans le fichier.</p>
       ) : (
         <div className="flex flex-wrap gap-4 text-sm">
           <label className="flex items-center gap-2">
@@ -567,7 +567,7 @@ function BackgroundPicker({
         </div>
       ) : null}
       {mode === "transparent" ? (
-        <p className="text-xs text-quiet">WebM avec fond transparent, voix synchronisée, Chris tel que filmé. Sans décor, titre, sous-titres ni signature.</p>
+        <p className="text-xs text-quiet">WebM avec fond transparent, voix synchronisée, personnage tel que filmé. Sans décor, titre, sous-titres ni signature.</p>
       ) : null}
       {mode === "decor" ? (
       <>
@@ -597,7 +597,7 @@ function BackgroundPicker({
         {manage}
       </div>
       <p id="render-background-hint" className="text-xs text-quiet">
-        Image derrière Chris détouré, recadrée pour remplir l&apos;écran, pour les prochains montages. Sans image, le dégradé actuel est conservé.
+        Image derrière le personnage détouré, recadrée pour remplir l&apos;écran, pour les prochains montages. Sans image, le dégradé actuel est conservé.
       </p>
       </>
       ) : null}
@@ -631,7 +631,7 @@ function MusicPicker({
   if (music.length === 0) {
     return (
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted">
-        <span>Musique : aucune. Importe une piste pour la jouer sous la voix de Chris.</span>
+        <span>Musique : aucune. Importe une piste pour la jouer sous la voix du personnage.</span>
         {manage}
       </div>
     );
@@ -760,7 +760,7 @@ function RenderStatus({ render, ready, stalled, stale }: { render: ProjectRender
   if (!render) {
     return (
       <span className="text-xs text-muted tabular-nums">
-        {ready ? `Pas encore monté · environ ${RENDER_ESTIMATED_MINUTES} min de rendu` : "En attente de la vidéo de Chris pour ce format"}
+        {ready ? `Pas encore monté · environ ${RENDER_ESTIMATED_MINUTES} min de rendu` : "En attente de la vidéo du personnage pour ce format"}
       </span>
     );
   }
@@ -792,7 +792,7 @@ function RenderStatus({ render, ready, stalled, stale }: { render: ProjectRender
   return (
     <span className={`inline-flex flex-wrap items-center gap-x-1.5 text-xs tabular-nums ${stale ? "text-danger" : "text-ready"}`} aria-live="polite">
       {stale ? <AlertTriangle className="size-3.5" aria-hidden /> : <Check className="size-3.5" aria-hidden />}
-      {stale ? "Périmé : la vidéo de Chris a changé" : "Vidéo finale prête"}
+      {stale ? "Périmé : la vidéo du personnage a changé" : "Vidéo finale prête"}
       <span className="text-quiet">
         {render.backgroundName && ` · fond « ${render.backgroundName} »`}
         {render.musicName && ` · musique « ${render.musicName} »${render.musicVolume ? ` (${render.musicVolume} %)` : ""}`}

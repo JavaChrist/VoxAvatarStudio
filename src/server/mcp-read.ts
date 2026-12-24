@@ -161,6 +161,6 @@ export async function toolListOutfits(): Promise<ToolJson> {
   return json({
     default: DEFAULT_APPEARANCE,
     poses: POSES,
-    outfits: OUTFITS.map((outfit) => ({ id: outfit.id, name: outfit.name, poses: Object.keys(outfit.poses) })),
+    outfits: OUTFITS.map((outfit) => ({ id: outfit.id, character: outfit.character, name: outfit.name, poses: Object.keys(outfit.poses) })),
   });
 }

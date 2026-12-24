@@ -89,7 +89,7 @@ export function BackgroundLibrary({ initial }: { initial: BackgroundView[] }) {
         <div>
           <h1 className="text-4xl font-normal tracking-[-0.04em] md:text-5xl">Fonds</h1>
           <p className="mt-2 max-w-xl text-sm text-muted">
-            Image posée derrière Chris détouré, à la place du dégradé. PNG, JPEG ou WebP, 4 Mo au plus. Format vertical
+            Image posée derrière le personnage détouré, à la place du dégradé. PNG, JPEG ou WebP, 4 Mo au plus. Format vertical
             conseillé (1080 × 1920). Tu la choisis au moment du montage.
           </p>
         </div>
@@ -105,7 +105,7 @@ export function BackgroundLibrary({ initial }: { initial: BackgroundView[] }) {
           <Images className="size-6 text-quiet" aria-hidden />
           <p className="text-sm font-medium">Aucun fond pour l&apos;instant</p>
           <p className="max-w-sm text-sm text-muted">
-            Importe une image une fois, puis réutilise-la derrière Chris dans chaque vidéo. Sans fond, le dégradé par
+            Importe une image une fois, puis réutilise-la derrière le personnage dans chaque vidéo. Sans fond, le dégradé par
             défaut est utilisé.
           </p>
         </section>

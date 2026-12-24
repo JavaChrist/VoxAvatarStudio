@@ -1,5 +1,6 @@
 import "server-only";
-import { requireEnv } from "../env";
+import type { CharacterId } from "@/features/projects/appearance";
+import { VOICE_ID_KEYS, requireEnv } from "../env";
 
 const API = "https://api.elevenlabs.io/v1";
 
@@ -10,4 +11,4 @@ export function elevenLabsFetch(path: string, init: RequestInit = {}): Promise<R
   return fetch(`${API}${path}`, { ...init, headers });
 }
 
-export const voiceId = () => requireEnv("ELEVENLABS_VOICE_ID");
+export const voiceId = (character: CharacterId) => requireEnv(VOICE_ID_KEYS[character]);

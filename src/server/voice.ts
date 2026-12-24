@@ -1,7 +1,8 @@
 import "server-only";
+import type { CharacterId } from "@/features/projects/appearance";
 import type { Project } from "@/features/projects/schema";
 import type { Script } from "@/features/projects/script";
-import { SCENE_SEPARATOR, textHash, voiceText, type SceneTiming, type Voice } from "@/features/projects/voice";
+import { SCENE_SEPARATOR, textHash, voiceCharacter, voiceText, type SceneTiming, type Voice } from "@/features/projects/voice";
 import { adminBucket } from "./firebase-admin";
 import { elevenLabsFetch, voiceId } from "./providers/elevenlabs";
 
@@ -58,10 +59,10 @@ const isAlignment = (value: unknown): value is Alignment => {
 };
 
 /** Un appel facturé à ElevenLabs ; renvoie le MP3 et l'alignement sur le texte d'origine. */
-async function requestSpeech(text: string): Promise<{ audio: Buffer; alignment: Alignment }> {
+async function requestSpeech(text: string, character: CharacterId): Promise<{ audio: Buffer; alignment: Alignment }> {
   let response: Response;
   try {
-    response = await elevenLabsFetch(`/text-to-speech/${encodeURIComponent(voiceId())}/with-timestamps?output_format=${OUTPUT_FORMAT}`, {
+    response = await elevenLabsFetch(`/text-to-speech/${encodeURIComponent(voiceId(character))}/with-timestamps?output_format=${OUTPUT_FORMAT}`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify({
@@ -157,8 +158,9 @@ export async function generateVoice(
     throw new VoiceGenerationError("text_too_long", `${text.length} caractères`);
   }
 
+  const character = voiceCharacter(project.appearance);
   hooks?.onBilledAttempt?.();
-  const { audio, alignment } = await requestSpeech(text);
+  const { audio, alignment } = await requestSpeech(text, character);
   const durationSeconds = round(Math.max(...alignment.character_end_times_seconds));
   console.info("[voice] usage", { model: VOICE_MODEL, characters: text.length, seconds: durationSeconds, bytes: audio.length });
 
@@ -183,6 +185,7 @@ export async function generateVoice(
     model: VOICE_MODEL,
     scenes: sceneTimings(script, alignment, durationSeconds),
     scriptHash: textHash(text),
+    character,
     generatedAt: new Date().toISOString(),
   };
 }

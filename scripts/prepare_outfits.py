@@ -1,6 +1,7 @@
-"""Build every reference image of Chris, one per outfit, pose and output format, on pure green.
+"""Build every reference image of a character (Chris or Inès), one per outfit, pose and output format, on pure green.
 
-Sources live in Personnage/Tenues/<outfit name>/, one image per pose:
+Sources live in Personnage/Tenues/<outfit name>/ for Chris and Personnage/Inès/Tenues/<outfit name>/ for Inès,
+one image per pose:
   debout.png  standing, full body, facing the viewer (framing of the grey T-shirt one)
   assis.png   seated behind a desk, desk across the bottom (framing of the "portrait 3D au bureau" ones)
 The folder name is the name shown in the app. A missing pose image just means that pose is not offered.
@@ -8,16 +9,17 @@ An optional retouches.json fixes what the cut got wrong, as polygons in source p
 {"standing": {"keep": [[[x, y], ...]], "clear": [[[x, y], ...]]}}: "keep" restores the source inside the
 polygon (a grey reflective stripe taken for backdrop), "clear" removes the backdrop colour left inside it.
 
-Chris is cut out locally with rembg and never redrawn, so his identity stays as in the source.
+Characters are cut out locally with rembg and never redrawn, so their identity stays as in the source.
 If Windows application control blocks rembg (numba DLL), cutout_plain.py does the cut with the same model.
 Kling AI Avatar keeps the input image's aspect ratio, so each format gets its own image.
 
-Usage: python scripts/prepare_outfits.py              (needs python -m pip install "rembg[cpu]")
+Usage: add --character ines for Inès (Chris by default).
+       python scripts/prepare_outfits.py              (needs python -m pip install "rembg[cpu]")
        python scripts/prepare_outfits.py --missing    (only builds the outfits and poses not built yet)
        python scripts/prepare_outfits.py --recompose  (also recomposes the standing images from their cutout.png)
-Output: characters/chris/tenues/<id>/<pose>/chris-<format>.png, chris-full-<format>.png when standing (+ cutout.png),
-        public/characters/chris/<id>-<pose>.webp (thumbnail for the app),
-        characters/chris/tenues.json (catalog read by the app and the upload script)
+Output, with <c> the character: characters/<c>/tenues/<id>/<pose>/<c>-<format>.png, <c>-full-<format>.png when standing (+ cutout.png),
+        public/characters/<c>/<id>-<pose>.webp (thumbnail for the app),
+        characters/<c>/tenues.json (catalog read by the app and the upload script)
 """
 
 import argparse
@@ -30,11 +32,25 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageOps
 
 ROOT = Path(__file__).resolve().parent.parent
-SOURCES = ROOT / "Personnage" / "Tenues"
-OUT = ROOT / "characters" / "chris" / "tenues"
-THUMBS = ROOT / "public" / "characters" / "chris"
-CATALOG = ROOT / "characters" / "chris" / "tenues.json"
-DEFAULT_OUTFIT = "t-shirt-gris"
+# Outfit ids must stay unique across characters: a project only stores the outfit id.
+CHARACTERS = {
+    "chris": {"sources": ROOT / "Personnage" / "Tenues", "default_outfit": "t-shirt-gris"},
+    "ines": {"sources": ROOT / "Personnage" / "Inès" / "Tenues", "default_outfit": "tailleur-noir-et-orange"},
+}
+
+
+def select_character(character: str) -> None:
+    """Points the paths below at one character."""
+    global CHARACTER, SOURCES, OUT, THUMBS, CATALOG, DEFAULT_OUTFIT
+    CHARACTER = character
+    SOURCES = CHARACTERS[character]["sources"]
+    DEFAULT_OUTFIT = CHARACTERS[character]["default_outfit"]
+    OUT = ROOT / "characters" / character / "tenues"
+    THUMBS = ROOT / "public" / "characters" / character
+    CATALOG = ROOT / "characters" / character / "tenues.json"
+
+
+select_character("chris")
 GREEN = (0, 255, 0)
 POSE_FILES = {"standing": "debout.png", "seated": "assis.png"}
 THUMB_HEIGHT = 320
@@ -119,7 +135,7 @@ def standing(cutout: Image.Image, out: Path) -> dict[str, str]:
         resized = body.resize((round(body.width * scale), round(body.height * scale)), Image.LANCZOS)
         canvas = Image.new("RGB", (cw, ch), GREEN)
         canvas.paste(resized, ((cw - resized.width) // 2, ch - round(ch * BOTTOM_MARGIN) - resized.height), resized)
-        refs[fmt] = save(canvas, out, fmt, "chris-full")
+        refs[fmt] = save(canvas, out, fmt, f"{CHARACTER}-full")
     return refs
 
 
@@ -154,11 +170,11 @@ def seated(source: Image.Image, cutout: Image.Image, out: Path) -> dict[str, str
             canvas.paste(tile, (x + offset, y + band_top))
 
         canvas.paste(body, (x, y), body)
-        refs[fmt] = save(canvas, out, fmt)
+        refs[fmt] = save(canvas, out, fmt, CHARACTER)
     return refs
 
 
-def save(canvas: Image.Image, out: Path, fmt: str, name: str = "chris") -> str:
+def save(canvas: Image.Image, out: Path, fmt: str, name: str) -> str:
     path = out / f"{name}-{fmt.replace(':', 'x')}.png"
     canvas.save(path)
     print(f"  {rel(path)}")
@@ -175,7 +191,7 @@ def thumbnail(cutout: Image.Image, path: Path) -> str:
 
 
 def load_cutter():
-    """Function that turns a source image into a transparent cut-out of Chris."""
+    """Function that turns a source image into a transparent cut-out of the character."""
     try:
         from rembg import new_session, remove
     except ImportError as error:
@@ -201,10 +217,12 @@ def built(outfit_id: str, pose: str) -> dict | None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Build the reference images of Chris.")
+    parser = argparse.ArgumentParser(description="Build the reference images of a character.")
+    parser.add_argument("--character", choices=sorted(CHARACTERS), default="chris")
     parser.add_argument("--missing", action="store_true", help="keep the images already built")
     parser.add_argument("--recompose", action="store_true", help="rebuild the standing images from their saved cutouts")
     args = parser.parse_args()
+    select_character(args.character)
     cutter = None
     THUMBS.mkdir(parents=True, exist_ok=True)
     outfits = []

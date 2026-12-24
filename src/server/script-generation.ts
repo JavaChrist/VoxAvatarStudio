@@ -1,15 +1,17 @@
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
+import type { CharacterId } from "@/features/projects/appearance";
 import type { Project } from "@/features/projects/schema";
 import { durationFit, toScene, totals, type Scene, type Script } from "@/features/projects/script";
 import {
-  SYSTEM_PROMPT,
   buildAdjustPrompt,
   buildScriptUserPrompt,
   parseScriptMode,
+  systemPrompt,
   targetSecondsOfDuration,
   type ScriptMode,
 } from "@/features/projects/script-prompt";
+import { voiceCharacter } from "@/features/projects/voice";
 import { SCRIPT_MODEL, anthropic } from "./providers/anthropic";
 
 // Génération du script par Claude (API Messages, sorties structurées).
@@ -44,7 +46,7 @@ const SCRIPT_SCHEMA = {
       items: {
         type: "object",
         properties: {
-          spokenText: { type: "string", description: "Texte exact que Chris prononce face caméra." },
+          spokenText: { type: "string", description: "Texte exact prononcé face caméra, au vouvoiement." },
           visualIntent: { type: "string", description: "Sujet de l'illustration de la scène." },
         },
         required: ["spokenText", "visualIntent"],
@@ -85,6 +87,7 @@ type Effort = "low" | "medium";
 
 /** Un appel facturé à Claude, avec sortie structurée ; renvoie les scènes calculées côté serveur et le modèle utilisé. */
 async function requestScript(
+  character: CharacterId,
   user: string,
   effort: Effort,
   timeoutMs: number,
@@ -100,7 +103,7 @@ async function requestScript(
         betas: ["server-side-fallback-2026-07-01"],
         fallbacks: "default",
         output_config: { effort, format: { type: "json_schema", schema: SCRIPT_SCHEMA } },
-        system: SYSTEM_PROMPT,
+        system: systemPrompt(character),
         messages: [{ role: "user", content: user }],
       },
       { timeout: timeoutMs, maxRetries },
@@ -162,7 +165,13 @@ export async function generateScript(project: Project, hooks?: GenerateScriptOpt
   const targetSeconds = targetSecondsOf(project);
   // 2 essais de 55 s au plus : reste sous la limite de la route (maxDuration 120 s).
   hooks?.onBilledAttempt?.();
-  const result = await requestScript(buildScriptUserPrompt(project, targetSeconds, mode, sourceText), "medium", 55_000, 1);
+  const result = await requestScript(
+    voiceCharacter(project.appearance),
+    buildScriptUserPrompt(project, targetSeconds, mode, sourceText),
+    "medium",
+    55_000,
+    1,
+  );
   return {
     title: result.title,
     scenes: result.scenes,
@@ -199,7 +208,7 @@ export async function adjustScript(
     try {
       hooks?.onBilledAttempt?.();
       // 45 s sans nouvel essai automatique : 2 appels tiennent sous la limite de la route (120 s).
-      result = await requestScript(buildAdjustPrompt(project, best), "low", 45_000, 0);
+      result = await requestScript(voiceCharacter(project.appearance), buildAdjustPrompt(project, best), "low", 45_000, 0);
     } catch (error) {
       // Si un premier ajustement a déjà rapproché le script de la cible, on le garde plutôt que d'échouer.
       if (best !== script) break;

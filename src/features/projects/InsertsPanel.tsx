@@ -4,7 +4,7 @@ import { useRef, useState, type ChangeEvent } from "react";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, ImageIcon, ImagePlus, Images, Info, LoaderCircle, RefreshCw, Sparkles, Trash2 } from "lucide-react";
 import { SHOT_LABELS, shotNeedsImage, type Script } from "@/features/projects/script";
-import { isVoiceStale, type Voice } from "@/features/projects/voice";
+import { isVoiceTextStale, type Voice } from "@/features/projects/voice";
 import { buttonSecondary } from "@/ui/buttons";
 import { useModal } from "@/ui/modal/ModalProvider";
 import { checkInsertFile, fetchInserts, generateInsert, insertErrorMessage, removeInsert, uploadInsert } from "./inserts-api";
@@ -58,7 +58,7 @@ export function InsertsPanel({ projectId, script, voice, initialInserts }: Props
   const byScene = new Map((inserts ?? []).map((insert) => [insert.scene, insert]));
   // Images posées sur des scènes qui n'existent plus (script raccourci) : ignorées au rendu, on propose de les retirer.
   const orphans = (inserts ?? []).filter((insert) => insert.scene >= script.scenes.length);
-  const timings = voice && !isVoiceStale(voice, script) ? voice.scenes : null;
+  const timings = voice && !isVoiceTextStale(voice, script) ? voice.scenes : null;
   const locked = busyScene !== null;
 
   const handleError = async (title: string, error: string) => {
@@ -185,7 +185,7 @@ export function InsertsPanel({ projectId, script, voice, initialInserts }: Props
           Images
         </h2>
         <p className="mt-2 text-sm text-muted">
-          Une image par scène. Le plan de la scène, choisi dans le script, dit comment elle apparaît : en carte au-dessus de Chris, ou en
+          Une image par scène. Le plan de la scène, choisi dans le script, dit comment elle apparaît : en carte au-dessus du personnage, ou en
           grand à sa place. Ajoute un fichier (PNG, JPEG ou WebP, 10 Mo au plus) ou génère l&apos;image à partir d&apos;une description (
           {GENERATED_IMAGE_COST_LABEL} par image). Pour un gros plan, l&apos;image générée est au format de la vidéo ; une image d&apos;une
           autre forme est montrée entière sur un fond flou. Tout apparaît au prochain montage.
@@ -242,7 +242,7 @@ export function InsertsPanel({ projectId, script, voice, initialInserts }: Props
                 {!insert && inserts !== null && shotNeedsImage(scene.shot) && (
                   <p className="mt-1 flex items-start gap-1.5 text-xs text-accent-soft">
                     <ImagePlus className="mt-px size-3.5 shrink-0" aria-hidden />
-                    Image à ajouter : génère-la ou choisis un fichier. Sans elle, Chris reste en cadrage normal.
+                    Image à ajouter : génère-la ou choisis un fichier. Sans elle, le personnage reste en cadrage normal.
                   </p>
                 )}
                 {withoutImage && scene.shot && (

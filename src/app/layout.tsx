@@ -9,7 +9,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "VoxAvatar Studio",
-  description: "Vidéos courtes présentées par Chris, du script à l'export MP4.",
+  description: "Vidéos courtes présentées par Chris ou Inès, du script à l'export MP4.",
   icons: {
     icon: [
       { url: "/favicon.ico", sizes: "any" },

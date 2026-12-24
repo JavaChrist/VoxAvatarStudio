@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, Check, Clapperboard, Clock, LoaderCircle, RefreshCw, UserRound, Video } from "lucide-react";
 import { ANIMATION_GESTURES, ANIMATION_GESTURE_LABELS, ANIMATION_PROMPT_MAX, animationPresetText, gestureForPrompt, type AnimationGesture } from "@/features/projects/animation";
-import type { Appearance } from "@/features/projects/appearance";
+import { CHARACTER_LABELS, type Appearance } from "@/features/projects/appearance";
 import { formatDate } from "@/features/projects/ProjectStatusBadge";
 import type { VideoFormat } from "@/features/projects/schema";
 import type { Script } from "@/features/projects/script";
@@ -20,7 +20,7 @@ import {
   type AvatarVideo,
   type AvatarVideos,
 } from "@/features/projects/video";
-import { isVoiceStale, type Voice } from "@/features/projects/voice";
+import { isVoiceStale, voiceCharacter, type Voice } from "@/features/projects/voice";
 import { buttonPrimary, buttonSecondary } from "@/ui/buttons";
 import { inputClass } from "@/ui/fields";
 import { Select } from "@/ui/Select";
@@ -34,11 +34,11 @@ const VIDEO_ERRORS: Record<string, string> = {
   not_configured: "La clé fal.ai n'est pas configurée sur le serveur.",
   format_invalid: "Ce format n'est pas prévu pour ce projet.",
   voice_missing: "Ce projet n'a pas encore de voix. Génère-la d'abord.",
-  voice_stale: "La voix ne correspond plus au script. Régénère la voix avant la vidéo.",
-  appearance_missing: "Aucune tenue choisie. Choisis la tenue de Chris dans le panneau Personnage.",
+  voice_stale: "La voix ne correspond plus au script ou au personnage. Régénère la voix avant la vidéo.",
+  appearance_missing: "Aucune tenue choisie. Choisis un personnage et sa tenue dans le panneau Personnage.",
   in_progress: "Une génération est déjà en cours pour ce projet. Patiente quelques secondes.",
   already_running: "Une vidéo est déjà en cours pour ce format.",
-  reference_missing: "L'image de référence de Chris est introuvable dans Storage (npm run upload:character).",
+  reference_missing: "L'image de référence du personnage est introuvable dans Storage (npm run upload:character).",
   provider_busy: "fal.ai est saturé pour le moment. Réessaie dans une minute.",
   provider_error: "Le service fal.ai ne répond pas pour le moment. Réessaie dans un instant.",
   prompt_invalid: "L'instruction d'animation est trop longue.",
@@ -143,6 +143,8 @@ export function VideoPanel({ projectId, formats, script, voice, appearance, anim
     void poll();
   };
 
+  const speaker = CHARACTER_LABELS[voiceCharacter(appearance)];
+
   const start = async (format: VideoFormat) => {
     if (!voice) return;
     const current = avatars[format];
@@ -151,7 +153,7 @@ export function VideoPanel({ projectId, formats, script, voice, appearance, anim
     const ok = await modal.confirm({
       title: current ? `Relancer la vidéo ${format} ?` : `Générer la vidéo ${format} ?`,
       body: [
-        `Kling AI Avatar v2 Pro (fal.ai) anime Chris sur fond vert avec la voix de ${formatSeconds(voice.durationSeconds)}.`,
+        `Kling AI Avatar v2 Pro (fal.ai) anime ${speaker} sur fond vert avec la voix de ${formatSeconds(voice.durationSeconds)}.`,
         `Coût estimé : environ ${cost} (0,115 $ par seconde de vidéo, fin silencieuse comprise), un appel facturé sur ton compte fal.`,
         `Durée estimée : environ ${minutes} min. Tu peux quitter la page ou fermer l'application : la vidéo est récupérée automatiquement dès qu'elle est prête.`,
         current?.state === "done" ? "La vidéo actuelle de ce format sera remplacée." : "",
@@ -199,7 +201,7 @@ export function VideoPanel({ projectId, formats, script, voice, appearance, anim
     );
   }
 
-  const voiceStale = isVoiceStale(voice, script);
+  const voiceStale = isVoiceStale(voice, script, appearance);
 
   return (
     <section className="mt-10 flex flex-col gap-4" aria-busy={pending || starting !== null}>
@@ -211,14 +213,14 @@ export function VideoPanel({ projectId, formats, script, voice, appearance, anim
       {voiceStale && (
         <p className="flex items-center gap-2 rounded-lg border border-danger/60 px-4 py-3 text-sm text-danger">
           <AlertTriangle className="size-4 shrink-0" aria-hidden />
-          La voix ne correspond plus au script : régénère-la avant de lancer une vidéo.
+          La voix ne correspond plus au script ou au personnage : régénère-la avant de lancer une vidéo.
         </p>
       )}
 
       {!appearance && (
         <p className="flex items-center gap-2 rounded-lg border border-accent/60 px-4 py-3 text-sm text-accent-soft">
           <UserRound className="size-4 shrink-0" aria-hidden />
-          Choisis la tenue de Chris dans le panneau Personnage avant de générer une vidéo.
+          Choisis un personnage et sa tenue dans le panneau Personnage avant de générer une vidéo.
         </p>
       )}
 
@@ -231,7 +233,7 @@ export function VideoPanel({ projectId, formats, script, voice, appearance, anim
           onChange={(event) => {
             const next = event.target.value as AnimationGesture | "";
             setGesture(next);
-            if (next && next !== "custom") setInstructions(animationPresetText(next));
+            if (next && next !== "custom") setInstructions(animationPresetText(next, voiceCharacter(appearance)));
             if (!next) setInstructions("");
           }}
         >
@@ -247,7 +249,7 @@ export function VideoPanel({ projectId, formats, script, voice, appearance, anim
           maxLength={ANIMATION_PROMPT_MAX}
           disabled={pending || starting !== null}
           rows={3}
-          placeholder="Vide : Kling anime Chris comme aujourd'hui."
+          placeholder="Vide : Kling choisit une gestuelle naturelle."
           onChange={(event) => {
             const next = event.target.value;
             setInstructions(next);

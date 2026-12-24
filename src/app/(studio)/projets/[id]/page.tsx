@@ -126,14 +126,15 @@ export default async function ProjectPage({ params }: Props) {
         hasScript={!!project.script}
       />
 
+      {/* Avant le script : le personnage décide du texte, de la voix et des images. */}
+      <CharacterPanel projectId={project.id} updatedAt={project.updatedAt} appearance={project.appearance} avatars={project.avatars} />
       <ScriptEditor
         projectId={project.id}
         updatedAt={project.updatedAt}
         initialScript={project.script}
         targetSeconds={project.script?.targetSeconds ?? targetSecondsOfDuration(project.duration)}
       />
-      <VoicePanel projectId={project.id} script={project.script} initialVoice={project.voice} />
-      <CharacterPanel projectId={project.id} updatedAt={project.updatedAt} appearance={project.appearance} avatars={project.avatars} />
+      <VoicePanel projectId={project.id} script={project.script} initialVoice={project.voice} appearance={project.appearance} />
       <VideoPanel projectId={project.id} formats={project.formats} script={project.script} voice={project.voice} appearance={project.appearance} animationPrompt={project.animationPrompt} initialAvatars={project.avatars} />
       <InsertsPanel projectId={project.id} script={project.script} voice={project.voice} initialInserts={inserts} />
       <RenderPanel projectId={project.id} formats={project.formats} voice={project.voice} appearance={project.appearance} animationPrompt={project.animationPrompt} avatars={project.avatars} initialRenders={project.renders} initialTransparent={project.transparentRenders} initialLibrary={project.renderLibrary} showTitle={project.showTitle} showCaptions={project.showCaptions} signatures={signatures} backgrounds={backgrounds} music={music} initialOverride={initialOverride} />

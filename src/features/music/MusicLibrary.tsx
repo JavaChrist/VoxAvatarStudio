@@ -97,7 +97,7 @@ export function MusicLibrary({ initial }: { initial: MusicView[] }) {
         <div>
           <h1 className="text-4xl font-normal tracking-[-0.04em] md:text-5xl">Musiques</h1>
           <p className="mt-2 max-w-xl text-sm text-muted">
-            Musique de fond jouée en boucle sous la voix de Chris, plus forte sur la signature de fin. MP3, M4A ou WAV,
+            Musique de fond jouée en boucle sous la voix du personnage, plus forte sur la signature de fin. MP3, M4A ou WAV,
             20 Mo au plus. Tu la choisis au moment du montage, avec son volume.
           </p>
         </div>
@@ -113,7 +113,7 @@ export function MusicLibrary({ initial }: { initial: MusicView[] }) {
           <MusicIcon className="size-6 text-quiet" aria-hidden />
           <p className="text-sm font-medium">Aucune musique pour l&apos;instant</p>
           <p className="max-w-sm text-sm text-muted">
-            Importe une piste une fois, puis réutilise-la sous la voix de Chris dans chaque vidéo. Utilise uniquement des
+            Importe une piste une fois, puis réutilise-la sous la voix du personnage dans chaque vidéo. Utilise uniquement des
             musiques libres de droits ou dont tu as la licence.
           </p>
         </section>

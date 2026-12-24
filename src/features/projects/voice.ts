@@ -1,4 +1,5 @@
 // Voix off d'un projet. Partagé entre le serveur et le navigateur : aucun secret ici.
+import { appearanceCharacter, type Appearance, type CharacterId } from "./appearance.ts";
 import type { Script } from "./script";
 
 /** Début et fin d'une scène dans l'audio, en secondes. */
@@ -20,6 +21,8 @@ export interface Voice {
   scenes: SceneTiming[];
   /** Empreinte du texte parlé au moment de la génération : si le script change, la voix est périmée. */
   scriptHash: string;
+  /** Personnage qui parle ; absent sur les voix d'avant Inès : Chris. */
+  character?: CharacterId;
   generatedAt: string;
 }
 
@@ -41,5 +44,16 @@ export function textHash(text: string): string {
   return (hash >>> 0).toString(16).padStart(8, "0");
 }
 
+/** Personnage dont la voix est à utiliser. Aucune tenue choisie : Chris. */
+export const voiceCharacter = (appearance: Appearance | null): CharacterId => (appearance ? appearanceCharacter(appearance) : "chris");
+
+/** Vrai si la voix est celle d'un autre personnage que celui du projet. */
+export const isVoiceOtherCharacter = (voice: Voice, appearance: Appearance | null) =>
+  (voice.character ?? "chris") !== voiceCharacter(appearance);
+
+/** Vrai si la voix est à refaire : le texte parlé ou le personnage a changé. */
+export const isVoiceStale = (voice: Voice, script: Script | null, appearance: Appearance | null) =>
+  isVoiceTextStale(voice, script) || isVoiceOtherCharacter(voice, appearance);
+
 /** Vrai si la voix ne correspond plus au texte parlé actuel du script. */
-export const isVoiceStale = (voice: Voice, script: Script | null) => !script || voice.scriptHash !== textHash(voiceText(script));
+export const isVoiceTextStale = (voice: Voice, script: Script | null) => !script || voice.scriptHash !== textHash(voiceText(script));

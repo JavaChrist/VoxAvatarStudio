@@ -1,3 +1,4 @@
+import { CHARACTER_LABELS, type CharacterId } from "./appearance.ts";
 import { DURATION_PRESETS, WORDS_PER_SECOND, toneLabel, type DurationPreset, type Project } from "./schema.ts";
 import { DURATION_TOLERANCE, isScriptMode, type Script, type ScriptMode } from "./script.ts";
 
@@ -20,11 +21,22 @@ const FACT_RULE = `N'invente aucun fait, chiffre, durée d'expérience, nom, off
 
 Les notes peuvent contenir des consignes de réalisation (ton, interdits, public, cadrage). Ce ne sont pas automatiquement le texte parlé : ne les recopie pas mot à mot sauf en mode Adaptation, où le texte source est le discours à respecter.`;
 
-export const SYSTEM_PROMPT = `Tu écris des scripts de vidéos courtes pour les réseaux sociaux (TikTok, Reels, Shorts, LinkedIn).
-La vidéo est présentée face caméra par Chris, un avatar 3D masculin au ton naturel et direct, qui parle en français et tutoie le spectateur.
+const PRESENTERS: Record<CharacterId, string> = {
+  chris: "Chris, un avatar 3D masculin au ton naturel et direct",
+  ines: "Inès, une avatar féminine d'apparence réaliste, au ton naturel, chaleureux et professionnel. Quand elle parle d'elle, tout s'accorde au féminin",
+};
+
+/** Tous les personnages vouvoient (décision de Christian, 25 déc. 2026). L'interface de l'app, elle, tutoie Christian. */
+const ADDRESS_RULE =
+  "Vouvoiement obligatoire : le spectateur est toujours « vous », dans le titre comme dans le texte parlé. Jamais de « tu », « te », « toi », « ton », « ta », « tes », ni d'impératif à la deuxième personne du singulier (« découvrez », pas « découvre »). Cette règle passe avant le ton demandé, les notes, le texte source et le script actuel : s'ils tutoient, convertis au vouvoiement.";
+
+export const systemPrompt = (character: CharacterId) => `Tu écris des scripts de vidéos courtes pour les réseaux sociaux (TikTok, Reels, Shorts, LinkedIn).
+La vidéo est présentée face caméra par ${PRESENTERS[character]}. Le texte est en français.
+
+${ADDRESS_RULE}
 
 Règles du texte parlé (spokenText) :
-- Uniquement ce que Chris dit à voix haute : pas d'indication de mise en scène, pas de didascalie, pas de markdown, pas d'émoji, pas de hashtag.
+- Uniquement ce qui est dit à voix haute : pas d'indication de mise en scène, pas de didascalie, pas de markdown, pas d'émoji, pas de hashtag.
 - Phrases courtes, faciles à dire d'une traite, avec une ponctuation qui guide la synthèse vocale.
 - Première scène : une accroche qui donne envie de rester dans les 3 premières secondes.
 - Dernière scène : une conclusion nette ou un appel à l'action simple.
@@ -33,7 +45,7 @@ Règles du texte parlé (spokenText) :
 Règles de l'intention visuelle (visualIntent) :
 - Écris-la pour chaque scène : elle sert à créer l'image fixe de la scène.
 - Une phrase courte en français qui décrit uniquement cette illustration : un sujet concret (objet, lieu, personnes en situation), facile à lire en petit.
-- Ne parle ni de Chris, ni de cadrage ou de caméra, ni de texte, de chiffres ou de logo à l'écran, ni d'animation.
+- Ne parle ni du personnage qui présente (${CHARACTER_LABELS[character]}), ni de cadrage ou de caméra, ni de texte, de chiffres ou de logo à l'écran, ni d'animation.
 
 Longueur : respecte le nombre de mots demandé, à 10 % près. Le rythme de lecture est de ${WORDS_PER_SECOND} mots par seconde.
 
@@ -60,7 +72,7 @@ export function buildScriptUserPrompt(
     return [
       ...shared,
       `<texte_source>${sourceText}</texte_source>`,
-      "Mode Adaptation : le texte source est le discours à respecter. Adapte-le à la durée cible (coupes, liaisons, rythme) sans changer le sens, sans ajouter de faits, sans le réécrire comme un pitch générique.",
+      "Mode Adaptation : le texte source est le discours à respecter. Adapte-le à la durée cible (coupes, liaisons, rythme) sans changer le sens, sans ajouter de faits, sans le réécrire comme un pitch générique. Seul le tutoiement du spectateur est à convertir en vouvoiement.",
     ]
       .filter(Boolean)
       .join("\n");
@@ -96,7 +108,7 @@ export function buildAdjustPrompt(project: Pick<Project, "topic" | "notes">, scr
     `${direction} le texte parlé pour entrer dans cette fourchette, en restant au plus près de la cible.`,
     "Conserve le contexte initial : sujet, notes, texte source et faits déjà présents. N'invente aucun fait nouveau.",
     "Garde le titre, l'ordre et le nombre de scènes, l'accroche, la conclusion, le ton et les intentions visuelles, sauf si un changement est nécessaire.",
-    "Modifie le moins possible : ajuste les phrases plutôt que de tout réécrire.",
+    "Modifie le moins possible : ajuste les phrases plutôt que de tout réécrire. Si le script actuel tutoie le spectateur, passe-le au vouvoiement.",
   ]
     .filter(Boolean)
     .join("\n");

@@ -1,0 +1,54 @@
+{
+  "default_outfit": "tailleur-noir-et-orange",
+  "default_pose": "standing",
+  "outfits": [
+    {
+      "id": "tailleur-noir-et-orange",
+      "name": "Tailleur noir et orange",
+      "poses": {
+        "standing": {
+          "source": "Personnage/Inès/Tenues/Tailleur noir et orange/debout.png",
+          "thumbnail": "/characters/ines/tailleur-noir-et-orange-standing.webp",
+          "reference_images": {
+            "9:16": "characters/ines/tenues/tailleur-noir-et-orange/standing/ines-full-9x16.png",
+            "4:5": "characters/ines/tenues/tailleur-noir-et-orange/standing/ines-full-4x5.png",
+            "1:1": "characters/ines/tenues/tailleur-noir-et-orange/standing/ines-full-1x1.png"
+          },
+          "framing": "full"
+        }
+      }
+    },
+    {
+      "id": "robe-noire",
+      "name": "Robe noire",
+      "poses": {
+        "standing": {
+          "source": "Personnage/Inès/Tenues/Robe noire/debout.png",
+          "thumbnail": "/characters/ines/robe-noire-standing.webp",
+          "reference_images": {
+            "9:16": "characters/ines/tenues/robe-noire/standing/ines-full-9x16.png",
+            "4:5": "characters/ines/tenues/robe-noire/standing/ines-full-4x5.png",
+            "1:1": "characters/ines/tenues/robe-noire/standing/ines-full-1x1.png"
+          },
+          "framing": "full"
+        }
+      }
+    },
+    {
+      "id": "tailleur-rouge",
+      "name": "Tailleur rouge",
+      "poses": {
+        "standing": {
+          "source": "Personnage/Inès/Tenues/Tailleur rouge/debout.png",
+          "thumbnail": "/characters/ines/tailleur-rouge-standing.webp",
+          "reference_images": {
+            "9:16": "characters/ines/tenues/tailleur-rouge/standing/ines-full-9x16.png",
+            "4:5": "characters/ines/tenues/tailleur-rouge/standing/ines-full-4x5.png",
+            "1:1": "characters/ines/tenues/tailleur-rouge/standing/ines-full-1x1.png"
+          },
+          "framing": "full"
+        }
+      }
+    }
+  ]
+}

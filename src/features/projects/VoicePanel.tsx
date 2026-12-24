@@ -5,7 +5,15 @@ import { useRouter } from "next/navigation";
 import { AlertTriangle, AudioLines, Check, LoaderCircle, Mic, RefreshCw } from "lucide-react";
 import { formatDate } from "@/features/projects/ProjectStatusBadge";
 import type { Script } from "@/features/projects/script";
-import { estimateVoiceCostUsd, isVoiceStale, voiceText, type Voice } from "@/features/projects/voice";
+import { CHARACTER_LABELS, type Appearance } from "@/features/projects/appearance";
+import {
+  estimateVoiceCostUsd,
+  isVoiceOtherCharacter,
+  isVoiceStale,
+  voiceCharacter,
+  voiceText,
+  type Voice,
+} from "@/features/projects/voice";
 import { buttonPrimary, buttonSecondary } from "@/ui/buttons";
 import { quietPlayer } from "@/ui/media";
 import { useModal } from "@/ui/modal/ModalProvider";
@@ -14,7 +22,7 @@ import { SPEND_MESSAGES } from "@/features/budget/spend-messages";
 /** Messages affichés pour chaque code d'erreur renvoyé par l'API. */
 const VOICE_ERRORS: Record<string, string> = {
   ...SPEND_MESSAGES,
-  not_configured: "La clé ElevenLabs ou l'identifiant de voix n'est pas configuré sur le serveur.",
+  not_configured: "La clé ElevenLabs ou la voix de ce personnage n'est pas configurée sur le serveur.",
   in_progress: "Une génération est déjà en cours pour ce projet (voix ou script). Patiente quelques secondes.",
   video_in_progress: "Une vidéo utilise cette voix chez fal. Attends qu'elle soit terminée avant de régénérer la voix.",
   script_missing: "Ce projet n'a pas encore de script. Génère-le d'abord.",
@@ -33,7 +41,15 @@ interface AudioLink {
   expiresAt: string;
 }
 
-export function VoicePanel({ projectId, script, initialVoice }: { projectId: string; script: Script | null; initialVoice: Voice | null }) {
+interface Props {
+  projectId: string;
+  script: Script | null;
+  initialVoice: Voice | null;
+  /** Apparence du projet : elle dit quel personnage parle. */
+  appearance: Appearance | null;
+}
+
+export function VoicePanel({ projectId, script, initialVoice, appearance }: Props) {
   const router = useRouter();
   const modal = useModal();
   const [voice, setVoice] = useState<Voice | null>(initialVoice);
@@ -74,14 +90,16 @@ export function VoicePanel({ projectId, script, initialVoice }: { projectId: str
     void loadAudio();
   };
 
+  const speaker = CHARACTER_LABELS[voiceCharacter(appearance)];
+
   const generate = async () => {
     if (!script) return;
     const characters = voiceText(script).length;
-    const stale = voice ? isVoiceStale(voice, script) : false;
+    const stale = voice ? isVoiceStale(voice, script, appearance) : false;
     const ok = await modal.confirm({
       title: voice ? "Régénérer la voix ?" : "Générer la voix ?",
       body: [
-        `ElevenLabs va lire les ${script.scenes.length} scènes du script enregistré (${characters.toLocaleString("fr-FR")} caractères).`,
+        `ElevenLabs va lire les ${script.scenes.length} scènes du script enregistré avec la voix de ${speaker} (${characters.toLocaleString("fr-FR")} caractères).`,
         `Coût estimé : environ ${formatUsd(estimateVoiceCostUsd(characters))} au tarif API d'eleven_v4 (un appel facturé, déduit de ton quota ElevenLabs).`,
         voice ? (stale ? "La voix actuelle, périmée, sera remplacée." : "La voix actuelle sera remplacée.") : "",
       ]
@@ -126,7 +144,7 @@ export function VoicePanel({ projectId, script, initialVoice }: { projectId: str
     );
   }
 
-  const stale = voice ? isVoiceStale(voice, script) : false;
+  const stale = voice ? isVoiceStale(voice, script, appearance) : false;
   const characters = voiceText(script).length;
   const buttonIcon = busy ? <LoaderCircle className="size-4 animate-spin" aria-hidden /> : voice ? <RefreshCw className="size-4" aria-hidden /> : <Mic className="size-4" aria-hidden />;
   const buttonLabel = busy ? "Génération en cours…" : voice ? "Régénérer la voix" : "Générer la voix";
@@ -138,7 +156,7 @@ export function VoicePanel({ projectId, script, initialVoice }: { projectId: str
           <Mic className="size-6 text-quiet" aria-hidden />
           <p className="text-sm font-medium">Voix</p>
           <p className="max-w-sm text-sm text-muted">
-            ElevenLabs lit le script enregistré avec la voix de Chris. {characters.toLocaleString("fr-FR")} caractères, environ{" "}
+            ElevenLabs lit le script enregistré avec la voix de {speaker}. {characters.toLocaleString("fr-FR")} caractères, environ{" "}
             {formatUsd(estimateVoiceCostUsd(characters))}.
           </p>
           <button type="button" onClick={generate} disabled={busy} className={`${buttonPrimary} mt-2`}>
@@ -178,7 +196,11 @@ export function VoicePanel({ projectId, script, initialVoice }: { projectId: str
         </span>
         <span className={`ml-auto inline-flex items-center gap-1.5 ${stale ? "text-danger" : "text-ready"}`}>
           {stale ? <AlertTriangle className="size-4" aria-hidden /> : <Check className="size-4" aria-hidden />}
-          {stale ? "Voix périmée : le script a changé" : "À jour avec le script"}
+          {!stale
+            ? "À jour avec le script"
+            : isVoiceOtherCharacter(voice, appearance)
+              ? `Voix périmée : c'est maintenant ${speaker} qui parle`
+              : "Voix périmée : le script a changé"}
         </span>
       </div>
 

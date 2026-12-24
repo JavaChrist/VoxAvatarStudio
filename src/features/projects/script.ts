@@ -6,9 +6,9 @@ export const SHOTS = ["chris", "chris_close", "chris_image", "image_close"] as c
 export type Shot = (typeof SHOTS)[number];
 
 export const SHOT_LABELS: Record<Shot, string> = {
-  chris: "Chris",
-  chris_close: "Gros plan sur Chris",
-  chris_image: "Chris + image",
+  chris: "Personnage",
+  chris_close: "Gros plan sur le personnage",
+  chris_image: "Personnage + image",
   image_close: "Gros plan sur l'image",
 };
 

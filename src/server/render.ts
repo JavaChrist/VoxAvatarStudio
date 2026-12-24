@@ -242,11 +242,11 @@ export async function startRender(
   const avatar = project.avatars[format];
   const voice = project.voice;
   if (!avatar || avatar.state !== "done" || !avatar.completedAt || !voice) {
-    throw new RenderError("avatar_missing", "vidéo de Chris absente");
+    throw new RenderError("avatar_missing", "vidéo du personnage absente");
   }
-  if (isVoiceStale(voice, project.script)) throw new RenderError("voice_stale", "voix périmée");
+  if (isVoiceStale(voice, project.script, project.appearance)) throw new RenderError("voice_stale", "voix périmée");
   if (isAvatarStale(avatar, voice, project.appearance, project.animationPrompt)) {
-    throw new RenderError("avatar_stale", "vidéo de Chris périmée");
+    throw new RenderError("avatar_stale", "vidéo du personnage périmée");
   }
   if (!(voice.durationSeconds > 0 && voice.durationSeconds <= MAX_SECONDS)) throw new RenderError("too_long", "durée hors limite");
   const transparent = backdrop.mode === "transparent";

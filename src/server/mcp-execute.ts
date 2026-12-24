@@ -11,10 +11,10 @@ import { VIDEO_FORMATS, type VideoFormat } from "@/features/projects/schema";
 import { isCompositionFormat, usesClassicShort } from "@/features/projects/timeline";
 import { estimateAvatarCostUsd, estimateInsertCostUsd, estimateExportCostUsd, exportIsMetered, conservativeScriptHoldUsd, estimateScriptCostUsd } from "@/features/projects/pricing";
 import { usdToMicros } from "@/features/budget/money";
-import { estimateVoiceCostUsd, isVoiceStale, voiceText } from "@/features/projects/voice";
+import { estimateVoiceCostUsd, isVoiceStale, voiceCharacter, voiceText } from "@/features/projects/voice";
 import { cleanImageDescription, parseSceneIndex } from "@/features/projects/inserts";
 import { readAnimationPrompt } from "@/features/projects/animation";
-import { hasEnv } from "./env";
+import { hasEnv, isVoiceConfigured } from "./env";
 import { errorCode } from "./firebase-admin";
 import { mcpIdentity } from "./mcp-context";
 import { abortMcpOperation, claimMcpOperation, completeMcpOperation } from "./mcp-idempotency";
@@ -245,10 +245,10 @@ export async function toolGenerateVoice(input: { projectId: string; clientOperat
   logMcpCall(identity, "generate_voice", { projectId: input.projectId });
   const key = clientOperationId(input.clientOperationId);
   if (!isStoredId(input.projectId) || !key) return invalid("projectId or clientOperationId");
-  if (!hasEnv("ELEVENLABS_API_KEY") || !hasEnv("ELEVENLABS_VOICE_ID")) return json({ error: "not_configured" }, true);
   return withIdempotency("generate_voice", key, input, async () => {
     const project = await getProject(identity.uid, input.projectId);
     if (!project) return missing();
+    if (!isVoiceConfigured(voiceCharacter(project.appearance))) return json({ error: "not_configured" }, true);
     if (!project.script) return json({ error: "script_missing" }, true);
     if (isScriptBusy(input.projectId)) return json({ error: "in_progress" }, true);
     if (isVideoBusy(input.projectId) || hasActiveAvatar(project.avatars)) return json({ error: "video_in_progress" }, true);
@@ -305,7 +305,7 @@ export async function toolGenerateAvatarVideo(input: {
       project = await saveAnimationPrompt(input.projectId, animationPrompt);
     }
     if (!project.voice) return json({ error: "voice_missing" }, true);
-    if (isVoiceStale(project.voice, project.script)) return json({ error: "voice_stale" }, true);
+    if (isVoiceStale(project.voice, project.script, project.appearance)) return json({ error: "voice_stale" }, true);
     if (isVoiceBusy(input.projectId)) return json({ error: "in_progress" }, true);
     const estimateMicros = usdToMicros(estimateAvatarCostUsd(project.voice.durationSeconds));
     if (estimateMicros == null || estimateMicros <= 0) return json({ error: "invalid_amount" }, true);

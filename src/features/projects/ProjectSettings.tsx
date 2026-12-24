@@ -127,7 +127,7 @@ export function ProjectSettings({
             <p className="text-xs text-quiet">
               Enregistrer est gratuit et ne change pas le texte du script. Pour appliquer les notes ou le ton, clique ensuite sur
               « Régénérer ». Pour une nouvelle durée seule, « Ajuster la durée » suffit (proposé si le script sort de la cible).
-              Ces deux actions sont facturées, et la voix et la vidéo de Chris sont alors à refaire.
+              Ces deux actions sont facturées, et la voix et la vidéo du personnage sont alors à refaire.
             </p>
           )}
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">

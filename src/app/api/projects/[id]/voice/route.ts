@@ -1,13 +1,13 @@
 import { hasActiveRenderList } from "@/features/projects/render";
 import { hasActiveAvatar } from "@/features/projects/video";
-import { hasEnv } from "@/server/env";
+import { isVoiceConfigured } from "@/server/env";
 import { errorCode } from "@/server/firebase-admin";
 import { getProject, saveVoice } from "@/server/projects";
 import { isRenderBusy, isScriptBusy, isVideoBusy, withVoiceLock } from "@/server/script-lock";
 import { getSessionUser } from "@/server/session";
 import { VOICE_ERROR_STATUS, VoiceGenerationError, generateVoice, voiceUrl } from "@/server/voice";
 import { runStudioPaid, SpendBusyError, spendErrorResponse } from "@/server/spend";
-import { estimateVoiceCostUsd, voiceText } from "@/features/projects/voice";
+import { estimateVoiceCostUsd, voiceCharacter, voiceText } from "@/features/projects/voice";
 import { usdToMicros } from "@/features/budget/money";
 
 // La synthèse d'une minute de voix prend en général moins de 30 s ; le délai d'ElevenLabs est borné à 90 s.
@@ -19,9 +19,6 @@ type Context = { params: Promise<{ id: string }> };
 export async function POST(_request: Request, { params }: Context) {
   const user = await getSessionUser();
   if (!user) return Response.json({ error: "unauthorized" }, { status: 401 });
-  if (!hasEnv("ELEVENLABS_API_KEY") || !hasEnv("ELEVENLABS_VOICE_ID")) {
-    return Response.json({ error: "not_configured" }, { status: 503 });
-  }
   const { id } = await params;
 
   let project;
@@ -32,6 +29,8 @@ export async function POST(_request: Request, { params }: Context) {
     return Response.json({ error: "server_error" }, { status: 500 });
   }
   if (!project) return Response.json({ error: "not_found" }, { status: 404 });
+  // Chaque personnage a sa voix : sans la sienne, on refuse plutôt que d'en prendre une autre.
+  if (!isVoiceConfigured(voiceCharacter(project.appearance))) return Response.json({ error: "not_configured" }, { status: 503 });
   if (!project.script) return Response.json({ error: "script_missing" }, { status: 409 });
   // Le script ne doit pas changer pendant la synthèse.
   if (isScriptBusy(id)) return Response.json({ error: "in_progress" }, { status: 409 });

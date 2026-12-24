@@ -8,6 +8,7 @@ import { isRenderFilePath, renderContentType } from "./backdrop.ts";
 import type { ProjectRender } from "./render.ts";
 import { VIDEO_FORMATS, type Project } from "./schema.ts";
 import { type ClipType, type MediaRef, readMediaRef } from "./timeline.ts";
+import { CHARACTER_LABELS, appearanceCharacter } from "./appearance.ts";
 import { isVoiceStale } from "./voice.ts";
 
 export const MEDIA_LIBRARY_LIMIT = 200;
@@ -201,7 +202,7 @@ export function declaredMedia(project: Project, storagePath: string): DeclaredMe
       contentType: "audio/mpeg",
       stability: "replaceable",
       durationSeconds: voice.durationSeconds,
-      voiceStale: isVoiceStale(voice, project.script),
+      voiceStale: isVoiceStale(voice, project.script, project.appearance),
     };
   }
   for (const format of VIDEO_FORMATS) {
@@ -275,7 +276,7 @@ function projectItems(project: Project): MediaLibraryItem[] {
       sourceProjectId: project.id,
       sourceProjectTopic: topic,
       archived,
-      voiceStale: isVoiceStale(voice, project.script),
+      voiceStale: isVoiceStale(voice, project.script, project.appearance),
       durationSeconds: voice.durationSeconds,
       captionCues: voice.scenes.map((scene, index) => ({
         start: scene.start,
@@ -292,7 +293,7 @@ function projectItems(project: Project): MediaLibraryItem[] {
     items.push({
       id: `avatar:${project.id}:${format}`,
       category: "avatar",
-      label: `Chris ${format} · ${topic}`,
+      label: `${CHARACTER_LABELS[appearanceCharacter({ outfit: avatar.outfit ?? "" })]} ${format} · ${topic}`,
       clipTypes: ref.media ? ["video"] : [],
       presence: "declared",
       referenceStability: "replaceable",

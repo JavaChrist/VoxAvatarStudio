@@ -1,4 +1,5 @@
 import "server-only";
+import type { CharacterId } from "@/features/projects/appearance";
 import { ApiError } from "@fal-ai/client";
 import { detectInsertType, INSERT_MAX_BYTES, type InsertType } from "@/features/projects/inserts";
 import type { VideoFormat } from "@/features/projects/schema";
@@ -31,7 +32,7 @@ export const IMAGE_GENERATION_ERROR_STATUS: Record<ImageGenerationError["code"],
   provider_error: 502,
 };
 
-/** 4:3 pour la carte au-dessus de Chris ; un format de vidéo pour un gros plan sur l'image, qui remplit l'écran. */
+/** 4:3 pour la carte au-dessus du personnage ; un format de vidéo pour un gros plan sur l'image, qui remplit l'écran. */
 export type ImageRatio = "4:3" | VideoFormat;
 
 // En plein écran, le bas de l'image reste dégagé : les sous-titres passent dessus.
@@ -42,21 +43,30 @@ const FRAMING: Record<ImageRatio, string> = {
   "1:1": "One clear subject, centered, filling a square frame. Keep the lower third calm and uncluttered.",
 };
 
-/** Style commun à toutes les images, assorti à Chris. La description, en français, vient de l'utilisateur. */
-const imagePrompt = (description: string, ratio: ImageRatio) =>
+const STYLES: Record<CharacterId, string> = {
+  chris: "Stylized 3D cartoon illustration in the look of an animated film: soft lighting, rounded shapes, vivid colors.",
+  ines: "Realistic, polished editorial photograph: natural light, clean composition, true-to-life colors.",
+};
+
+/** Style commun à toutes les images d'une vidéo, assorti au personnage. La description, en français, vient de l'utilisateur. */
+const imagePrompt = (description: string, ratio: ImageRatio, character: CharacterId) =>
   [
-    "Stylized 3D cartoon illustration in the look of an animated film: soft lighting, rounded shapes, vivid colors.",
+    STYLES[character],
     FRAMING[ratio],
     "No text, no letters, no numbers, no logo, no watermark. No presenter and nobody talking to the camera.",
     `Illustrate this description, written in French: ${description}`,
   ].join("\n");
 
 /** Génère une image et la rapporte. Son type est reconnu à ses premiers octets, pas à ce que fal annonce. */
-export async function generateImage(description: string, ratio: ImageRatio): Promise<{ bytes: Buffer; contentType: InsertType }> {
+export async function generateImage(
+  description: string,
+  ratio: ImageRatio,
+  character: CharacterId,
+): Promise<{ bytes: Buffer; contentType: InsertType }> {
   let url: string | undefined;
   try {
     const result = await falClient().subscribe(IMAGE_ENDPOINT, {
-      input: { prompt: imagePrompt(description, ratio), num_images: 1, aspect_ratio: ratio, output_format: "png" },
+      input: { prompt: imagePrompt(description, ratio, character), num_images: 1, aspect_ratio: ratio, output_format: "png" },
       timeout: GENERATION_TIMEOUT_MS,
       startTimeout: START_TIMEOUT_SECONDS,
       headers: { "X-Fal-Object-Lifecycle-Preference": OUTPUT_LIFECYCLE },

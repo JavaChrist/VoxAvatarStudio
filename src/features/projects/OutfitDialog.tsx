@@ -3,10 +3,21 @@
 import { useEffect, useId, useRef, useState, type MouseEvent } from "react";
 import Image from "next/image";
 import { Check, LoaderCircle, X } from "lucide-react";
-import { OUTFITS, POSES, POSE_LABELS, sameAppearance, type Appearance, type Pose } from "@/features/projects/appearance";
+import {
+  CHARACTERS,
+  CHARACTER_LABELS,
+  OUTFITS,
+  POSES,
+  POSE_LABELS,
+  appearanceCharacter,
+  sameAppearance,
+  type Appearance,
+  type CharacterId,
+  type Pose,
+} from "@/features/projects/appearance";
 
 interface Props {
-  /** Tenue et pose du projet ; null : rien de choisi. */
+  /** Personnage, tenue et pose du projet ; null : rien de choisi. */
   current: Appearance | null;
   /** Choix en cours d'enregistrement. */
   saving: Appearance | null;
@@ -15,11 +26,17 @@ interface Props {
   onClose: () => void;
 }
 
-/** Fenêtre de choix de la tenue : une pose à la fois, avec seulement les tenues qui existent dans cette pose. */
+const segment =
+  "min-h-9 cursor-pointer rounded-md px-4 text-sm tabular-nums transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50";
+
+/** Fenêtre de choix : le personnage, puis une pose à la fois, avec seulement ses tenues qui existent dans cette pose. */
 export function OutfitDialog({ current, saving, onPick, onClose }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const [character, setCharacter] = useState<CharacterId>(current ? appearanceCharacter(current) : "chris");
   const [pose, setPose] = useState<Pose>(current?.pose ?? "standing");
   const titleId = useId();
+  const outfits = OUTFITS.filter((outfit) => outfit.character === character);
+  const countIn = (option: Pose) => outfits.filter((outfit) => outfit.poses[option]).length;
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -34,6 +51,12 @@ export function OutfitDialog({ current, saving, onPick, onClose }: Props) {
 
   const handleBackdropClick = (event: MouseEvent<HTMLDialogElement>) => {
     if (event.target === dialogRef.current) close();
+  };
+
+  const chooseCharacter = (next: CharacterId) => {
+    setCharacter(next);
+    // Un personnage sans tenue assise revient debout, plutôt que d'ouvrir une liste vide.
+    if (!OUTFITS.some((outfit) => outfit.character === next && outfit.poses[pose])) setPose("standing");
   };
 
   const pick = async (outfit: string) => {
@@ -54,7 +77,7 @@ export function OutfitDialog({ current, saving, onPick, onClose }: Props) {
         <div className="flex flex-col gap-3 border-b border-line p-4">
           <div className="flex items-center justify-between gap-3">
             <h2 id={titleId} className="text-lg font-medium tracking-tight">
-              Choisir la tenue de Chris
+              Choisir le personnage et sa tenue
             </h2>
             <button
               type="button"
@@ -65,26 +88,41 @@ export function OutfitDialog({ current, saving, onPick, onClose }: Props) {
               <X className="size-5" aria-hidden />
             </button>
           </div>
-          <div role="radiogroup" aria-label="Pose de Chris" className="inline-flex self-start rounded-lg border border-line p-0.5">
-            {POSES.map((option) => (
-              <button
-                key={option}
-                type="button"
-                role="radio"
-                aria-checked={pose === option}
-                onClick={() => setPose(option)}
-                className={`min-h-9 cursor-pointer rounded-md px-4 text-sm tabular-nums transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
-                  pose === option ? "bg-hover text-ink" : "text-muted hover:text-ink"
-                }`}
-              >
-                {POSE_LABELS[option]} ({OUTFITS.filter((outfit) => outfit.poses[option]).length})
-              </button>
-            ))}
+          <div className="flex flex-wrap gap-3">
+            <div role="radiogroup" aria-label="Personnage" className="inline-flex rounded-lg border border-line p-0.5">
+              {CHARACTERS.map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  role="radio"
+                  aria-checked={character === option}
+                  onClick={() => chooseCharacter(option)}
+                  className={`${segment} ${character === option ? "bg-hover text-ink" : "text-muted hover:text-ink"}`}
+                >
+                  {CHARACTER_LABELS[option]}
+                </button>
+              ))}
+            </div>
+            <div role="radiogroup" aria-label={`Pose de ${CHARACTER_LABELS[character]}`} className="inline-flex rounded-lg border border-line p-0.5">
+              {POSES.map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  role="radio"
+                  aria-checked={pose === option}
+                  disabled={countIn(option) === 0}
+                  onClick={() => setPose(option)}
+                  className={`${segment} ${pose === option ? "bg-hover text-ink" : "text-muted hover:text-ink"}`}
+                >
+                  {POSE_LABELS[option]} ({countIn(option)})
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
         <ul className="grid min-h-0 flex-1 auto-rows-max grid-cols-2 gap-3 overflow-y-auto overscroll-contain p-4 sm:grid-cols-3">
-          {OUTFITS.map((outfit) => {
+          {outfits.map((outfit) => {
             const spec = outfit.poses[pose];
             if (!spec) return null;
             const choice: Appearance = { outfit: outfit.id, pose };

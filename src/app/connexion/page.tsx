@@ -13,7 +13,7 @@ export default async function LoginPage() {
       <div className="w-full max-w-sm">
         <Image src="/logo192.png" alt="" width={48} height={48} className="mb-8 rounded-xl" priority />
         <h1 className="text-3xl font-normal tracking-[-0.04em]">VoxAvatar Studio</h1>
-        <p className="mt-2 mb-8 text-sm text-muted">Connecte-toi pour créer tes vidéos avec Chris.</p>
+        <p className="mt-2 mb-8 text-sm text-muted">Connecte-toi pour créer tes vidéos avec Chris ou Inès.</p>
         <LoginForm />
       </div>
     </main>
