@@ -7,12 +7,16 @@ import {
   SCRIPT_LIMITS,
   SHOTS,
   SHOT_LABELS,
+  SPEAKERS,
+  SPEAKER_LABELS,
   countWords,
   durationFit,
   estimateSeconds,
+  sceneSpeaker,
   validateScriptEdit,
   type Script,
   type Shot,
+  type Speaker,
 } from "@/features/projects/script";
 import { WORDS_PER_SECOND } from "@/features/projects/schema";
 import { parseScriptMode, scriptPersistMethod, type ScriptMode } from "@/features/projects/script-prompt";
@@ -28,6 +32,8 @@ interface DraftScene {
   visualIntent: string;
   /** Vide = automatique. */
   shot: Shot | "";
+  /** Qui parle : le personnage principal, sauf duo. */
+  speaker: Speaker;
 }
 
 interface Draft {
@@ -65,6 +71,7 @@ function toDraft(script: Script): Draft {
       spokenText: scene.spokenText,
       visualIntent: scene.visualIntent,
       shot: scene.shot ?? "",
+      speaker: sceneSpeaker(scene),
     })),
   };
 }
@@ -79,7 +86,8 @@ function sameAsSaved(draft: Draft, script: Script): boolean {
       (scene, index) =>
         clean(scene.spokenText) === script.scenes[index]?.spokenText &&
         scene.visualIntent.trim() === script.scenes[index]?.visualIntent &&
-        scene.shot === (script.scenes[index]?.shot ?? ""),
+        scene.shot === (script.scenes[index]?.shot ?? "") &&
+        scene.speaker === (script.scenes[index]?.speaker ?? "main"),
     )
   );
 }
@@ -93,11 +101,14 @@ export function ScriptEditor({
   updatedAt,
   initialScript,
   targetSeconds,
+  hasPartner,
 }: {
   projectId: string;
   updatedAt: string;
   initialScript: Script | null;
   targetSeconds: number;
+  /** Le projet a un second personnage : chaque scene choisit son locuteur. */
+  hasPartner: boolean;
 }) {
   const router = useRouter();
   const modal = useModal();
@@ -254,7 +265,9 @@ export function ScriptEditor({
 
   const save = async () => {
     if (!draft) return;
-    const local = validateScriptEdit(draft);
+    // Second personnage retire : ses repliques reviennent au principal.
+    const edit = hasPartner ? draft : { ...draft, scenes: draft.scenes.map((scene) => ({ ...scene, speaker: "main" as const })) };
+    const local = validateScriptEdit(edit);
     if (!local.ok) {
       setErrors(local.errors);
       return;
@@ -301,7 +314,7 @@ export function ScriptEditor({
   const addScene = () => {
     clearError("scenes");
     setDraft((current) =>
-      current ? { ...current, scenes: [...current.scenes, { key: nextKey(), spokenText: "", visualIntent: "", shot: "" }] } : current,
+      current ? { ...current, scenes: [...current.scenes, { key: nextKey(), spokenText: "", visualIntent: "", shot: "", speaker: "main" }] } : current,
     );
   };
 
@@ -337,7 +350,7 @@ export function ScriptEditor({
     setSaved(null);
     setDraft({
       title: "",
-      scenes: [{ key: nextKey(), spokenText: "", visualIntent: "", shot: "" }],
+      scenes: [{ key: nextKey(), spokenText: "", visualIntent: "", shot: "", speaker: "main" }],
     });
     setErrors({});
   };
@@ -525,6 +538,25 @@ export function ScriptEditor({
                 className={textareaClass}
               />
               <div className="flex flex-col gap-3 sm:flex-row">
+                {hasPartner && (
+                  <div className="flex flex-col gap-1.5 sm:w-52 sm:shrink-0">
+                    <label htmlFor={`${fieldId}-scene-${index}-speaker`} className="text-xs text-quiet">
+                      Qui parle
+                    </label>
+                    <Select
+                      id={`${fieldId}-scene-${index}-speaker`}
+                      value={scene.speaker}
+                      onChange={(event) => updateScene(index, { speaker: event.target.value as Speaker })}
+                      disabled={disabled}
+                    >
+                      {SPEAKERS.map((speaker) => (
+                        <option key={speaker} value={speaker}>
+                          {SPEAKER_LABELS[speaker]}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+                )}
                 <div className="flex flex-col gap-1.5 sm:w-60 sm:shrink-0">
                   <label htmlFor={`${fieldId}-scene-${index}-shot`} className="text-xs text-quiet">
                     Plan

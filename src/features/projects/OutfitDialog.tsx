@@ -24,15 +24,20 @@ interface Props {
   /** Répond vrai quand le choix est pris en compte : la fenêtre se ferme. */
   onPick: (appearance: Appearance) => Promise<boolean>;
   onClose: () => void;
+  /** Titre de la fenetre. */
+  title?: string;
+  /** Personnage deja pris par l'autre role du duo : il n'est pas propose. */
+  exclude?: CharacterId;
 }
 
 const segment =
   "min-h-9 cursor-pointer rounded-md px-4 text-sm tabular-nums transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50";
 
 /** Fenêtre de choix : le personnage, puis une pose à la fois, avec seulement ses tenues qui existent dans cette pose. */
-export function OutfitDialog({ current, saving, onPick, onClose }: Props) {
+export function OutfitDialog({ current, saving, onPick, onClose, title = "Choisir le personnage et sa tenue", exclude }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const [character, setCharacter] = useState<CharacterId>(current ? appearanceCharacter(current) : "chris");
+  const characters = CHARACTERS.filter((option) => option !== exclude);
+  const [character, setCharacter] = useState<CharacterId>(current ? appearanceCharacter(current) : (characters[0] ?? "chris"));
   const [pose, setPose] = useState<Pose>(current?.pose ?? "standing");
   const titleId = useId();
   const outfits = OUTFITS.filter((outfit) => outfit.character === character);
@@ -77,7 +82,7 @@ export function OutfitDialog({ current, saving, onPick, onClose }: Props) {
         <div className="flex flex-col gap-3 border-b border-line p-4">
           <div className="flex items-center justify-between gap-3">
             <h2 id={titleId} className="text-lg font-medium tracking-tight">
-              Choisir le personnage et sa tenue
+              {title}
             </h2>
             <button
               type="button"
@@ -89,20 +94,22 @@ export function OutfitDialog({ current, saving, onPick, onClose }: Props) {
             </button>
           </div>
           <div className="flex flex-wrap gap-3">
-            <div role="radiogroup" aria-label="Personnage" className="inline-flex rounded-lg border border-line p-0.5">
-              {CHARACTERS.map((option) => (
-                <button
-                  key={option}
-                  type="button"
-                  role="radio"
-                  aria-checked={character === option}
-                  onClick={() => chooseCharacter(option)}
-                  className={`${segment} ${character === option ? "bg-hover text-ink" : "text-muted hover:text-ink"}`}
-                >
-                  {CHARACTER_LABELS[option]}
-                </button>
-              ))}
-            </div>
+            {characters.length > 1 && (
+              <div role="radiogroup" aria-label="Personnage" className="inline-flex rounded-lg border border-line p-0.5">
+                {characters.map((option) => (
+                  <button
+                    key={option}
+                    type="button"
+                    role="radio"
+                    aria-checked={character === option}
+                    onClick={() => chooseCharacter(option)}
+                    className={`${segment} ${character === option ? "bg-hover text-ink" : "text-muted hover:text-ink"}`}
+                  >
+                    {CHARACTER_LABELS[option]}
+                  </button>
+                ))}
+              </div>
+            )}
             <div role="radiogroup" aria-label={`Pose de ${CHARACTER_LABELS[character]}`} className="inline-flex rounded-lg border border-line p-0.5">
               {POSES.map((option) => (
                 <button

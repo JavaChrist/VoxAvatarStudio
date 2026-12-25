@@ -127,12 +127,21 @@ export default async function ProjectPage({ params }: Props) {
       />
 
       {/* Avant le script : le personnage décide du texte, de la voix et des images. */}
-      <CharacterPanel projectId={project.id} updatedAt={project.updatedAt} appearance={project.appearance} avatars={project.avatars} />
+      <CharacterPanel
+        projectId={project.id}
+        updatedAt={project.updatedAt}
+        appearance={project.appearance}
+        partner={project.partner}
+        avatars={project.avatars}
+        partnerAvatars={project.partnerAvatars}
+        formats={project.formats}
+      />
       <ScriptEditor
         projectId={project.id}
         updatedAt={project.updatedAt}
         initialScript={project.script}
         targetSeconds={project.script?.targetSeconds ?? targetSecondsOfDuration(project.duration)}
+        hasPartner={project.partner !== null}
       />
       <VoicePanel projectId={project.id} script={project.script} initialVoice={project.voice} appearance={project.appearance} />
       <VideoPanel projectId={project.id} formats={project.formats} script={project.script} voice={project.voice} appearance={project.appearance} animationPrompt={project.animationPrompt} initialAvatars={project.avatars} />
