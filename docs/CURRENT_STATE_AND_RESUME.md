@@ -272,6 +272,28 @@ REST Studio : `runStudioPaid` avant chaque fournisseur. `mcp.execute` **enregist
 
 Recette réelle des sous-titres du Studio encore à faire. Motion Control n'est pas commencé. LOT 01E non commencé.
 
+## LOT PERSONNAGES 04 — chaise et bureau
+
+Demandé et validé par Christian le 25 décembre 2026 (« chaise + bureau »). Chris gagne une tenue debout
+(`t-shirt-gris`, 19 tenues) et deux poses assises sur quatre tenues : chemise bleue, pull bordeaux, hoodie vert,
+veste en jean (23 poses en tout). La pose `seated` change de sens : **assis sur une chaise** (`assis.png`, plein pied,
+rien devant le personnage) ; la nouvelle pose `desk` est **assis au bureau** (`bureau.png`, décor complet). Le
+changement de sens est sans risque : aucune tenue n'avait de pose assise depuis le LOT PERSONNAGES 02. Libellés du
+panneau Personnage : Debout, Assis, Au bureau.
+
+Deux cadrages dans `scripts/prepare_outfits.py`. La chaise passe par `FRAMES`, comme le debout : le corps entier tient
+dans le cadre (9:16 entier, 4:5 à 0,85, 1:1 à 0,72). Le bureau a sa propre table `DESK` et sa fonction `at_desk()` :
+le décor entier est dans la source, sol compris, et le faire tenir en entier laissait le présentateur minuscule. Le
+cadre s'accroche donc à deux lignes, le haut de la tête (`head_top`) et le bord du plateau (`desk_below`) ; le plateau
+déborde des deux côtés et le sol tombe sous le cadre. Le bord du plateau est trouvé sur la largeur de l'alpha
+(`desk_edge()`) et non sur la couleur du bois : ces sources gardent une couleur sous leurs pixels transparents, et la
+détection par couleur se trompait.
+
+`body_boxes` n'est écrit que pour la pose debout, la seule cadrée en plein pied : un duo assis demandera sa propre
+mesure, plutôt que de laisser `commonScale()` répondre sans avoir été vérifié. `--recompose` refait maintenant toutes
+les poses, pas seulement le debout. Les 14 tenues déjà en place sont regénérées à l'identique, au pixel près.
+Références à réenvoyer dans le bucket (`npm run upload:character`). Retour arrière : `109d239`.
+
 ## LOT PERSONNAGES 03 — échelle commune Chris / Inès
 
 Prérequis du plan B (les deux personnages à l'écran en même temps), 25 décembre 2026. Chaque image de référence

@@ -1,13 +1,13 @@
-// Apparence du personnage (Chris ou Inès) dans un projet : tenue et pose (debout ou assis derrière un bureau).
+// Apparence du personnage (Chris ou Inès) dans un projet : tenue et pose (debout, assis sur une chaise ou au bureau).
 // Un catalogue par personnage, produit par scripts/prepare_outfits.py. Partagé entre le serveur et le navigateur : aucun secret ici.
 import chrisCatalog from "../../../characters/chris/tenues.json" with { type: "json" };
 import inesCatalog from "../../../characters/ines/tenues.json" with { type: "json" };
 import type { VideoFormat } from "./schema";
 
-export const POSES = ["standing", "seated"] as const;
+export const POSES = ["standing", "seated", "desk"] as const;
 export type Pose = (typeof POSES)[number];
 
-export const POSE_LABELS: Record<Pose, string> = { standing: "Debout", seated: "Assis" };
+export const POSE_LABELS: Record<Pose, string> = { standing: "Debout", seated: "Assis", desk: "Au bureau" };
 
 export const CHARACTERS = ["chris", "ines"] as const;
 export type CharacterId = (typeof CHARACTERS)[number];
@@ -36,7 +36,7 @@ export interface OutfitPose {
   thumbnail: string;
   /** Image de référence par format : même chemin dans le dépôt et dans le bucket (npm run upload:character). */
   referenceImages: Record<VideoFormat, string>;
-  /** Place du corps dans chaque image de référence. Absente hors pose debout. */
+  /** Place du corps dans chaque image de référence. Absente hors pose debout : seule celle-ci garantit un corps entier. */
   bodyBoxes?: Record<VideoFormat, BodyBox>;
   framing?: Framing;
 }

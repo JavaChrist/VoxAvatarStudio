@@ -1,7 +1,7 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
 import { FieldValue } from "firebase-admin/firestore";
-import { validateAppearanceInput } from "@/features/projects/appearance";
+import { validateAppearanceInput, type Pose } from "@/features/projects/appearance";
 import { readAnimationPrompt } from "@/features/projects/animation";
 import { clientOperationId, isIsoTimestamp } from "@/features/mcp/concurrency";
 import { mcpRequestFingerprint } from "@/features/mcp/idempotency";
@@ -357,7 +357,7 @@ export async function toolUpdateAppearance(input: {
   projectId: string;
   expectedUpdatedAt: string;
   outfit: string;
-  pose: "standing" | "seated";
+  pose: Pose;
 }): Promise<ToolJson> {
   const identity = mcpIdentity();
   if (!isStoredId(input.projectId) || !isIsoTimestamp(input.expectedUpdatedAt)) return invalid("expectedUpdatedAt");

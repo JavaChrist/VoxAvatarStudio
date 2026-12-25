@@ -1,6 +1,7 @@
 import "server-only";
 import { createMcpHandler } from "mcp-handler";
 import { z } from "zod";
+import { POSES } from "@/features/projects/appearance";
 import {
   MCP_CLIP_REMOVE_ANNOTATIONS,
   MCP_EXECUTE_ANNOTATIONS,
@@ -390,7 +391,7 @@ function registerWrite(server: ToolHost) {
         projectId,
         expectedUpdatedAt: iso,
         outfit: z.string(),
-        pose: z.enum(["standing", "seated"]),
+        pose: z.enum(POSES),
       }),
     },
     async (args: never) => toolUpdateAppearance(args),

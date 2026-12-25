@@ -77,6 +77,30 @@
       }
     },
     {
+      "id": "chemise-bleue",
+      "name": "Chemise bleue",
+      "poses": {
+        "seated": {
+          "source": "Personnage/Tenues/Chemise bleue/assis.png",
+          "thumbnail": "/characters/chris/chemise-bleue-seated.webp",
+          "reference_images": {
+            "9:16": "characters/chris/tenues/chemise-bleue/seated/chris-9x16.png",
+            "4:5": "characters/chris/tenues/chemise-bleue/seated/chris-4x5.png",
+            "1:1": "characters/chris/tenues/chemise-bleue/seated/chris-1x1.png"
+          }
+        },
+        "desk": {
+          "source": "Personnage/Tenues/Chemise bleue/bureau.png",
+          "thumbnail": "/characters/chris/chemise-bleue-desk.webp",
+          "reference_images": {
+            "9:16": "characters/chris/tenues/chemise-bleue/desk/chris-9x16.png",
+            "4:5": "characters/chris/tenues/chemise-bleue/desk/chris-4x5.png",
+            "1:1": "characters/chris/tenues/chemise-bleue/desk/chris-1x1.png"
+          }
+        }
+      }
+    },
+    {
       "id": "coiffeur",
       "name": "Coiffeur",
       "poses": {
@@ -216,6 +240,30 @@
               327,
               972
             ]
+          }
+        }
+      }
+    },
+    {
+      "id": "hoodie-vert",
+      "name": "Hoodie vert",
+      "poses": {
+        "seated": {
+          "source": "Personnage/Tenues/Hoodie vert/assis.png",
+          "thumbnail": "/characters/chris/hoodie-vert-seated.webp",
+          "reference_images": {
+            "9:16": "characters/chris/tenues/hoodie-vert/seated/chris-9x16.png",
+            "4:5": "characters/chris/tenues/hoodie-vert/seated/chris-4x5.png",
+            "1:1": "characters/chris/tenues/hoodie-vert/seated/chris-1x1.png"
+          }
+        },
+        "desk": {
+          "source": "Personnage/Tenues/Hoodie vert/bureau.png",
+          "thumbnail": "/characters/chris/hoodie-vert-desk.webp",
+          "reference_images": {
+            "9:16": "characters/chris/tenues/hoodie-vert/desk/chris-9x16.png",
+            "4:5": "characters/chris/tenues/hoodie-vert/desk/chris-4x5.png",
+            "1:1": "characters/chris/tenues/hoodie-vert/desk/chris-1x1.png"
           }
         }
       }
@@ -437,6 +485,66 @@
       }
     },
     {
+      "id": "pull-bordeaux",
+      "name": "Pull bordeaux",
+      "poses": {
+        "seated": {
+          "source": "Personnage/Tenues/Pull bordeaux/assis.png",
+          "thumbnail": "/characters/chris/pull-bordeaux-seated.webp",
+          "reference_images": {
+            "9:16": "characters/chris/tenues/pull-bordeaux/seated/chris-9x16.png",
+            "4:5": "characters/chris/tenues/pull-bordeaux/seated/chris-4x5.png",
+            "1:1": "characters/chris/tenues/pull-bordeaux/seated/chris-1x1.png"
+          }
+        },
+        "desk": {
+          "source": "Personnage/Tenues/Pull bordeaux/bureau.png",
+          "thumbnail": "/characters/chris/pull-bordeaux-desk.webp",
+          "reference_images": {
+            "9:16": "characters/chris/tenues/pull-bordeaux/desk/chris-9x16.png",
+            "4:5": "characters/chris/tenues/pull-bordeaux/desk/chris-4x5.png",
+            "1:1": "characters/chris/tenues/pull-bordeaux/desk/chris-1x1.png"
+          }
+        }
+      }
+    },
+    {
+      "id": "t-shirt-gris",
+      "name": "T-shirt gris",
+      "poses": {
+        "standing": {
+          "source": "Personnage/Tenues/T-shirt gris/debout.png",
+          "thumbnail": "/characters/chris/t-shirt-gris-standing.webp",
+          "reference_images": {
+            "9:16": "characters/chris/tenues/t-shirt-gris/standing/chris-full-9x16.png",
+            "4:5": "characters/chris/tenues/t-shirt-gris/standing/chris-full-4x5.png",
+            "1:1": "characters/chris/tenues/t-shirt-gris/standing/chris-full-1x1.png"
+          },
+          "body_boxes": {
+            "9:16": [
+              228,
+              134,
+              624,
+              1728
+            ],
+            "4:5": [
+              320,
+              95,
+              439,
+              1215
+            ],
+            "1:1": [
+              364,
+              76,
+              351,
+              972
+            ]
+          },
+          "framing": "full"
+        }
+      }
+    },
+    {
       "id": "technicien",
       "name": "Technicien",
       "poses": {
@@ -468,6 +576,30 @@
               357,
               972
             ]
+          }
+        }
+      }
+    },
+    {
+      "id": "veste-en-jean",
+      "name": "Veste en jean",
+      "poses": {
+        "seated": {
+          "source": "Personnage/Tenues/Veste en jean/assis.png",
+          "thumbnail": "/characters/chris/veste-en-jean-seated.webp",
+          "reference_images": {
+            "9:16": "characters/chris/tenues/veste-en-jean/seated/chris-9x16.png",
+            "4:5": "characters/chris/tenues/veste-en-jean/seated/chris-4x5.png",
+            "1:1": "characters/chris/tenues/veste-en-jean/seated/chris-1x1.png"
+          }
+        },
+        "desk": {
+          "source": "Personnage/Tenues/Veste en jean/bureau.png",
+          "thumbnail": "/characters/chris/veste-en-jean-desk.webp",
+          "reference_images": {
+            "9:16": "characters/chris/tenues/veste-en-jean/desk/chris-9x16.png",
+            "4:5": "characters/chris/tenues/veste-en-jean/desk/chris-4x5.png",
+            "1:1": "characters/chris/tenues/veste-en-jean/desk/chris-1x1.png"
           }
         }
       }

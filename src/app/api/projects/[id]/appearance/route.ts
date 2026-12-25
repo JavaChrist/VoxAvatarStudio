@@ -10,7 +10,7 @@ type Context = { params: Promise<{ id: string }> };
 
 const NO_STORE = { "Cache-Control": "private, no-store" };
 
-/** Corps : { outfit: string, pose: "standing" | "seated" }. La tenue doit exister dans cette pose. */
+/** Corps : { outfit: string, pose: "standing" | "seated" | "desk" }. La tenue doit exister dans cette pose. */
 export async function PUT(request: Request, { params }: Context) {
   const user = await getSessionUser();
   if (!user) return Response.json({ error: "unauthorized" }, { status: 401 });

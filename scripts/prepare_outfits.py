@@ -2,8 +2,10 @@
 
 Sources live in Personnage/Tenues/<outfit name>/ for Chris and Personnage/Inès/Tenues/<outfit name>/ for Inès,
 one image per pose:
-  debout.png  standing, full body, facing the viewer (framing of the grey T-shirt one)
-  assis.png   seated behind a desk, desk across the bottom (framing of the "portrait 3D au bureau" ones)
+  debout.png  standing, full body, facing the viewer
+  assis.png   seated on a chair, full body, nothing in front of the character
+  bureau.png  seated behind a desk, the whole scene (desk, chair, floor) in the image
+Every source is one cut-out subject on a plain or transparent backdrop: the script never adds scenery.
 The folder name is the name shown in the app. A missing pose image just means that pose is not offered.
 An optional retouches.json fixes what the cut got wrong, as polygons in source pixels, for example
 {"standing": {"keep": [[[x, y], ...]], "clear": [[[x, y], ...]]}}: "keep" restores the source inside the
@@ -57,25 +59,33 @@ def select_character(character: str) -> None:
 
 select_character("chris")
 GREEN = (0, 255, 0)
-POSE_FILES = {"standing": "debout.png", "seated": "assis.png"}
+POSE_FILES = {"standing": "debout.png", "seated": "assis.png", "desk": "bureau.png"}
 THUMB_HEIGHT = 320
 
-# Standing: the whole body, from the hair to the feet, in every format.
-STANDING = {"9:16": (1080, 1920), "4:5": (1080, 1350), "1:1": (1080, 1080)}
+# Per pose and format: the canvas, and how much of the subject's height the frame shows.
+# 1.0 keeps all of it, feet included, under the head and over the feet the margins below. Less than that
+# crops from the bottom, so a seated pose fills a square instead of floating in the middle of it: the
+# subject then hangs from the top margin and its lower part falls past the bottom edge.
+FRAMES = {
+    "standing": {"9:16": ((1080, 1920), 1.0), "4:5": ((1080, 1350), 1.0), "1:1": ((1080, 1080), 1.0)},
+    "seated": {"9:16": ((1080, 1920), 1.0), "4:5": ((1080, 1350), 0.85), "1:1": ((1080, 1080), 0.72)},
+}
+
+# At a desk the whole scene is in the source, floor and chair base included, so fitting it whole would
+# leave the presenter small. The frame hangs on two lines instead: head_top is where the top of the hair
+# lands and desk_below how much desk shows under its edge, both as a share of canvas height. Above the
+# head: room for the image cards; on the desk: the captions. The desk then runs past both sides, which is
+# what we want, and the floor falls below the frame.
+DESK = {
+    "9:16": {"size": (1080, 1920), "head_top": 0.40, "desk_below": 0.17},
+    "4:5": {"size": (1080, 1350), "head_top": 0.34, "desk_below": 0.14},
+    "1:1": {"size": (1080, 1080), "head_top": 0.26, "desk_below": 0.15},
+}
 TOP_MARGIN = 0.07  # empty space above the head, as a share of canvas height
 BOTTOM_MARGIN = 0.03  # empty space under the feet
 SIDE_MARGIN = 0.05  # minimum empty space on each side
 FULL_BODY = "full"  # framing recorded in the catalog; the montage zooms further on these in close-ups
 
-# Seated: head_top is where the top of the hair lands, desk_below how much desk shows under its top edge,
-# both as a share of canvas height. Above the head: room for the image cards; on the desk: the captions.
-SEATED = {
-    "9:16": {"size": (1080, 1920), "head_top": 0.40, "desk_below": 0.17},
-    "4:5": {"size": (1080, 1350), "head_top": 0.34, "desk_below": 0.14},
-    "1:1": {"size": (1080, 1080), "head_top": 0.26, "desk_below": 0.15},
-}
-OPAQUE_BELOW_EDGE = 4  # rows under the desk edge forced opaque (rembg can thin out flat wood)
-ARMS_ON_EDGE_ROWS = 75  # source rows under that where the elbows and hands (with their shadow) rest on the desk
 BACKDROP_RANGE = (22, 62)  # colour distance to the backdrop: removed below the first value, kept above the second
 
 
@@ -86,19 +96,6 @@ def slug(name: str) -> str:
 
 def rel(path: Path) -> str:
     return path.relative_to(ROOT).as_posix()
-
-
-def is_wood(pixel: tuple[int, int, int]) -> bool:
-    r, g, b = pixel
-    return r - b > 60
-
-
-def desk_top(image: Image.Image) -> int:
-    """First row, scanning both edges from the middle down, where the wall turns into wood."""
-    for y in range(image.height // 2, image.height):
-        if is_wood(image.getpixel((3, y))) and is_wood(image.getpixel((image.width - 4, y))):
-            return y
-    raise SystemExit("desk edge not found")
 
 
 def coverage(polygon: list, size: tuple[int, int]) -> np.ndarray:
@@ -131,56 +128,57 @@ def retouch(source: Image.Image, cutout: Image.Image, areas: dict) -> Image.Imag
     return Image.fromarray(np.dstack([color, alpha * 255]).round().astype(np.uint8), "RGBA")
 
 
-def standing(cutout: Image.Image, out: Path) -> tuple[dict[str, str], dict[str, list[int]]]:
-    body = cutout.crop(cutout.getchannel("A").point(lambda a: 255 if a > 16 else 0).getbbox())
-    refs, boxes = {}, {}
-    for fmt, (cw, ch) in STANDING.items():
-        # Biggest scale that fits the width (with side margins) and the height (with both margins).
-        scale = min(cw * (1 - 2 * SIDE_MARGIN) / body.width, ch * (1 - TOP_MARGIN - BOTTOM_MARGIN) / body.height)
+def desk_edge(cutout: Image.Image) -> int:
+    """Row where the desk starts, the first one almost as wide as the widest: the top of its surface.
+
+    The desk is by far the widest thing in the scene, so the cut-out's own width says where it begins.
+    Reading the wood's colour instead fails on a source whose transparent pixels kept a colour underneath.
+    """
+    widths = (np.asarray(cutout.getchannel("A")) > 16).sum(axis=1)
+    rows = np.nonzero(widths > 0.85 * widths.max())[0]
+    if not len(rows):
+        raise SystemExit("desk edge not found")
+    return int(rows[0])
+
+
+def at_desk(cutout: Image.Image, out: Path) -> dict[str, str]:
+    """One reference image per format, hung on the desk edge and the top of the head."""
+    box = cutout.getchannel("A").point(lambda a: 255 if a > 16 else 0).getbbox()
+    body = cutout.crop(box)
+    head_to_desk = desk_edge(cutout) - box[1]
+    refs = {}
+    for fmt, spec in DESK.items():
+        cw, ch = spec["size"]
+        # Big enough for the wanted gap between the head and the desk, and never so small that the desk
+        # stops short of the sides.
+        scale = max(ch * (1 - spec["head_top"] - spec["desk_below"]) / head_to_desk, cw / body.width)
         resized = body.resize((round(body.width * scale), round(body.height * scale)), Image.LANCZOS)
         canvas = Image.new("RGB", (cw, ch), GREEN)
-        x, y = (cw - resized.width) // 2, ch - round(ch * BOTTOM_MARGIN) - resized.height
-        canvas.paste(resized, (x, y), resized)
-        refs[fmt] = save(canvas, out, fmt, f"{CHARACTER}-full")
+        # The desk edge sits desk_below above the bottom; the floor under it falls outside the frame.
+        y = round(ch * (1 - spec["desk_below"]) - head_to_desk * scale)
+        canvas.paste(resized, ((cw - resized.width) // 2, y), resized)
+        refs[fmt] = save(canvas, out, fmt, CHARACTER)
+    return refs
+
+
+def compose(cutout: Image.Image, out: Path, pose: str) -> tuple[dict[str, str], dict[str, list[int]]]:
+    """One reference image per format: the cut-out subject, centred on pure green."""
+    body = cutout.crop(cutout.getchannel("A").point(lambda a: 255 if a > 16 else 0).getbbox())
+    refs, boxes = {}, {}
+    for fmt, ((cw, ch), visible) in FRAMES[pose].items():
+        room = ch * (1 - TOP_MARGIN - BOTTOM_MARGIN if visible == 1 else 1 - TOP_MARGIN)
+        # Biggest scale that fits the width (with side margins) and the share of the height shown.
+        scale = min(cw * (1 - 2 * SIDE_MARGIN) / body.width, room / (body.height * visible))
+        resized = body.resize((round(body.width * scale), round(body.height * scale)), Image.LANCZOS)
+        canvas = Image.new("RGB", (cw, ch), GREEN)
+        x = (cw - resized.width) // 2
+        y = ch - round(ch * BOTTOM_MARGIN) - resized.height if visible == 1 else round(ch * TOP_MARGIN)
+        canvas.paste(resized, (x, y), resized)  # what falls past the bottom edge is cropped off
+        refs[fmt] = save(canvas, out, fmt, f"{CHARACTER}-full" if pose == "standing" else CHARACTER)
         # Where the character sits on the green, as [x, y, width, height]: a shot with two of them needs
         # the feet line and the body height, which the margins alone do not give once a pose is wide.
         boxes[fmt] = [x, y, resized.width, resized.height]
     return refs, boxes
-
-
-def seated(source: Image.Image, cutout: Image.Image, out: Path) -> dict[str, str]:
-    edge = desk_top(source)
-    hair_top = cutout.getchannel("A").point(lambda a: 255 if a > 16 else 0).getbbox()[1]
-    refs = {}
-    for fmt, spec in SEATED.items():
-        cw, ch = spec["size"]
-        scale = ch * (1 - spec["head_top"] - spec["desk_below"]) / (edge - hair_top)
-        bottom = edge + round(spec["desk_below"] * ch / scale)
-        if bottom > cutout.height:
-            print(f"  warning: {fmt} needs {bottom - cutout.height} more desk rows than the source has")
-            bottom = cutout.height
-        body = cutout.crop((0, hair_top, cutout.width, bottom))
-        body = body.resize((round(body.width * scale), round(body.height * scale)), Image.LANCZOS)
-
-        canvas = Image.new("RGB", (cw, ch), GREEN)
-        x = (cw - body.width) // 2
-        y = ch - body.height
-
-        # Desk band widened with mirrored copies on each side, so the desk reaches both edges.
-        band_top = round((edge + OPAQUE_BELOW_EDGE - hair_top) * scale)
-        band = body.crop((0, band_top, body.width, body.height)).convert("RGB")
-        # Elbows and hands rest on the desk: in the copies, the top rows are replaced by plain wood from just below.
-        arms = min(band.height // 2, round(ARMS_ON_EDGE_ROWS * scale))
-        if arms:
-            band.paste(band.crop((0, arms, band.width, 2 * arms)), (0, 0))
-        mirrored = ImageOps.mirror(band)
-        for offset in range(-body.width, cw + body.width, body.width):
-            tile = band if (offset // body.width) % 2 == 0 else mirrored
-            canvas.paste(tile, (x + offset, y + band_top))
-
-        canvas.paste(body, (x, y), body)
-        refs[fmt] = save(canvas, out, fmt, CHARACTER)
-    return refs
 
 
 def save(canvas: Image.Image, out: Path, fmt: str, name: str) -> str:
@@ -225,11 +223,20 @@ def built(outfit_id: str, pose: str) -> dict | None:
     return None
 
 
+def box_keys(pose: str, boxes: dict[str, list[int]] | None) -> dict[str, object]:
+    """Where the body sits, recorded for the standing pose alone: the only one framed whole.
+
+    A shot with two characters scales them from these boxes, and a seated one would need its own
+    measurement, so the others say nothing rather than say something unchecked.
+    """
+    return {"body_boxes": boxes, "framing": FULL_BODY} if pose == "standing" and boxes else {}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Build the reference images of a character.")
     parser.add_argument("--character", choices=sorted(CHARACTERS), default="chris")
     parser.add_argument("--missing", action="store_true", help="keep the images already built")
-    parser.add_argument("--recompose", action="store_true", help="rebuild the standing images from their saved cutouts")
+    parser.add_argument("--recompose", action="store_true", help="rebuild the reference images from their saved cutouts")
     args = parser.parse_args()
     select_character(args.character)
     cutter = None
@@ -249,10 +256,14 @@ def main() -> None:
                 # A standing entry built before the body box was recorded is recomposed from its saved
                 # cutout, which costs nothing, rather than cut again.
                 stale = pose == "standing" and "body_boxes" not in entry
-                if pose == "standing" and (args.recompose or stale):
+                if args.recompose or stale:
                     print(f"{folder.name} / {pose} ({'recomposed' if args.recompose else 'body box added'})")
-                    refs, boxes = standing(Image.open(out / "cutout.png").convert("RGBA"), out)
-                    entry = {**entry, "reference_images": refs, "body_boxes": boxes, "framing": FULL_BODY}
+                    cutout = Image.open(out / "cutout.png").convert("RGBA")
+                    if pose == "desk":
+                        refs, boxes = at_desk(cutout, out), None
+                    else:
+                        refs, boxes = compose(cutout, out, pose)
+                    entry = {**entry, "reference_images": refs, **box_keys(pose, boxes)}
                 poses[pose] = entry
                 continue
             print(f"{folder.name} / {pose}")
@@ -267,22 +278,16 @@ def main() -> None:
             retouches = folder / "retouches.json"
             if retouches.exists():
                 cutout = retouch(source, cutout, json.loads(retouches.read_text(encoding="utf-8")).get(pose, {}))
-            if pose == "seated":
-                # Everything under the desk edge is desk: original pixels, fully opaque. Alpha matting can
-                # fail on flat wood and shift its colours, so the cutout's own pixels are not kept there.
-                below = (0, desk_top(source) + OPAQUE_BELOW_EDGE, cutout.width, cutout.height)
-                cutout.paste(source.crop(below).convert("RGBA"), below[:2])
             cutout.save(out / "cutout.png")
-            boxes = None
-            if pose == "standing":
-                refs, boxes = standing(cutout, out)
+            if pose == "desk":
+                refs, boxes = at_desk(cutout, out), None
             else:
-                refs = seated(source, cutout, out)
+                refs, boxes = compose(cutout, out, pose)
             poses[pose] = {
                 "source": rel(source_path),
                 "thumbnail": thumbnail(cutout, THUMBS / f"{outfit_id}-{pose}.webp"),
                 "reference_images": refs,
-                **({"body_boxes": boxes, "framing": FULL_BODY} if pose == "standing" else {}),
+                **box_keys(pose, boxes),
             }
         if poses:
             outfits.append({"id": outfit_id, "name": folder.name, "poses": poses})

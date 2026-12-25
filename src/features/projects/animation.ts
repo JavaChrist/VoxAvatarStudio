@@ -77,7 +77,9 @@ export function animationConservation(pose: Pose | undefined, framing: Framing |
     IDENTITY[character],
     "Conserver la tenue et les proportions du corps.",
     framingLine,
-    pose === "seated" ? (character === "ines" ? "Inès reste assise." : "Chris reste assis.") : "",
+    !pose || pose === "standing"
+      ? ""
+      : `${name} reste assis${character === "ines" ? "e" : ""}${pose === "desk" ? " à son bureau" : ""}.`,
     "Caméra fixe. Fond vert stable, uniforme, sans ombre ni décor.",
   ]
     .filter(Boolean)
