@@ -40,7 +40,9 @@ describe("instructions d'animation", () => {
     assert.equal(sameAnimationPrompt("Un salut.", ""), false);
     assert.equal(sameAnimationPrompt("Un salut.", "Un salut."), true);
     assert.equal(sameAnimationPrompt("Un salut.", "Autre geste."), false);
-    assert.equal(avatarJustFinished({ "9:16": { state: "running" } }, { "9:16": { format: "9:16", state: "done" } }), true);
-    assert.equal(avatarJustFinished({ "9:16": { state: "done" } }, { "9:16": { format: "9:16", state: "done" } }), false);
+    assert.equal(avatarJustFinished({ "9:16": { state: "running" } }, { "9:16": { state: "done" } }), true);
+    assert.equal(avatarJustFinished({ "9:16": { state: "done" } }, { "9:16": { state: "done" } }), false);
+    // Une réplique a sa propre clé : la fin d'un clip ne se confond pas avec celle d'un autre.
+    assert.equal(avatarJustFinished({ "9:16#01": { state: "done" } }, { "9:16#02": { state: "done" } }), true);
   });
 });

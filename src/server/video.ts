@@ -6,13 +6,16 @@ import { ApiError } from "@fal-ai/client";
 import { appearanceCharacter, outfitPose, type Appearance } from "@/features/projects/appearance";
 import { KLING_PROMPT_MAX, klingAvatarPrompt, readAnimationPrompt } from "@/features/projects/animation";
 import type { Project, VideoFormat } from "@/features/projects/schema";
+import { sceneSpeaker, type Speaker } from "@/features/projects/script";
 import {
   AVATAR_OUTPUT_KEPT_MS,
   avatarCostUsd,
+  avatarKey,
   avatarStoragePath,
   estimateAvatarCostUsd,
   isAvatarPending,
   isAvatarStalled,
+  sceneNumber,
   type AvatarVideo,
   type FalOutput,
   avatarAppearance,
@@ -44,7 +47,17 @@ export const AVATAR_URL_TTL_SECONDS = 15 * 60;
 /** Erreur métier : `code` est renvoyé au navigateur, jamais le détail du fournisseur. */
 export class AvatarGenerationError extends Error {
   constructor(
-    readonly code: "voice_missing" | "appearance_missing" | "format_invalid" | "already_running" | "reference_missing" | "prompt_invalid" | "provider_busy" | "provider_error",
+    readonly code:
+      | "voice_missing"
+      | "appearance_missing"
+      | "format_invalid"
+      | "scene_invalid"
+      | "scene_voice_missing"
+      | "already_running"
+      | "reference_missing"
+      | "prompt_invalid"
+      | "provider_busy"
+      | "provider_error",
     detail: string,
   ) {
     super(detail);
@@ -56,6 +69,8 @@ export const AVATAR_ERROR_STATUS: Record<AvatarGenerationError["code"], number> 
   voice_missing: 409,
   appearance_missing: 409,
   format_invalid: 422,
+  scene_invalid: 422,
+  scene_voice_missing: 409,
   already_running: 409,
   prompt_invalid: 422,
   reference_missing: 500,
@@ -86,9 +101,16 @@ export async function signedReadUrl(path: string, ttlSeconds: number, responseTy
  * Adresse que fal appelle quand la vidéo est prête, sur le domaine de production (variable fournie par Vercel).
  * Absente en local : seul le suivi de la page récupère alors la vidéo.
  */
-function webhookUrl(projectId: string, format: VideoFormat): string | undefined {
+function webhookUrl(projectId: string, format: VideoFormat, scene: number | null, speaker: Speaker): string | undefined {
   const host = process.env.VERCEL_PROJECT_PRODUCTION_URL;
-  return host ? `https://${host}/api/webhooks/fal?${new URLSearchParams({ project: projectId, format })}` : undefined;
+  if (!host) return undefined;
+  const search = new URLSearchParams({ project: projectId, format });
+  // Clip d'une réplique : le webhook doit retrouver la bonne entrée, dans la bonne carte.
+  if (scene != null) {
+    search.set("scene", sceneNumber(scene));
+    search.set("speaker", speaker);
+  }
+  return `https://${host}/api/webhooks/fal?${search}`;
 }
 
 /**
@@ -99,17 +121,31 @@ function webhookUrl(projectId: string, format: VideoFormat): string | undefined 
 export async function startAvatar(
   project: Project,
   format: VideoFormat,
+  scene: number | null = null,
   hooks?: { onBilledAttempt?: () => void },
 ): Promise<AvatarVideo> {
   const voice = project.voice;
   if (!voice) throw new AvatarGenerationError("voice_missing", "pas de voix");
   if (!project.formats.includes(format)) throw new AvatarGenerationError("format_invalid", `format ${format} non choisi`);
-  const current = project.avatars[format];
+
+  // Clip d'une réplique : sa voix seule, donc jamais de silence envoyé à Kling, et le personnage qui la dit.
+  const line = scene == null ? null : project.script?.scenes[scene];
+  if (scene != null && !line) throw new AvatarGenerationError("scene_invalid", `réplique ${scene + 1} absente du script`);
+  const timing = scene == null ? null : voice.scenes?.[scene];
+  if (scene != null && !timing?.storagePath) {
+    throw new AvatarGenerationError("scene_voice_missing", `pas de voix pour la réplique ${scene + 1}`);
+  }
+  const speaker: Speaker = line ? sceneSpeaker(line) : "main";
+  const audioPath = timing?.storagePath ?? voice.storagePath;
+  const voiceSeconds = timing ? Math.round((timing.end - timing.start) * 1000) / 1000 : voice.durationSeconds;
+
+  const siblings = speaker === "partner" ? project.partnerAvatars : project.avatars;
+  const current = siblings[avatarKey(format, scene)];
   if (current && isAvatarPending(current) && !isAvatarStalled(current)) {
     throw new AvatarGenerationError("already_running", "génération déjà en cours");
   }
 
-  const appearance = project.appearance;
+  const appearance = speaker === "partner" ? project.partner : project.appearance;
   if (!appearance) throw new AvatarGenerationError("appearance_missing", "aucune tenue choisie");
   const instructions = readAnimationPrompt(project.animationPrompt);
   if (instructions === null) throw new AvatarGenerationError("prompt_invalid", "instruction trop longue");
@@ -127,7 +163,7 @@ export async function startAvatar(
   // Liens signés localement avec la clé du compte de service (gratuit) ; fal les lit sans autre accès au bucket.
   const [image, audio] = await Promise.all([
     signedReadUrl(imagePath, INPUT_URL_TTL_SECONDS),
-    signedReadUrl(voice.storagePath, INPUT_URL_TTL_SECONDS),
+    signedReadUrl(audioPath, INPUT_URL_TTL_SECONDS),
   ]);
 
   let requestId: string;
@@ -136,7 +172,7 @@ export async function startAvatar(
       input: { image_url: image.url, audio_url: audio.url, ...(prompt ? { prompt } : {}) },
       startTimeout: START_TIMEOUT_SECONDS,
       headers: { "X-Fal-Object-Lifecycle-Preference": OUTPUT_LIFECYCLE },
-      webhookUrl: webhookUrl(project.id, format),
+      webhookUrl: webhookUrl(project.id, format, scene, speaker),
     });
     requestId = queued.request_id;
     hooks?.onBilledAttempt?.();
@@ -147,14 +183,14 @@ export async function startAvatar(
     throw new AvatarGenerationError("provider_error", `fal submit ${status || "réseau"}`);
   }
 
-  const estimatedCostUsd = Math.round(estimateAvatarCostUsd(voice.durationSeconds) * 1000) / 1000;
-  console.info("[video] submitted", { format, ...appearance, requestId, voiceSeconds: voice.durationSeconds, estimatedCostUsd });
+  const estimatedCostUsd = Math.round(estimateAvatarCostUsd(voiceSeconds) * 1000) / 1000;
+  console.info("[video] submitted", { format, scene, speaker, ...appearance, requestId, voiceSeconds, estimatedCostUsd });
   return {
     format,
     state: "queued",
     requestId,
     voiceGeneratedAt: voice.generatedAt,
-    voiceSeconds: voice.durationSeconds,
+    voiceSeconds,
     estimatedCostUsd,
     submittedAt: new Date().toISOString(),
     completedAt: null,
@@ -165,6 +201,7 @@ export async function startAvatar(
     outfit: appearance.outfit,
     pose: appearance.pose,
     // Firestore refuse les valeurs undefined : le champ n'existe que s'il est connu.
+    ...(scene == null ? {} : { scene, speaker }),
     ...(framing && { framing }),
     ...(instructions ? { animationPrompt: instructions } : {}),
   };
@@ -241,12 +278,12 @@ async function copyToStorage(sourceUrl: string, storagePath: string): Promise<nu
  */
 async function collectAvatar(projectId: string, video: AvatarVideo, output: FalOutput): Promise<AvatarVideo | null> {
   const waiting: AvatarVideo = { ...video, state: "running", falOutput: output };
-  const storagePath = avatarStoragePath(projectId, video.format);
+  const storagePath = avatarStoragePath(projectId, video.format, video.scene);
   try {
     const bytes = await copyToStorage(output.url, storagePath);
     const { durationSeconds } = output;
     const costUsd = durationSeconds === null ? null : Math.round(avatarCostUsd(durationSeconds) * 1000) / 1000;
-    console.info("[video] usage", { format: video.format, requestId: video.requestId, seconds: durationSeconds, costUsd, bytes });
+    console.info("[video] usage", { format: video.format, scene: video.scene, requestId: video.requestId, seconds: durationSeconds, costUsd, bytes });
     const done: AvatarVideo = { ...video, state: "done", storagePath, durationSeconds, costUsd, error: null, completedAt: new Date().toISOString() };
     delete done.falOutput;
     return done;
@@ -334,6 +371,7 @@ export function applyFalCall(video: AvatarVideo, call: FalCall): AvatarVideo | n
 /** Lien de lecture temporaire du MP4 (URL signée V4, gratuite). Le propriétaire doit avoir été vérifié par getProject. */
 export async function avatarUrl(video: AvatarVideo, topic: string): Promise<{ url: string; expiresAt: string } | null> {
   if (video.state !== "done" || !video.storagePath) return null;
-  const name = videoFileName(topic, video.format, appearanceCharacter(avatarAppearance(video)));
+  const character = appearanceCharacter(avatarAppearance(video));
+  const name = videoFileName(topic, video.format, video.scene == null ? character : `${character}-${sceneNumber(video.scene)}`);
   return signedReadUrl(video.storagePath, AVATAR_URL_TTL_SECONDS, "video/mp4", contentDisposition("inline", name));
 }

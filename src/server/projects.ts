@@ -4,7 +4,7 @@ import { outfitPose, readAppearance, readPartner, type Appearance } from "@/feat
 import type { ProjectCard } from "@/features/projects/library";
 import { planNewProjectFolder, planProjectFlags, planProjectMove, readPlacement, type OwnedFolder, type PlacedProject } from "@/features/projects/organization";
 import { VIDEO_FORMATS, type Project, type ProjectInput } from "@/features/projects/schema";
-import { toScene, totals, type Script, type ScriptEdit } from "@/features/projects/script";
+import { isSpeaker, toScene, totals, type Script, type ScriptEdit, type Speaker } from "@/features/projects/script";
 import { collectRenders, hasActiveRenderList, isRenderFilePath, isValidRenderId, type ProjectRender } from "@/features/projects/render";
 import { hasUnauthorizedNewRefs, newAssetRefs, planTimelineSave, splitMediaKey, type TimelineGuard } from "@/features/montage/edit";
 import { declaredMedia } from "@/features/projects/media";
@@ -13,7 +13,7 @@ import { getBackground } from "@/server/backgrounds";
 import { getMusic } from "@/server/music";
 import { getSignature } from "@/server/signatures";
 import { compactExpenseArchive, toExpenseSource } from "@/features/budget/history";
-import { hasActiveProjectAvatar } from "@/features/projects/video";
+import { avatarSpeaker, hasActiveProjectAvatar, readAvatarKey, videoKey } from "@/features/projects/video";
 import { EMPTY_OVERRIDE } from "@/features/projects/signature-override";
 import type { AvatarVideo } from "@/features/projects/video";
 import { voiceText, type Voice } from "@/features/projects/voice";
@@ -423,35 +423,47 @@ export async function savePartner(id: string, partner: Appearance | null): Promi
   return toProject(await ref.get());
 }
 
-// FieldPath : le format contient « : », qu'on ne met pas dans un chemin pointé.
-const avatarField = (format: string) => new FieldPath("avatars", format);
+/**
+ * FieldPath : la clé contient « : » et parfois « # », qu'on ne met pas dans un chemin pointé. Le second personnage a
+ * sa propre carte : une réplique et sa voisine ne se marchent donc jamais dessus.
+ */
+const avatarField = (key: string, speaker: Speaker) =>
+  new FieldPath(speaker === "partner" ? "partnerAvatars" : "avatars", key);
+
+/** Emplacement d'un clip : son format seul, ou « format#NN » pour le clip d'une réplique. */
+const videoField = (video: AvatarVideo) => avatarField(videoKey(video), avatarSpeaker(video));
 
 /**
- * Enregistre un travail qui vient d'être lancé, à la place de la vidéo précédente du format, sans toucher aux autres
- * formats. Le propriétaire doit avoir été vérifié par getProject.
+ * Enregistre un travail qui vient d'être lancé, à la place du clip précédent, sans toucher aux autres formats ni aux
+ * autres répliques. Le propriétaire doit avoir été vérifié par getProject.
  */
 export async function saveAvatar(id: string, video: AvatarVideo): Promise<Project> {
   const ref = projects().doc(id);
-  await ref.update(avatarField(video.format), video, "updatedAt", FieldValue.serverTimestamp());
+  await ref.update(videoField(video), video, "updatedAt", FieldValue.serverTimestamp());
   return toProject(await ref.get());
 }
 
-/** Vidéo d'un format, lue sans utilisateur connecté : réservé au webhook fal, une fois sa signature vérifiée. */
-export async function getAvatar(id: string, format: string): Promise<AvatarVideo | null> {
-  if (!isValidId(id) || !(VIDEO_FORMATS as readonly string[]).includes(format)) return null;
+/**
+ * Clip d'un format, ou d'une réplique, lu sans utilisateur connecté : réservé au webhook fal, une fois sa signature
+ * vérifiée. La clé vient de l'adresse appelée, qui n'est pas signée : le numéro du travail fait foi ensuite.
+ */
+export async function getAvatar(id: string, key: string, speaker: string): Promise<AvatarVideo | null> {
+  if (!isValidId(id) || !isSpeaker(speaker)) return null;
+  const parsed = readAvatarKey(key);
+  if (!parsed || !(VIDEO_FORMATS as readonly string[]).includes(parsed.format)) return null;
   const snapshot = await projects().doc(id).get();
-  return (snapshot.get(avatarField(format)) as AvatarVideo | undefined) ?? null;
+  return (snapshot.get(avatarField(key, speaker)) as AvatarVideo | undefined) ?? null;
 }
 
 /**
  * Enregistre l'avancement d'un travail. Le webhook et le suivi de la page peuvent écrire en même temps : la
- * transaction n'écrit que si le format suit toujours le même travail et n'est pas déjà terminé, et ne laisse pas un
+ * transaction n'écrit que si le clip suit toujours le même travail et n'est pas déjà terminé, et ne laisse pas un
  * état plus ancien effacer la vidéo annoncée par fal. Le projet passe en « Vidéo prête » dès qu'une vidéo est
  * terminée. Renvoie la vidéo enregistrée, ou null si rien n'a été écrit.
  */
 export async function updateAvatar(id: string, video: AvatarVideo): Promise<AvatarVideo | null> {
   const ref = projects().doc(id);
-  const field = avatarField(video.format);
+  const field = videoField(video);
   return adminDb().runTransaction(async (transaction) => {
     const current = (await transaction.get(ref)).get(field) as AvatarVideo | undefined;
     if (!current || current.requestId !== video.requestId || current.state === "done") return null;

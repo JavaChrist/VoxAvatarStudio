@@ -1,9 +1,10 @@
 // Vidéo « Chris qui parle » d'un projet (Kling AI Avatar v2 Pro sur fal.ai), une par format, sur fond vert.
 // Partagé entre le serveur et le navigateur : aucun secret ici.
-import { avatarJustFinished } from "./avatar-refresh";
-import { sameAnimationPrompt } from "./animation";
-import { DEFAULT_APPEARANCE, sameAppearance, type Appearance, type Framing, type Pose } from "./appearance";
+import { avatarJustFinished } from "./avatar-refresh.ts";
+import { sameAnimationPrompt } from "./animation.ts";
+import { DEFAULT_APPEARANCE, sameAppearance, type Appearance, type Framing, type Pose } from "./appearance.ts";
 import type { VideoFormat } from "./schema";
+import type { Speaker } from "./script";
 import type { Voice } from "./voice";
 import { estimateAvatarSeconds } from "./pricing.ts";
 
@@ -64,14 +65,50 @@ export interface AvatarVideo {
   framing?: Framing;
   /** Instruction d'animation envoyée à Kling. Absente : aucune, comme avant ce champ. */
   animationPrompt?: string;
+  /**
+   * Réplique couverte par ce clip, à partir de 0. Absente : le clip couvre toute la voix, comme pour un projet
+   * à un seul personnage. Un duo a un clip par réplique, pour ne jamais envoyer de silence à Kling.
+   */
+  scene?: number;
+  /** Qui parle dans ce clip. Absent : le personnage principal, comme avant le duo. */
+  speaker?: Speaker;
   /** Présente seulement entre l'annonce de fal et la fin de la copie. */
   falOutput?: FalOutput;
   /** Hold 01D.2. Absent sur les vidéos d'avant le raccord. */
   holdId?: string;
 }
 
-/** Une entrée par format déjà lancé. */
-export type AvatarVideos = Partial<Record<VideoFormat, AvatarVideo>>;
+/**
+ * Une entrée par clip déjà lancé. La clé est le format seul quand le clip couvre toute la voix, et
+ * « format#NN » pour le clip d'une réplique : un duo en a un par scène, rangé dans la carte de son locuteur.
+ */
+export type AvatarVideos = Record<string, AvatarVideo>;
+
+/** Numéro de réplique affiché et stocké : « 01 » pour la première. */
+export const sceneNumber = (scene: number) => String(scene + 1).padStart(2, "0");
+
+/** Clé d'un clip dans la carte des vidéos. */
+export const avatarKey = (format: VideoFormat, scene?: number | null) =>
+  scene == null ? format : `${format}#${sceneNumber(scene)}`;
+
+/** Clé d'un clip déjà enregistré. */
+export const videoKey = (video: AvatarVideo) => avatarKey(video.format, video.scene);
+
+/**
+ * Relit une clé reçue d'ailleurs (le webhook fal). Renvoie null si elle n'a pas la forme attendue ; le format
+ * lui-même est vérifié par l'appelant, qui connaît les formats du projet.
+ */
+export function readAvatarKey(key: string): { format: string; scene: number | null } | null {
+  const parts = key.split("#");
+  if (parts.length > 2 || !parts[0]) return null;
+  if (parts.length === 1) return { format: parts[0], scene: null };
+  if (!/^\d{2}$/.test(parts[1]!)) return null;
+  const scene = Number(parts[1]) - 1;
+  return scene >= 0 ? { format: parts[0], scene } : null;
+}
+
+/** Carte où ranger le clip : le second personnage a la sienne (partnerAvatars). */
+export const avatarSpeaker = (video: AvatarVideo): Speaker => video.speaker ?? "main";
 
 export const estimateAvatarMinutes = (voiceSeconds: number) =>
   Math.max(1, Math.ceil((estimateAvatarSeconds(voiceSeconds) * AVATAR_GENERATION_SECONDS_PER_SECOND) / 60));
@@ -103,9 +140,12 @@ export const isAvatarStale = (video: AvatarVideo, voice: Voice | null, appearanc
   isAvatarOtherAppearance(video, appearance) ||
   !sameAnimationPrompt(video.animationPrompt, animationPrompt);
 
-/** Chemin privé du MP4 d'un format : `9:16` devient `avatar-9x16.mp4`. */
-export const avatarStoragePath = (projectId: string, format: VideoFormat) =>
-  `projects/${projectId}/avatar-${format.replace(":", "x")}.mp4`;
+/**
+ * Chemin privé du MP4 : `9:16` devient `avatar-9x16.mp4`, et le clip d'une réplique `avatar-9x16-scene-02.mp4`.
+ * Une réplique n'a qu'un locuteur : le numéro suffit à distinguer les clips des deux personnages.
+ */
+export const avatarStoragePath = (projectId: string, format: VideoFormat, scene?: number | null) =>
+  `projects/${projectId}/avatar-${format.replace(":", "x")}${scene == null ? "" : `-scene-${sceneNumber(scene)}`}.mp4`;
 
 /** Vrai si une vidéo est en cours chez fal (hors travail bloqué) : la voix et le projet ne doivent pas changer pendant ce temps. */
 export const hasActiveAvatar = (avatars: AvatarVideos, now = Date.now()) =>

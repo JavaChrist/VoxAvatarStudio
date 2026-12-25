@@ -43,7 +43,10 @@ export async function POST(request: Request) {
   const search = new URL(request.url).searchParams;
   const projectId = search.get("project") ?? "";
   try {
-    const video = await getAvatar(projectId, search.get("format") ?? "");
+    // Clip d'une réplique : « format#NN » dans la carte de son locuteur ; sinon le format seul, dans avatars.
+    const scene = search.get("scene");
+    const format = search.get("format") ?? "";
+    const video = await getAvatar(projectId, scene ? `${format}#${scene}` : format, search.get("speaker") ?? "main");
     const next = video && applyFalCall(video, call);
     if (!next) return reply(200, { ignored: true });
     const saved = next === video ? video : await updateAvatar(projectId, next);

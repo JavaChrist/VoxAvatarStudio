@@ -1,5 +1,5 @@
 import { VIDEO_FORMATS, type Project, type VideoFormat } from "@/features/projects/schema";
-import type { AvatarVideos } from "@/features/projects/video";
+import { avatarKey, videoKey, type AvatarVideos } from "@/features/projects/video";
 import { isVoiceStale } from "@/features/projects/voice";
 import { hasEnv } from "@/server/env";
 import { errorCode } from "@/server/firebase-admin";
@@ -16,7 +16,7 @@ import { AVATAR_ERROR_STATUS, AvatarGenerationError, avatarUrl, refreshAvatar, s
 export const maxDuration = 300;
 
 type Context = { params: Promise<{ id: string }> };
-type PlaybackUrls = Partial<Record<VideoFormat, { url: string; expiresAt: string }>>;
+type PlaybackUrls = Partial<Record<string, { url: string; expiresAt: string }>>;
 
 const NO_STORE = { "Cache-Control": "private, no-store" };
 
@@ -31,26 +31,39 @@ async function loadProject(uid: string, id: string, scope: string): Promise<Proj
   }
 }
 
-/** Liens de lecture temporaires des formats terminés (gratuit). */
-async function playbackUrls(avatars: AvatarVideos, topic: string): Promise<PlaybackUrls> {
+/** Liens de lecture temporaires des clips terminés (gratuit), rangés sous la clé du clip. */
+async function playbackUrls(topic: string, ...maps: AvatarVideos[]): Promise<PlaybackUrls> {
   const urls: PlaybackUrls = {};
-  for (const video of Object.values(avatars)) {
-    const link = await avatarUrl(video, topic);
-    if (link) urls[video.format] = link;
+  for (const avatars of maps) {
+    for (const video of Object.values(avatars)) {
+      const link = await avatarUrl(video, topic);
+      if (link) urls[videoKey(video)] = link;
+    }
   }
   return urls;
 }
 
-/** Lance la vidéo d'un format chez fal : un appel facturé. Corps : { format: "9:16" | "4:5" | "1:1" }. */
+/** Numéro de réplique reçu du navigateur : un entier à partir de 0, ou rien pour un clip qui couvre toute la voix. */
+function readScene(value: unknown): number | null | "invalid" {
+  if (value === undefined || value === null) return null;
+  return Number.isInteger(value) && (value as number) >= 0 ? (value as number) : "invalid";
+}
+
+/**
+ * Lance un clip chez fal : un appel facturé. Corps : { format: "9:16" | "4:5" | "1:1", scene?: 0, animationPrompt?: "" }.
+ * Avec scene, le clip ne couvre que cette réplique, avec la voix de son locuteur : jamais de silence envoyé à Kling.
+ */
 export async function POST(request: Request, { params }: Context) {
   const user = await getSessionUser();
   if (!user) return Response.json({ error: "unauthorized" }, { status: 401 });
   if (!hasEnv("FAL_KEY")) return Response.json({ error: "not_configured" }, { status: 503 });
   const { id } = await params;
 
-  const body = (await request.json().catch(() => null)) as { format?: unknown; animationPrompt?: unknown } | null;
+  const body = (await request.json().catch(() => null)) as { format?: unknown; scene?: unknown; animationPrompt?: unknown } | null;
   if (!isFormat(body?.format)) return Response.json({ error: "format_invalid" }, { status: 422 });
   const format = body.format;
+  const scene = readScene(body.scene);
+  if (scene === "invalid") return Response.json({ error: "scene_invalid" }, { status: 422 });
   const animationPrompt = body.animationPrompt === undefined ? null : readAnimationPrompt(body.animationPrompt);
   if (animationPrompt === null && body.animationPrompt !== undefined) return Response.json({ error: "prompt_invalid" }, { status: 422 });
 
@@ -70,7 +83,11 @@ export async function POST(request: Request, { params }: Context) {
   if (isVoiceStale(project.voice, project.script, project.appearance, project.partner)) return Response.json({ error: "voice_stale" }, { status: 409 });
   if (isVoiceBusy(id)) return Response.json({ error: "in_progress" }, { status: 409 });
 
-  const estimateMicros = usdToMicros(estimateAvatarCostUsd(project.voice.durationSeconds));
+  // Un clip de réplique n'est facturé que sur sa propre durée.
+  const timing = scene == null ? null : project.voice.scenes?.[scene];
+  if (scene != null && !timing?.storagePath) return Response.json({ error: "scene_voice_missing" }, { status: 409 });
+  const seconds = timing ? timing.end - timing.start : project.voice.durationSeconds;
+  const estimateMicros = usdToMicros(estimateAvatarCostUsd(seconds));
   if (estimateMicros == null || estimateMicros <= 0) {
     return Response.json({ error: "invalid_amount" }, { status: 400 });
   }
@@ -79,13 +96,13 @@ export async function POST(request: Request, { params }: Context) {
     const paid = await runStudioPaid({
       uid: user.uid,
       projectId: id,
-      operation: `generate_avatar_video:${format}`,
+      operation: `generate_avatar_video:${avatarKey(format, scene)}`,
       estimateMicros,
       actor: { type: "session", id: user.uid },
       settleMode: "deferred",
       submit: async ({ markSubmitted, holdId }) => {
         const locked = await withVideoLock(id, async () => {
-          const video = await startAvatar(project, format, { onBilledAttempt: markSubmitted });
+          const video = await startAvatar(project, format, scene, { onBilledAttempt: markSubmitted });
           return saveAvatar(id, { ...video, holdId });
         });
         if (!locked) throw new SpendBusyError();
@@ -110,8 +127,8 @@ export async function POST(request: Request, { params }: Context) {
 }
 
 /**
- * Suivi (gratuit) : met à jour les formats en cours auprès de fal, copie les vidéos terminées dans Storage,
- * puis renvoie l'état de chaque format et un lien de lecture temporaire pour ceux qui sont prêts.
+ * Suivi (gratuit) : met à jour les clips en cours auprès de fal, copie les vidéos terminées dans Storage, puis renvoie
+ * l'état de chaque clip des deux personnages et un lien de lecture temporaire pour ceux qui sont prêts.
  */
 export async function GET(_request: Request, { params }: Context) {
   const user = await getSessionUser();
@@ -128,7 +145,7 @@ export async function GET(_request: Request, { params }: Context) {
       // Si un autre suivi tourne déjà sur ce projet, on renvoie simplement l'état enregistré.
       await withVideoLock(id, async () => {
         let changed = false;
-        for (const video of Object.values(project.avatars)) {
+        for (const video of [...Object.values(project.avatars), ...Object.values(project.partnerAvatars)]) {
           const updated = await refreshAvatar(id, video);
           if (!updated) continue;
           await updateAvatar(id, updated);
@@ -140,7 +157,12 @@ export async function GET(_request: Request, { params }: Context) {
       });
     }
     return Response.json(
-      { status: project.status, avatars: project.avatars, urls: await playbackUrls(project.avatars, project.topic) },
+      {
+        status: project.status,
+        avatars: project.avatars,
+        partnerAvatars: project.partnerAvatars,
+        urls: await playbackUrls(project.topic, project.avatars, project.partnerAvatars),
+      },
       { headers: NO_STORE },
     );
   } catch (error) {
