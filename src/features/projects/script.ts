@@ -14,6 +14,17 @@ export const SHOT_LABELS: Record<Shot, string> = {
 
 export const isShot = (value: unknown): value is Shot => (SHOTS as readonly unknown[]).includes(value);
 
+/**
+ * Qui parle dans une scène. Un rôle, pas un personnage : changer la tenue du duo ne périme aucun script.
+ * « main » est le personnage du projet (appearance), « partner » le second (partner).
+ */
+export const SPEAKERS = ["main", "partner"] as const;
+export type Speaker = (typeof SPEAKERS)[number];
+
+export const SPEAKER_LABELS: Record<Speaker, string> = { main: "Personnage principal", partner: "Second personnage" };
+
+export const isSpeaker = (value: unknown): value is Speaker => (SPEAKERS as readonly unknown[]).includes(value);
+
 export const SCRIPT_MODES = ["automatic", "adaptation", "manual"] as const;
 export type ScriptMode = (typeof SCRIPT_MODES)[number];
 
@@ -25,8 +36,10 @@ export function isScriptMode(value: unknown): value is ScriptMode {
 export const shotNeedsImage = (shot: Shot | undefined) => shot === "chris_image" || shot === "image_close";
 
 export interface Scene {
-  /** Texte prononcé par Chris, tel quel (sans indication de mise en scène). */
+  /** Texte prononcé par le personnage, tel quel (sans indication de mise en scène). */
   spokenText: string;
+  /** Qui parle ; absent = le personnage principal, comme tous les scripts d'avant le duo. */
+  speaker?: Speaker;
   /** Description de l'illustration de la scène (sert à générer l'image). */
   visualIntent: string;
   /** Plan choisi ; absent = automatique (image en carte au-dessus de Chris si la scène en a une). */
@@ -63,11 +76,24 @@ export function countWords(text: string): number {
 
 export const estimateSeconds = (words: number) => Math.round((words / WORDS_PER_SECOND) * 10) / 10;
 
+/** Locuteur effectif d'une scène : le personnage principal tant qu'aucun second n'est désigné. */
+export const sceneSpeaker = (scene: Pick<Scene, "speaker">): Speaker => scene.speaker ?? "main";
+
+/** Vrai si le script fait parler le second personnage : sans cela, le duo n'a rien à monter. */
+export const hasPartnerLines = (scenes: Pick<Scene, "speaker">[]) => scenes.some((scene) => scene.speaker === "partner");
+
 /** Construit une scène à partir du texte, en calculant mots et durée. */
-export function toScene(spokenText: string, visualIntent: string, shot?: Shot): Scene {
+export function toScene(spokenText: string, visualIntent: string, shot?: Shot, speaker?: Speaker): Scene {
   const words = countWords(spokenText);
-  // Champ absent plutôt qu'undefined : Firestore refuse undefined.
-  return { spokenText, visualIntent, ...(shot ? { shot } : {}), words, estimatedSeconds: estimateSeconds(words) };
+  // Champ absent plutôt qu'undefined : Firestore refuse undefined. « main » est la valeur par défaut, donc jamais écrite.
+  return {
+    spokenText,
+    visualIntent,
+    ...(shot ? { shot } : {}),
+    ...(speaker && speaker !== "main" ? { speaker } : {}),
+    words,
+    estimatedSeconds: estimateSeconds(words),
+  };
 }
 
 export function totals(scenes: Scene[]) {
@@ -91,7 +117,7 @@ export const SCRIPT_LIMITS = { titleMax: 120, scenesMax: 12, spokenMax: 1200, vi
 /** Modification manuelle envoyée par l'éditeur : mots et durées sont recalculés par le serveur. */
 export interface ScriptEdit {
   title: string;
-  scenes: { spokenText: string; visualIntent: string; shot?: Shot }[];
+  scenes: { spokenText: string; visualIntent: string; shot?: Shot; speaker?: Speaker }[];
 }
 
 export type ScriptEditResult = { ok: true; value: ScriptEdit } | { ok: false; errors: Record<string, string> };
@@ -116,11 +142,15 @@ export function validateScriptEdit(raw: unknown): ScriptEditResult {
     // Plan absent ou vide = automatique.
     const shot = isShot(item.shot) ? item.shot : undefined;
     const unknownShot = !shot && item.shot != null && item.shot !== "";
+    // Locuteur absent ou vide = personnage principal.
+    const speaker = isSpeaker(item.speaker) ? item.speaker : undefined;
+    const unknownSpeaker = !speaker && item.speaker != null && item.speaker !== "";
     if (!spokenText) errors[`scene-${index}`] = "Le texte parlé est vide.";
     else if (spokenText.length > SCRIPT_LIMITS.spokenMax) errors[`scene-${index}`] = `Texte trop long (${SCRIPT_LIMITS.spokenMax} caractères au maximum).`;
     else if (visualIntent.length > SCRIPT_LIMITS.visualMax) errors[`scene-${index}`] = `Idée visuelle trop longue (${SCRIPT_LIMITS.visualMax} caractères au maximum).`;
     else if (unknownShot) errors[`scene-${index}`] = "Plan inconnu : choisis-en un dans la liste.";
-    return { spokenText, visualIntent, ...(shot ? { shot } : {}) };
+    else if (unknownSpeaker) errors[`scene-${index}`] = "Locuteur inconnu : choisis-en un dans la liste.";
+    return { spokenText, visualIntent, ...(shot ? { shot } : {}), ...(speaker ? { speaker } : {}) };
   });
 
   if (Object.keys(errors).length > 0) return { ok: false, errors };

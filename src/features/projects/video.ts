@@ -111,4 +111,13 @@ export const avatarStoragePath = (projectId: string, format: VideoFormat) =>
 export const hasActiveAvatar = (avatars: AvatarVideos, now = Date.now()) =>
   Object.values(avatars).some((video) => isAvatarPending(video) && !isAvatarStalled(video, now));
 
+/**
+ * Même chose pour les deux personnages d'un projet : un duo a deux séries de vidéos, et l'une comme
+ * l'autre interdit de toucher à la voix ou au projet tant qu'elle tourne.
+ */
+export const hasActiveProjectAvatar = (
+  project: { avatars: AvatarVideos; partnerAvatars: AvatarVideos },
+  now = Date.now(),
+) => hasActiveAvatar(project.avatars, now) || hasActiveAvatar(project.partnerAvatars, now);
+
 export { avatarJustFinished };

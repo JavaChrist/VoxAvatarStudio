@@ -164,3 +164,45 @@ export function validateAppearanceInput(raw: unknown): { ok: true; value: Appear
   if (!outfitPose(value)) return { ok: false, error: "pose_unavailable" };
   return { ok: true, value };
 }
+
+/**
+ * Lit le second personnage enregistre (Firestore). null : projet a un seul personnage, champ absent,
+ * ou valeur invalide. Aucune valeur par defaut ici, contrairement a readAppearance : un duo se choisit.
+ */
+export function readPartner(raw: unknown): Appearance | null {
+  if (!raw || typeof raw !== "object") return null;
+  const data = raw as Record<string, unknown>;
+  if (typeof data.outfit !== "string" || !isPose(data.pose)) return null;
+  const partner: Appearance = { outfit: data.outfit, pose: data.pose };
+  return outfitPose(partner) ? partner : null;
+}
+
+/** Personnages d'un plan, le principal d'abord. Un seul hors duo, aucun si le projet n'a pas de tenue. */
+export const castOf = (appearance: Appearance | null, partner: Appearance | null): Appearance[] =>
+  appearance ? (partner ? [appearance, partner] : [appearance]) : [];
+
+/** Vrai si ces deux apparences forment un duo : deux personnages differents. */
+export const isDuoCast = (main: Appearance, partner: Appearance) =>
+  appearanceCharacter(main) !== appearanceCharacter(partner);
+
+/**
+ * Vrai si le duo peut etre place dans ce format : commonScale a besoin d'une boite de corps pour chacun,
+ * que seule la pose debout fournit aujourd'hui.
+ */
+export const canPlaceDuo = (main: Appearance, partner: Appearance, format: VideoFormat) =>
+  commonScale([main, partner], format) !== null;
+
+export type PartnerInputResult = { ok: true; value: Appearance | null } | { ok: false; error: string };
+
+/**
+ * Valide le second personnage envoye (corps JSON). null le retire.
+ * La tenue doit exister dans la pose demandee et appartenir a un autre personnage que le principal.
+ */
+export function validatePartnerInput(raw: unknown, main: Appearance | null): PartnerInputResult {
+  if (raw === null) return { ok: true, value: null };
+  const result = validateAppearanceInput(raw);
+  if (!result.ok) return result;
+  if (!main) return { ok: false, error: "main_missing" };
+  if (!isDuoCast(main, result.value)) return { ok: false, error: "same_character" };
+  return { ok: true, value: result.value };
+}

@@ -1,6 +1,6 @@
 import "server-only";
 import { FieldPath, FieldValue, Timestamp, type DocumentSnapshot } from "firebase-admin/firestore";
-import { outfitPose, readAppearance, type Appearance } from "@/features/projects/appearance";
+import { outfitPose, readAppearance, readPartner, type Appearance } from "@/features/projects/appearance";
 import type { ProjectCard } from "@/features/projects/library";
 import { planNewProjectFolder, planProjectFlags, planProjectMove, readPlacement, type OwnedFolder, type PlacedProject } from "@/features/projects/organization";
 import { VIDEO_FORMATS, type Project, type ProjectInput } from "@/features/projects/schema";
@@ -13,7 +13,7 @@ import { getBackground } from "@/server/backgrounds";
 import { getMusic } from "@/server/music";
 import { getSignature } from "@/server/signatures";
 import { compactExpenseArchive, toExpenseSource } from "@/features/budget/history";
-import { hasActiveAvatar } from "@/features/projects/video";
+import { hasActiveProjectAvatar } from "@/features/projects/video";
 import { EMPTY_OVERRIDE } from "@/features/projects/signature-override";
 import type { AvatarVideo } from "@/features/projects/video";
 import { voiceText, type Voice } from "@/features/projects/voice";
@@ -43,6 +43,7 @@ function toProject(snapshot: DocumentSnapshot): Project {
     script: data.script ?? null,
     voice: data.voice ?? null,
     avatars: data.avatars ?? {},
+    partnerAvatars: data.partnerAvatars ?? {},
     renders: data.renders ?? {},
     transparentRenders: data.transparentRenders ?? {},
     renderLibrary: collectRenders({
@@ -57,6 +58,7 @@ function toProject(snapshot: DocumentSnapshot): Project {
     inserts: data.inserts ?? {},
     imports: data.imports && typeof data.imports === "object" ? data.imports : {},
     appearance: readAppearance(data.appearance),
+    partner: readPartner(data.partner),
     animationPrompt: typeof data.animationPrompt === "string" ? data.animationPrompt : "",
     ...readProjectMontage(data),
     timelineUpdatedAt: data.timelineUpdatedAt ? toIso(data.timelineUpdatedAt) : null,
@@ -92,6 +94,7 @@ export async function createProject(
       ...montage,
       status: "draft",
       appearance: null,
+      partner: null,
       ownerUid: user.uid,
       createdAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
@@ -119,6 +122,7 @@ export async function createProject(
       ...montage,
       status: "draft",
       appearance: null,
+      partner: null,
       ownerUid: user.uid,
       ...(plan.folderId ? { folderId: plan.folderId } : {}),
       createdAt: FieldValue.serverTimestamp(),
@@ -409,6 +413,16 @@ export async function saveAppearance(id: string, appearance: Appearance): Promis
   return toProject(await ref.get());
 }
 
+/**
+ * Enregistre le second personnage du projet, ou le retire avec null. Ses vidéos déjà faites restent :
+ * elles deviennent périmées comme celles du personnage principal. Le propriétaire doit avoir été vérifié par getProject.
+ */
+export async function savePartner(id: string, partner: Appearance | null): Promise<Project> {
+  const ref = projects().doc(id);
+  await ref.update({ partner, updatedAt: FieldValue.serverTimestamp() });
+  return toProject(await ref.get());
+}
+
 // FieldPath : le format contient « : », qu'on ne met pas dans un chemin pointé.
 const avatarField = (format: string) => new FieldPath("avatars", format);
 
@@ -572,7 +586,7 @@ async function deleteOneProject(uid: string, id: string, removeFiles?: ProjectFi
     const snapshot = await projects().doc(id).get();
     if (!snapshot.exists || snapshot.get("ownerUid") !== uid) return { id, ok: false, error: "not_found" };
     const project = toProject(snapshot);
-    if (hasActiveAvatar(project.avatars)) return { id, ok: false, error: "video_in_progress" };
+    if (hasActiveProjectAvatar(project)) return { id, ok: false, error: "video_in_progress" };
     if (hasActiveRenderList(project.renderLibrary)) return { id, ok: false, error: "render_in_progress" };
     if (isScriptBusy(id) || isVoiceBusy(id) || isVideoBusy(id) || isRenderBusy(id)) return { id, ok: false, error: "in_progress" };
     const locked = await withScriptLock(id, () =>
@@ -590,7 +604,7 @@ async function deleteOneProject(uid: string, id: string, removeFiles?: ProjectFi
 
 /** Applique une modification manuelle au script existant ; mots et durées sont recalculés ici. */
 export async function updateScript(id: string, current: Script, edit: ScriptEdit): Promise<Project> {
-  const scenes = edit.scenes.map((scene) => toScene(scene.spokenText, scene.visualIntent, scene.shot));
+  const scenes = edit.scenes.map((scene) => toScene(scene.spokenText, scene.visualIntent, scene.shot, scene.speaker));
   const script: Script = { ...current, title: edit.title, scenes, ...totals(scenes), editedAt: new Date().toISOString() };
   // Seul le texte parlé oblige à refaire la voix : changer un plan, une idée visuelle ou le titre ne fait pas reculer le projet.
   return saveScript(id, script, { keepStatus: voiceText(script) === voiceText(current) });

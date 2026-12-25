@@ -67,8 +67,10 @@ export interface Project extends ProjectInput, ProjectPlacement {
   script: Script | null;
   /** Absente tant que la voix n'a pas été générée ; peut être périmée si le script a changé depuis. */
   voice: Voice | null;
-  /** Vidéos de Chris sur fond vert, une par format lancé ; vide au départ. */
+  /** Vidéos du personnage principal sur fond vert, une par format lancé ; vide au départ. */
   avatars: AvatarVideos;
+  /** Vidéos du second personnage, même découpage par format. Vide hors duo. */
+  partnerAvatars: AvatarVideos;
   /** Vidéos finales montées, une par format lancé ; vide au départ. Les nouveaux rendus sont dans renderLibrary. */
   renders: ProjectRenders;
   /** Tous les rendus conservés, anciens compris. Vide s'il n'y en a aucun. */
@@ -85,8 +87,10 @@ export interface Project extends ProjectInput, ProjectPlacement {
   inserts: ProjectInserts;
   /** Fichiers importés dans un montage, sous projects/{id}/imports/. Absent : aucun. */
   imports: MontageImports;
-  /** Tenue et pose de Chris ; null : projet neuf sans tenue choisie, sa vidéo de Chris est alors refusée. */
+  /** Tenue et pose du personnage principal ; null : projet neuf sans tenue choisie, sa vidéo est alors refusée. */
   appearance: Appearance | null;
+  /** Tenue et pose du second personnage (duo) ; null : le projet n'en a qu'un, comme avant le duo. */
+  partner: Appearance | null;
   /** Instruction d'animation Kling. Vide ou absente : aucun prompt, comme avant. */
   animationPrompt: string;
   /** Absent ou null : montage simple. « montage » : timeline, Short n'est pas lancé. */

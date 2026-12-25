@@ -10,9 +10,14 @@ import {
   commonScale,
   outfitById,
   outfitPose,
+  canPlaceDuo,
+  castOf,
   readAppearance,
+  readPartner,
   validateAppearanceInput,
+  validatePartnerInput,
 } from "./appearance.ts";
+import { hasPartnerLines, sceneSpeaker, toScene, validateScriptEdit } from "./script.ts";
 import { isVoiceStale, isVoiceTextStale, textHash, voiceCharacter, voiceText, type Voice } from "./voice.ts";
 import type { Script } from "./script.ts";
 
@@ -124,5 +129,84 @@ describe("échelle commune", () => {
 
   it("ne rend rien sans boîte de corps", () => {
     assert.equal(commonScale([{ outfit: "tenue-inconnue", pose: "standing" }], "9:16"), null);
+  });
+});
+
+describe("duo", () => {
+  const chris = { outfit: "polo-et-jean", pose: "standing" } as const;
+  const ines = { outfit: "tailleur-noir-et-orange", pose: "standing" } as const;
+  const chrisAssis = { outfit: "chemise-bleue", pose: "seated" } as const;
+
+  it("ne donne aucun second personnage par défaut", () => {
+    assert.equal(readPartner(undefined), null);
+    assert.equal(readPartner(null), null);
+    assert.equal(readPartner({}), null);
+    // Contrairement à readAppearance, une valeur invalide ne retombe pas sur Chris : elle retire le duo.
+    assert.equal(readPartner({ outfit: "tenue-inconnue", pose: "standing" }), null);
+  });
+
+  it("relit un second personnage valide", () => {
+    assert.deepEqual(readPartner({ ...ines }), ines);
+  });
+
+  it("refuse un second personnage identique au principal", () => {
+    const result = validatePartnerInput({ outfit: "chauffagiste", pose: "standing" }, chris);
+    assert.deepEqual(result, { ok: false, error: "same_character" });
+  });
+
+  it("accepte Inès à côté de Chris, et null pour la retirer", () => {
+    assert.deepEqual(validatePartnerInput({ ...ines }, chris), { ok: true, value: ines });
+    assert.deepEqual(validatePartnerInput(null, chris), { ok: true, value: null });
+  });
+
+  it("refuse un duo sans personnage principal", () => {
+    assert.deepEqual(validatePartnerInput({ ...ines }, null), { ok: false, error: "main_missing" });
+  });
+
+  it("liste les personnages du plan, le principal d'abord", () => {
+    assert.deepEqual(castOf(null, null), []);
+    assert.deepEqual(castOf(chris, null), [chris]);
+    assert.deepEqual(castOf(chris, ines), [chris, ines]);
+  });
+
+  it("ne place un duo que si les deux ont une boîte de corps", () => {
+    assert.equal(canPlaceDuo(chris, ines, "9:16"), true);
+    // Pose assise : aucune boîte de corps mesurée, le duo n'est pas montable tant qu'elle n'existe pas.
+    assert.equal(canPlaceDuo(chrisAssis, ines, "9:16"), false);
+  });
+
+  it("laisse les scènes au personnage principal par défaut", () => {
+    const scene = toScene("Bonjour.", "Un bureau");
+    assert.equal("speaker" in scene, false);
+    assert.equal(sceneSpeaker(scene), "main");
+    // « main » est la valeur par défaut : on ne l'écrit pas dans Firestore.
+    assert.equal("speaker" in toScene("Bonjour.", "Un bureau", undefined, "main"), false);
+  });
+
+  it("retient le second personnage comme locuteur", () => {
+    const scene = toScene("À moi.", "Un bureau", "chris_close", "partner");
+    assert.equal(scene.speaker, "partner");
+    assert.equal(sceneSpeaker(scene), "partner");
+    assert.equal(hasPartnerLines([toScene("Bonjour.", ""), scene]), true);
+    assert.equal(hasPartnerLines([toScene("Bonjour.", "")]), false);
+  });
+
+  it("valide le locuteur d'une modification manuelle", () => {
+    const ok = validateScriptEdit({
+      title: "Duo",
+      scenes: [
+        { spokenText: "Bonjour.", visualIntent: "", speaker: "main" },
+        { spokenText: "À moi.", visualIntent: "", speaker: "partner" },
+      ],
+    });
+    assert.equal(ok.ok, true);
+    if (ok.ok) {
+      assert.equal(ok.value.scenes[0]!.speaker, "main");
+      assert.equal(ok.value.scenes[1]!.speaker, "partner");
+    }
+
+    const bad = validateScriptEdit({ title: "Duo", scenes: [{ spokenText: "Bonjour.", visualIntent: "", speaker: "ines" }] });
+    assert.equal(bad.ok, false);
+    if (!bad.ok) assert.match(bad.errors["scene-0"]!, /Locuteur inconnu/);
   });
 });

@@ -223,6 +223,7 @@ export function mockMontageProject(): Project {
     script: null,
     voice: null,
     avatars: {},
+    partnerAvatars: {},
     renders: {},
     transparentRenders: {},
     renderLibrary: [],
@@ -232,6 +233,7 @@ export function mockMontageProject(): Project {
     inserts: {},
     imports: {},
     appearance: null,
+    partner: null,
     animationPrompt: "",
     kind: "montage",
     timeline: {

@@ -25,7 +25,7 @@ import { SCRIPT_ERROR_STATUS, ScriptGenerationError, adjustScript, generateScrip
 import { isScriptBusy, isVideoBusy, isVoiceBusy, isRenderBusy, withScriptLock, withVoiceLock, withVideoLock, withRenderLock } from "./script-lock";
 import { VoiceGenerationError, generateVoice } from "./voice";
 import { AvatarGenerationError, startAvatar } from "./video";
-import { hasActiveAvatar } from "@/features/projects/video";
+import { hasActiveProjectAvatar } from "@/features/projects/video";
 import { hasActiveRenderList } from "@/features/projects/render";
 import { ImageGenerationError } from "./image-generation";
 import { generateInsert, InsertError, toInsertViews } from "./inserts";
@@ -251,7 +251,7 @@ export async function toolGenerateVoice(input: { projectId: string; clientOperat
     if (!isVoiceConfigured(voiceCharacter(project.appearance))) return json({ error: "not_configured" }, true);
     if (!project.script) return json({ error: "script_missing" }, true);
     if (isScriptBusy(input.projectId)) return json({ error: "in_progress" }, true);
-    if (isVideoBusy(input.projectId) || hasActiveAvatar(project.avatars)) return json({ error: "video_in_progress" }, true);
+    if (isVideoBusy(input.projectId) || hasActiveProjectAvatar(project)) return json({ error: "video_in_progress" }, true);
     if (isRenderBusy(input.projectId) || hasActiveRenderList(project.renderLibrary)) return json({ error: "render_in_progress" }, true);
     const characters = voiceText(project.script).length;
     const estimateMicros = usdToMicros(estimateVoiceCostUsd(characters));

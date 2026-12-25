@@ -104,7 +104,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       const committed = await commitOwnedProject(user.uid, id, expectedUpdatedAt, (project) => {
         if (!project.script) return { error: "no_script", status: 409 };
         if (isScriptBusy(id)) return { error: "in_progress", status: 409 };
-        const scenes = result.value.scenes.map((scene) => toScene(scene.spokenText, scene.visualIntent, scene.shot));
+        const scenes = result.value.scenes.map((scene) => toScene(scene.spokenText, scene.visualIntent, scene.shot, scene.speaker));
         const script: Script = {
           ...project.script,
           title: result.value.title,
@@ -153,7 +153,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
     if (expectedUpdatedAt) {
       const committed = await commitOwnedProject(user.uid, id, expectedUpdatedAt, (project) => {
         if (isScriptBusy(id)) return { error: "in_progress", status: 409 };
-        const scenes = result.value.scenes.map((scene) => toScene(scene.spokenText, scene.visualIntent, scene.shot));
+        const scenes = result.value.scenes.map((scene) => toScene(scene.spokenText, scene.visualIntent, scene.shot, scene.speaker));
         const now = new Date().toISOString();
         if (project.script) {
           const script: Script = {
@@ -189,7 +189,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
       if (isScriptBusy(id)) return Response.json({ error: "in_progress" }, { status: 409 });
       return Response.json({ project: await updateScript(id, project.script, result.value) });
     }
-    const scenes = result.value.scenes.map((scene) => toScene(scene.spokenText, scene.visualIntent, scene.shot));
+    const scenes = result.value.scenes.map((scene) => toScene(scene.spokenText, scene.visualIntent, scene.shot, scene.speaker));
     const now = new Date().toISOString();
     const script: Script = {
       title: result.value.title,

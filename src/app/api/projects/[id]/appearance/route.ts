@@ -1,5 +1,5 @@
 import { validateAppearanceInput } from "@/features/projects/appearance";
-import { hasActiveAvatar } from "@/features/projects/video";
+import { hasActiveProjectAvatar } from "@/features/projects/video";
 import { errorCode } from "@/server/firebase-admin";
 import { commitOwnedProject, getProject, saveAppearance } from "@/server/projects";
 import { isVideoBusy } from "@/server/script-lock";
@@ -33,12 +33,12 @@ export async function PUT(request: Request, { params }: Context) {
   }
   if (!project) return Response.json({ error: "not_found" }, { status: 404 });
   // Une vidéo en cours garde l'apparence de son lancement : on ne change pas l'apparence sous elle.
-  if (isVideoBusy(id) || hasActiveAvatar(project.avatars)) return Response.json({ error: "video_in_progress" }, { status: 409 });
+  if (isVideoBusy(id) || hasActiveProjectAvatar(project)) return Response.json({ error: "video_in_progress" }, { status: 409 });
 
   try {
     if (expectedUpdatedAt) {
       const committed = await commitOwnedProject(user.uid, id, expectedUpdatedAt, (current) => {
-        if (isVideoBusy(id) || hasActiveAvatar(current.avatars)) return { error: "video_in_progress", status: 409 };
+        if (isVideoBusy(id) || hasActiveProjectAvatar(current)) return { error: "video_in_progress", status: 409 };
         return { appearance: result.value };
       });
       if (!committed.ok) return Response.json({ error: committed.error }, { status: committed.status, headers: NO_STORE });

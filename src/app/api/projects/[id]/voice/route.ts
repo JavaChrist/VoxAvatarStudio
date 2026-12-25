@@ -1,5 +1,5 @@
 import { hasActiveRenderList } from "@/features/projects/render";
-import { hasActiveAvatar } from "@/features/projects/video";
+import { hasActiveProjectAvatar } from "@/features/projects/video";
 import { isVoiceConfigured } from "@/server/env";
 import { errorCode } from "@/server/firebase-admin";
 import { getProject, saveVoice } from "@/server/projects";
@@ -35,7 +35,7 @@ export async function POST(_request: Request, { params }: Context) {
   // Le script ne doit pas changer pendant la synthèse.
   if (isScriptBusy(id)) return Response.json({ error: "in_progress" }, { status: 409 });
   // fal lit le MP3 au démarrage de la vidéo : on ne le remplace pas tant qu'une vidéo est en cours.
-  if (isVideoBusy(id) || hasActiveAvatar(project.avatars)) return Response.json({ error: "video_in_progress" }, { status: 409 });
+  if (isVideoBusy(id) || hasActiveProjectAvatar(project)) return Response.json({ error: "video_in_progress" }, { status: 409 });
   // Le rendu télécharge aussi le MP3 et son alignement.
   if (isRenderBusy(id) || hasActiveRenderList(project.renderLibrary)) {
     return Response.json({ error: "render_in_progress" }, { status: 409 });

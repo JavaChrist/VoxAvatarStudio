@@ -13,7 +13,7 @@ import { DURATION_PRESETS, validateProjectInput, type DurationPreset, type Proje
 import { toScene, totals, validateScriptEdit, type Script } from "@/features/projects/script";
 import { CLIP_VOLUME_DEFAULT, TRACK_IDS, toTimelineV2, trackForClipType, type ClipType, type TimelineItem, type TrackId } from "@/features/projects/timeline";
 import { voiceText } from "@/features/projects/voice";
-import { hasActiveAvatar } from "@/features/projects/video";
+import { hasActiveProjectAvatar } from "@/features/projects/video";
 import { FolderActionError, createFolder, listFolders, updateFolder } from "./folders";
 import { abortMcpOperation, claimMcpOperation, completeMcpOperation } from "./mcp-idempotency";
 import { logMcpCall } from "./mcp-log";
@@ -315,7 +315,7 @@ export async function toolUpdateScript(input: {
   if (!parsed.ok) return json({ error: "invalid_input", fields: parsed.errors }, true);
   if (isScriptBusy(input.projectId)) return json({ error: "in_progress" }, true);
   const committed = await commitOwnedProject(identity.uid, input.projectId, input.expectedUpdatedAt, (project) => {
-    const scenes = parsed.value.scenes.map((scene) => toScene(scene.spokenText, scene.visualIntent, scene.shot));
+    const scenes = parsed.value.scenes.map((scene) => toScene(scene.spokenText, scene.visualIntent, scene.shot, scene.speaker));
     const now = new Date().toISOString();
     if (project.script) {
       const script: Script = {
@@ -364,7 +364,7 @@ export async function toolUpdateAppearance(input: {
   const parsed = validateAppearanceInput({ outfit: input.outfit, pose: input.pose });
   if (!parsed.ok) return json({ error: parsed.error }, true);
   const committed = await commitOwnedProject(identity.uid, input.projectId, input.expectedUpdatedAt, (project) => {
-    if (isVideoBusy(project.id) || hasActiveAvatar(project.avatars)) return { error: "video_in_progress", status: 409 };
+    if (isVideoBusy(project.id) || hasActiveProjectAvatar(project)) return { error: "video_in_progress", status: 409 };
     return { appearance: parsed.value };
   });
   if (!committed.ok) {
