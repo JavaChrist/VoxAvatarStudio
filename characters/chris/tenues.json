@@ -16,7 +16,6 @@
             "4:5": "characters/chris/tenues/polo-et-jean/standing/chris-full-4x5.png",
             "1:1": "characters/chris/tenues/polo-et-jean/standing/chris-full-1x1.png"
           },
-          "framing": "full",
           "body_boxes": {
             "9:16": [
               229,
@@ -36,7 +35,8 @@
               350,
               972
             ]
-          }
+          },
+          "framing": "full"
         }
       }
     },
@@ -52,27 +52,27 @@
             "4:5": "characters/chris/tenues/chauffagiste/standing/chris-full-4x5.png",
             "1:1": "characters/chris/tenues/chauffagiste/standing/chris-full-1x1.png"
           },
-          "framing": "full",
           "body_boxes": {
             "9:16": [
-              223,
+              220,
               134,
-              633,
+              639,
               1728
             ],
             "4:5": [
-              317,
+              315,
               95,
-              445,
+              450,
               1215
             ],
             "1:1": [
-              362,
+              360,
               76,
-              356,
+              360,
               972
             ]
-          }
+          },
+          "framing": "full"
         }
       }
     },
@@ -112,7 +112,6 @@
             "4:5": "characters/chris/tenues/coiffeur/standing/chris-full-4x5.png",
             "1:1": "characters/chris/tenues/coiffeur/standing/chris-full-1x1.png"
           },
-          "framing": "full",
           "body_boxes": {
             "9:16": [
               220,
@@ -132,7 +131,8 @@
               360,
               972
             ]
-          }
+          },
+          "framing": "full"
         }
       }
     },
@@ -148,7 +148,6 @@
             "4:5": "characters/chris/tenues/coiffeur-bras-croises/standing/chris-full-4x5.png",
             "1:1": "characters/chris/tenues/coiffeur-bras-croises/standing/chris-full-1x1.png"
           },
-          "framing": "full",
           "body_boxes": {
             "9:16": [
               259,
@@ -168,7 +167,8 @@
               316,
               972
             ]
-          }
+          },
+          "framing": "full"
         }
       }
     },
@@ -184,27 +184,27 @@
             "4:5": "characters/chris/tenues/costume-bleu-marine/standing/chris-full-4x5.png",
             "1:1": "characters/chris/tenues/costume-bleu-marine/standing/chris-full-1x1.png"
           },
-          "framing": "full",
           "body_boxes": {
             "9:16": [
-              244,
+              263,
               134,
-              592,
+              554,
               1728
             ],
             "4:5": [
-              332,
+              345,
               95,
-              416,
+              390,
               1215
             ],
             "1:1": [
-              373,
+              384,
               76,
-              333,
+              312,
               972
             ]
-          }
+          },
+          "framing": "full"
         }
       }
     },
@@ -220,7 +220,6 @@
             "4:5": "characters/chris/tenues/costume-gris/standing/chris-full-4x5.png",
             "1:1": "characters/chris/tenues/costume-gris/standing/chris-full-1x1.png"
           },
-          "framing": "full",
           "body_boxes": {
             "9:16": [
               249,
@@ -240,7 +239,8 @@
               327,
               972
             ]
-          }
+          },
+          "framing": "full"
         }
       }
     },
@@ -280,7 +280,6 @@
             "4:5": "characters/chris/tenues/menuisier/standing/chris-full-4x5.png",
             "1:1": "characters/chris/tenues/menuisier/standing/chris-full-1x1.png"
           },
-          "framing": "full",
           "body_boxes": {
             "9:16": [
               179,
@@ -300,7 +299,8 @@
               406,
               972
             ]
-          }
+          },
+          "framing": "full"
         }
       }
     },
@@ -316,7 +316,6 @@
             "4:5": "characters/chris/tenues/menuisier-bras-croises/standing/chris-full-4x5.png",
             "1:1": "characters/chris/tenues/menuisier-bras-croises/standing/chris-full-1x1.png"
           },
-          "framing": "full",
           "body_boxes": {
             "9:16": [
               282,
@@ -336,7 +335,8 @@
               291,
               972
             ]
-          }
+          },
+          "framing": "full"
         }
       }
     },
@@ -352,27 +352,27 @@
             "4:5": "characters/chris/tenues/medecin/standing/chris-full-4x5.png",
             "1:1": "characters/chris/tenues/medecin/standing/chris-full-1x1.png"
           },
-          "framing": "full",
           "body_boxes": {
             "9:16": [
-              230,
+              247,
               134,
-              619,
+              585,
               1728
             ],
             "4:5": [
-              322,
+              334,
               95,
-              435,
+              411,
               1215
             ],
             "1:1": [
-              366,
+              375,
               76,
-              348,
+              329,
               972
             ]
-          }
+          },
+          "framing": "full"
         }
       }
     },
@@ -388,27 +388,27 @@
             "4:5": "characters/chris/tenues/plombier/standing/chris-full-4x5.png",
             "1:1": "characters/chris/tenues/plombier/standing/chris-full-1x1.png"
           },
-          "framing": "full",
           "body_boxes": {
             "9:16": [
-              230,
+              232,
               134,
-              619,
+              615,
               1728
             ],
             "4:5": [
-              322,
+              324,
               95,
-              435,
+              432,
               1215
             ],
             "1:1": [
-              366,
+              367,
               76,
-              348,
+              346,
               972
             ]
-          }
+          },
+          "framing": "full"
         }
       }
     },
@@ -424,7 +424,6 @@
             "4:5": "characters/chris/tenues/plombier-mains-aux-hanches/standing/chris-full-4x5.png",
             "1:1": "characters/chris/tenues/plombier-mains-aux-hanches/standing/chris-full-1x1.png"
           },
-          "framing": "full",
           "body_boxes": {
             "9:16": [
               179,
@@ -444,7 +443,8 @@
               406,
               972
             ]
-          }
+          },
+          "framing": "full"
         }
       }
     },
@@ -460,7 +460,6 @@
             "4:5": "characters/chris/tenues/pompier/standing/chris-full-4x5.png",
             "1:1": "characters/chris/tenues/pompier/standing/chris-full-1x1.png"
           },
-          "framing": "full",
           "body_boxes": {
             "9:16": [
               224,
@@ -480,7 +479,8 @@
               355,
               972
             ]
-          }
+          },
+          "framing": "full"
         }
       }
     },
@@ -556,27 +556,27 @@
             "4:5": "characters/chris/tenues/technicien/standing/chris-full-4x5.png",
             "1:1": "characters/chris/tenues/technicien/standing/chris-full-1x1.png"
           },
-          "framing": "full",
           "body_boxes": {
             "9:16": [
-              222,
+              211,
               134,
-              635,
+              657,
               1728
             ],
             "4:5": [
-              316,
+              309,
               95,
-              447,
+              462,
               1215
             ],
             "1:1": [
-              361,
+              355,
               76,
-              357,
+              370,
               972
             ]
-          }
+          },
+          "framing": "full"
         }
       }
     },
@@ -616,27 +616,27 @@
             "4:5": "characters/chris/tenues/electricien/standing/chris-full-4x5.png",
             "1:1": "characters/chris/tenues/electricien/standing/chris-full-1x1.png"
           },
-          "framing": "full",
           "body_boxes": {
             "9:16": [
-              235,
+              239,
               134,
-              609,
+              602,
               1728
             ],
             "4:5": [
-              326,
+              328,
               95,
-              428,
+              424,
               1215
             ],
             "1:1": [
-              368,
+              370,
               76,
-              343,
+              339,
               972
             ]
-          }
+          },
+          "framing": "full"
         }
       }
     }
