@@ -86,8 +86,7 @@ export class RenderError extends Error {
       | "timeline_invalid"
       | "empty_timeline"
       | "asset_missing"
-      | "duo_placement"
-      | "duo_transparent",
+      | "duo_placement",
     detail: string,
   ) {
     super(detail);
@@ -107,7 +106,6 @@ export const RENDER_ERROR_STATUS: Record<RenderError["code"], number> = {
   empty_timeline: 422,
   asset_missing: 422,
   duo_placement: 422,
-  duo_transparent: 422,
   provider_error: 502,
 };
 
@@ -304,8 +302,6 @@ export async function startRender(
   }
   if (!(voice.durationSeconds > 0 && voice.durationSeconds <= MAX_SECONDS)) throw new RenderError("too_long", "durée hors limite");
   const transparent = backdrop.mode === "transparent";
-  // Le WebM transparent n'a qu'un seul calque : le duo a besoin du montage Remotion.
-  if (partner && transparent) throw new RenderError("duo_transparent", "fond transparent impossible pour un duo");
   const current = project.renderLibrary.find((item) => item.format === format && isRenderPending(item) && !isRenderStalled(item));
   if (current) {
     throw new RenderError("already_running", "rendu déjà en cours");
@@ -340,7 +336,8 @@ export async function startRender(
       background: image ? await snapshotBackground(renderId, image) : null,
       music: !transparent && music ? await snapshotMusic(renderId, music) : null,
       inserts: transparent ? [] : await snapshotInserts(renderId, project, voice),
-      shots: transparent ? [] : renderShots(project, voice, duo !== null),
+      // Le duo transparent passe par le montage Remotion : ses gros plans survivent. Le solo est exporté tel quel.
+      shots: transparent && !duo ? [] : renderShots(project, voice, duo !== null),
       duo,
       outputPath: renderArchivePath(project.id, renderId, backdrop.mode),
     };

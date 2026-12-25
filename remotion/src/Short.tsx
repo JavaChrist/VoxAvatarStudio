@@ -184,6 +184,8 @@ export type ShortProps = {
   background?: string | null;
   /** Couleur unie `#rrggbb`. Absente : dégradé quand il n'y a pas d'image. */
   solidColor?: string | null;
+  /** Fond transparent : la vidéo ne porte que les personnages et la voix, sans fond ni habillage. */
+  transparent?: boolean;
   /** Musique de fond jouée en boucle ; volume sous la voix entre 0 et 1. Absente ou null : pas de musique. */
   music?: { src: string; volume: number } | null;
   /** Pose de la vidéo de Chris ; absente : debout. */
@@ -477,6 +479,7 @@ export function Short({
   durationSeconds,
   background = null,
   solidColor = null,
+  transparent = false,
   music = null,
   inserts = [],
   shots = [],
@@ -550,9 +553,9 @@ export function Short({
   };
 
   return (
-    <AbsoluteFill style={{ backgroundColor: COLORS.black }}>
+    <AbsoluteFill style={transparent ? undefined : { backgroundColor: COLORS.black }}>
       <Stage closeUps={closeUps}>
-        <Background image={background} solidColor={solidColor} />
+        {transparent ? null : <Background image={background} solidColor={solidColor} />}
         {duoLayers && duoPlaces ? (
           <DuoStage layers={duoLayers} boxes={duoPlaces} voiceEnd={voiceEnd} fps={fps} />
         ) : avatar ? (

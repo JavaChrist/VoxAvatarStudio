@@ -48,7 +48,6 @@ const RENDER_ERRORS: Record<string, string> = {
   avatar_missing: "La vidéo du personnage de ce format n'est pas encore prête.",
   avatar_stale: "La vidéo du personnage ne correspond plus à la voix. Relance-la avant le montage.",
   duo_placement: "Les deux personnages ne peuvent pas être placés côte à côte dans ce cadrage. Mets-les debout tous les deux.",
-  duo_transparent: "Le fond transparent ne gère qu'un seul personnage. Choisis un décor ou une couleur unie.",
   voice_stale: "La voix ne correspond plus au script ou au personnage. Régénère la voix, puis la vidéo.",
   too_long: "La vidéo dépasse la durée maximale du montage (120 s).",
   in_progress: "Une génération ou un rendu est déjà en cours pour ce projet. Patiente quelques secondes.",

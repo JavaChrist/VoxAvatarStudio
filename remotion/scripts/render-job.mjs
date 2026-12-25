@@ -128,8 +128,6 @@ function parseJob(raw, renderId) {
   if (job.showCaptions !== undefined && typeof job.showCaptions !== "boolean") throw new StepError("Travail invalide", "showCaptions");
   const transparent = job.backdrop === "transparent";
   const duo = parseDuo(job.duo, seconds);
-  // Le WebM transparent n'a qu'un seul calque : un duo a besoin du montage Remotion.
-  if (duo && transparent) throw new StepError("Travail invalide", "duo.backdrop");
   return {
     kind: "short",
     projectId: job.projectId,
@@ -142,9 +140,10 @@ function parseJob(raw, renderId) {
     showTitle: transparent ? false : job.showTitle !== false,
     showCaptions: transparent ? false : job.showCaptions !== false,
     outputPath: parseOutputPath(job, renderId, job.projectId, transparent),
-    signature: parseSignature(job.signature, renderId),
-    music: parseMusic(job.music, renderId),
-    inserts: parseInserts(job.inserts, renderId, seconds),
+    // Fond transparent : la vidéo ne porte que les personnages et la voix, l'habillage se pose au montage.
+    signature: transparent ? null : parseSignature(job.signature, renderId),
+    music: transparent ? null : parseMusic(job.music, renderId),
+    inserts: transparent ? [] : parseInserts(job.inserts, renderId, seconds),
     shots: parseShots(job.shots, seconds, duo !== null),
     duo,
   };
@@ -493,7 +492,8 @@ async function renderMontage(job, { bucket, work, output, renderId }) {
   const produced = transparent ? join(ROOT, "out", `${renderId}.webm`) : output;
   const cli = join(dirname(createRequire(import.meta.url).resolve("@remotion/cli/package.json")), "remotion-cli.js");
   const args = [cli, "render", "src/index.ts", "Montage", produced, `--props=${propsFile}`, "--log=error"];
-  if (transparent) args.push("--codec=vp9", "--image-format=png");
+  // Sans yuva420p, ffmpeg aplatit la couche alpha sur du noir.
+  if (transparent) args.push("--codec=vp9", "--image-format=png", "--pixel-format=yuva420p");
   log(`montage Remotion Timeline (${job.format}, ${job.items.length} élément(s))`);
   const renderStart = Date.now();
   await run("Rendu Remotion", process.execPath, args);
@@ -573,7 +573,8 @@ async function main() {
     }
     log(`détourage terminé en ${Math.round((Date.now() - keyStart) / 1000)} s`);
 
-    if (job.backdrop === "transparent") {
+    // Un seul calque : le remux suffit. Un duo en a deux, il passe par le montage Remotion en WebM alpha.
+    if (job.backdrop === "transparent" && !job.duo) {
       log("export WebM transparent, sans montage");
       produced = join(ROOT, "out", `${renderId}.webm`);
       await run("Mixage", "ffmpeg", [
@@ -587,6 +588,7 @@ async function main() {
         produced,
       ]);
     } else {
+    if (job.backdrop === "transparent") produced = join(ROOT, "out", `${renderId}.webm`);
     const props = {
       format: job.format,
       title: job.title,
@@ -604,6 +606,7 @@ async function main() {
       pose: job.pose,
       framing: job.framing,
       solidColor: job.solidColor,
+      transparent: job.backdrop === "transparent",
       showTitle: job.showTitle,
       showCaptions: job.showCaptions,
       background: job.background ? `jobs/${renderId}/${job.background.file}` : null,
@@ -626,9 +629,10 @@ async function main() {
     const renderStart = Date.now();
     // Le paquet n'exporte pas son binaire : on le retrouve à partir de son package.json.
     const cli = join(dirname(createRequire(import.meta.url).resolve("@remotion/cli/package.json")), "remotion-cli.js");
-    await run("Rendu Remotion", process.execPath, [
-      cli, "render", "src/index.ts", "Short", output, `--props=${propsFile}`, "--log=error",
-    ]);
+    const args = [cli, "render", "src/index.ts", "Short", produced, `--props=${propsFile}`, "--log=error"];
+    // VP9 et PNG gardent la couche alpha ; sans yuva420p, ffmpeg l'aplatit sur du noir.
+    if (job.backdrop === "transparent") args.push("--codec=vp9", "--image-format=png", "--pixel-format=yuva420p");
+    await run("Rendu Remotion", process.execPath, args);
     log(`montage terminé en ${Math.round((Date.now() - renderStart) / 1000)} s`);
     }
     }
