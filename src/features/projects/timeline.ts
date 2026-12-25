@@ -33,6 +33,12 @@ export const COMPOSITION_SIZE: Record<CompositionFormat, { width: number; height
   "16:9": { width: 1920, height: 1080 },
 };
 
+/**
+ * Format des clips d'un rendu : le 16:9 n'a pas d'image de reference de personnage, il reutilise les clips 9:16
+ * et elargit seulement le cadre de la composition. Les autres formats sont leur propre source.
+ */
+export const sourceFormat = (format: CompositionFormat) => (format === "16:9" ? ("9:16" as const) : format);
+
 const MAX_TITLE = 200;
 const MAX_NAME = 40;
 const MAX_CUE_TEXT = 500;

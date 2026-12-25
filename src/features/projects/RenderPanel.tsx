@@ -26,6 +26,7 @@ import {
   type ProjectRenders,
 } from "@/features/projects/render";
 import type { VideoFormat } from "@/features/projects/schema";
+import { sourceFormat, type CompositionFormat } from "@/features/projects/timeline";
 import type { SignatureOverrideView } from "@/features/projects/signature-override";
 import { SignatureOverridePanel, type OverrideState } from "@/features/projects/SignatureOverridePanel";
 import type { Appearance } from "@/features/projects/appearance";
@@ -71,7 +72,7 @@ export type MusicChoice = MusicView;
 const POLL_MS = 15_000;
 
 /** Classes d'aspect du lecteur pour chaque format. */
-const ASPECT: Record<VideoFormat, string> = { "9:16": "aspect-[9/16] max-w-[280px]", "4:5": "aspect-[4/5] max-w-[360px]", "1:1": "aspect-square max-w-[400px]" };
+const ASPECT: Record<CompositionFormat, string> = { "9:16": "aspect-[9/16] max-w-[280px]", "4:5": "aspect-[4/5] max-w-[360px]", "1:1": "aspect-square max-w-[400px]", "16:9": "aspect-video max-w-[560px]" };
 
 const formatMegabytes = (bytes: number) => `${(bytes / 1e6).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} Mo`;
 const formatUsd = (amount: number) =>
@@ -135,7 +136,7 @@ export function RenderPanel({ projectId, formats, voice, appearance, partner, sc
   const [renders, setRenders] = useState<ProjectRenders>(initialRenders);
   const [library, setLibrary] = useState<ProjectRender[]>(initialLibrary);
   const [urls, setUrls] = useState<RenderLinks>({});
-  const [starting, setStarting] = useState<VideoFormat | null>(null);
+  const [starting, setStarting] = useState<CompositionFormat | null>(null);
   // Liste locale : une signature créée depuis le montage y apparaît sans recharger la page.
   const [signatures, setSignatures] = useState(initialSignatures);
   const [creatingSignature, setCreatingSignature] = useState(false);
@@ -163,7 +164,7 @@ export function RenderPanel({ projectId, formats, voice, appearance, partner, sc
   const [overrideState, setOverrideState] = useState<OverrideState>({ dirty: false, busy: false });
   const base = signatures?.find((signature) => signature.id === signatureId) ?? null;
   // Un seul renouvellement automatique du lien de lecture par format, pour ne pas boucler si le fichier est absent.
-  const retried = useRef(new Set<VideoFormat>());
+  const retried = useRef(new Set<CompositionFormat>());
   const lastStatus = useRef<string | null>(null);
 
   const apply = useCallback(
@@ -207,7 +208,7 @@ export function RenderPanel({ projectId, formats, voice, appearance, partner, sc
     return () => clearInterval(timer);
   }, [pending, poll]);
 
-  const onVideoError = (format: VideoFormat) => {
+  const onVideoError = (format: CompositionFormat) => {
     // Lien expiré (15 min) : on en redemande un une fois.
     if (retried.current.has(format)) return;
     retried.current.add(format);
@@ -249,7 +250,7 @@ export function RenderPanel({ projectId, formats, voice, appearance, partner, sc
     setRenders(data.project.renders ?? {});
   };
 
-  const start = async (format: VideoFormat) => {
+  const start = async (format: CompositionFormat) => {
     const current = library.find((item) => item.format === format && item.state === "done");
     // Les réglages de la vidéo comptent seulement une fois enregistrés.
     if (base && overrideState.dirty) {
@@ -334,20 +335,24 @@ export function RenderPanel({ projectId, formats, voice, appearance, partner, sc
   const duo = partner !== null && hasPartnerLines(scenes);
   const speakers = scenes.map(sceneSpeaker);
   // En duo, le format est prêt quand chaque réplique a le clip de son locuteur.
-  const clipsOf = (format: VideoFormat) => (duo ? duoClips(avatars, partnerAvatars, format, speakers, voice) : null);
-  const readyOf = (format: VideoFormat) => {
-    if (!duo) return isAvatarReady(avatars[format], voice, appearance, animationPrompt);
+  // Le cadre large reutilise les clips du 9:16 : seule la composition s'elargit.
+  const clipsOf = (format: CompositionFormat) => (duo ? duoClips(avatars, partnerAvatars, sourceFormat(format), speakers, voice) : null);
+  const readyOf = (format: CompositionFormat) => {
+    if (!duo) return isAvatarReady(avatars[sourceFormat(format)], voice, appearance, animationPrompt);
     const clips = clipsOf(format);
     return clips !== null && clips.length > 0 && !isDuoStale(clips, voice, appearance, partner, animationPrompt);
   };
-  const staleOf = (format: VideoFormat) => {
-    const render = renders[format];
+  // entry : le cadre large n'a pas d'entree dans renders, son dernier rendu vient de la bibliotheque.
+  const staleOf = (format: CompositionFormat, entry?: ProjectRender) => {
+    const render = entry ?? (format === "16:9" ? undefined : renders[format]);
     if (render?.state !== "done") return false;
     return duo
       ? isDuoRenderStale(render, clipsOf(format), voice, appearance, partner, animationPrompt)
       : isRenderStale(render, avatars[format], voice, appearance, animationPrompt);
   };
   const anyAvatarReady = formats.some(readyOf);
+  // Duo : un cadre large en plus, monte avec les clips 9:16 pour que personne ne sorte du cadre en gros plan.
+  const rows: CompositionFormat[] = duo && formats.includes("9:16") ? [...formats, "16:9"] : formats;
   if (!anyAvatarReady && !hasAny) {
     return (
       <section className="mt-10 rounded-lg border border-line px-6 py-8 text-center">
@@ -422,22 +427,27 @@ export function RenderPanel({ projectId, formats, voice, appearance, partner, sc
       )}
 
       <ul className="flex flex-col gap-4">
-        {formats.map((format) => (
-          <RenderRow
-            key={format}
-            format={format}
-            render={renders[format]}
-            ready={readyOf(format)}
-            stale={staleOf(format)}
-            items={library.filter((item) => item.format === format)}
-            links={urls}
-            onDelete={removeRender}
-            disabled={starting !== null || overrideState.busy}
-            starting={starting === format}
-            onStart={() => start(format)}
-            onVideoError={() => onVideoError(format)}
-          />
-        ))}
+        {rows.map((format) => {
+          const items = library.filter((item) => item.format === format);
+          // renders est indexe par format de clip : le cadre large prend son dernier rendu dans la bibliotheque.
+          const last = format === "16:9" ? (items.filter((item) => item.state === "done").at(-1) ?? items.at(-1)) : renders[format];
+          return (
+            <RenderRow
+              key={format}
+              format={format}
+              render={last}
+              ready={readyOf(format)}
+              stale={staleOf(format, last)}
+              items={items}
+              links={urls}
+              onDelete={removeRender}
+              disabled={starting !== null || overrideState.busy}
+              starting={starting === format}
+              onStart={() => start(format)}
+              onVideoError={() => onVideoError(format)}
+            />
+          );
+        })}
       </ul>
 
       <p className="text-xs text-quiet">
@@ -449,7 +459,7 @@ export function RenderPanel({ projectId, formats, voice, appearance, partner, sc
 }
 
 interface RowProps {
-  format: VideoFormat;
+  format: CompositionFormat;
   render: ProjectRender | undefined;
   /** Vidéo (ou clips du duo) prête pour ce format. */
   ready: boolean;
@@ -489,6 +499,7 @@ function RenderRow({ format, render, ready, stale, items, links, onDelete, disab
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
         <div className="flex min-w-0 flex-col gap-1">
           <span className="text-sm font-medium tabular-nums">{format}</span>
+          {format === "16:9" ? <span className="text-xs text-muted">Cadre large du duo : le gros plan ne fait sortir personne du cadre</span> : null}
           <RenderStatus render={render} ready={ready} stalled={stalled} stale={stale} />
         </div>
         {!pending && (

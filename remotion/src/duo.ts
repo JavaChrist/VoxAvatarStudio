@@ -39,37 +39,62 @@ export interface DuoBox {
 export const DUO_WIDTH = 0.94;
 
 /**
+ * Ecart maximal entre les deux corps, en fractions de la largeur. Dans un cadre large (16:9), remplir
+ * la largeur les collerait aux bords et un gros plan sur l'un ferait sortir l'autre : le groupe reste
+ * groupe au centre, et tout le monde tient dans le cadre agrandi.
+ */
+export const DUO_GAP_MAX = 0.05;
+
+/**
  * Pose les personnages cote a cote, pieds sur la meme ligne.
  *
- * L'image d'un personnage a le meme rapport que la composition : posee dans une boite
- * de hauteur `avatarHeight` et ajustee en `contain`, elle occupe exactement
- * `avatarHeight` de la composition. Chacun garde en plus son facteur commun de taille.
+ * Posee dans une boite de hauteur `avatarHeight` et ajustee en `contain`, l'image d'un personnage
+ * occupe exactement `avatarHeight` de la composition. Chacun garde en plus son facteur commun de taille.
  * Si les deux corps sont trop larges, tout le monde retrecit d'autant.
+ *
+ * `widthRatio` est la largeur que prend l'image entiere quand sa hauteur vaut 1, soit le rapport de
+ * son format a celui de la composition : 1 quand les deux coincident, 0,316 pour un clip 9:16 pose
+ * dans un cadre 16:9.
  */
-export function duoBoxes(layers: readonly DuoLayer[], avatarHeight: number): DuoBox[] {
+export function duoBoxes(layers: readonly DuoLayer[], avatarHeight: number, widthRatio = 1): DuoBox[] {
   const scales = layers.map((layer) => avatarHeight * layer.scale);
-  const widths = layers.map((layer, index) => layer.body.width * scales[index]!);
+  const widths = layers.map((layer, index) => layer.body.width * scales[index]! * widthRatio);
   const total = widths.reduce((sum, width) => sum + width, 0);
   const fit = total > DUO_WIDTH ? DUO_WIDTH / total : 1;
-  const gap = (1 - total * fit) / (layers.length + 1);
+  const gap = Math.min((1 - total * fit) / (layers.length + 1), DUO_GAP_MAX);
 
   // Ligne des pieds du personnage principal, telle qu'elle serait s'il etait seul.
   const main = layers[0]!;
   const foot = 1 - avatarHeight + avatarHeight * main.scale * (main.body.y + main.body.height);
 
-  let cursor = gap;
+  // Groupe centre : avec l'ecart plafonne, les marges ne sont plus egales aux ecarts interieurs.
+  let cursor = (1 - (total * fit + gap * (layers.length - 1))) / 2;
   return layers.map((layer, index) => {
     const scale = scales[index]! * fit;
     const width = widths[index]! * fit;
     const center = cursor + width / 2;
     cursor += width + gap;
     return {
-      left: center - scale * (layer.body.x + layer.body.width / 2),
+      left: center - scale * widthRatio * (layer.body.x + layer.body.width / 2),
       top: foot - scale * (layer.body.y + layer.body.height),
-      width: scale,
+      width: scale * widthRatio,
       height: scale,
     };
   });
+}
+
+/** Bornes horizontales du groupe : du bord gauche du corps le plus a gauche au bord droit du plus a droite. */
+export interface DuoSpan {
+  left: number;
+  right: number;
+}
+
+export function duoSpan(layers: readonly DuoLayer[], boxes: readonly DuoBox[]): DuoSpan {
+  const sides = layers.map((layer, index) => {
+    const box = boxes[index]!;
+    return [box.left + box.width * layer.body.x, box.left + box.width * (layer.body.x + layer.body.width)] as const;
+  });
+  return { left: Math.min(...sides.map(([left]) => left)), right: Math.max(...sides.map(([, right]) => right)) };
 }
 
 /** Style a passer a `Avatar` pour poser son calque : il ecrase le cadre par defaut. */
@@ -97,6 +122,8 @@ export interface DuoCloseUp {
  * De la ou chaque coordonnee doit arriver se deduit son point fixe.
  * `fullBodyScale` est l'agrandissement d'un gros plan sur un personnage seul en pied, et le duo le
  * montre deja plus petit : l'ecart entre `avatarHeight` et la hauteur de son cadre le rattrape.
+ *
+ * `group` borne le cadrage : si le groupe entier tient dans le cadre agrandi, personne n'en sort.
  */
 export function duoCloseUp(
   box: DuoBox,
@@ -104,15 +131,25 @@ export function duoCloseUp(
   avatarHeight: number,
   fullBodyScale: number,
   headTop: number,
+  group?: DuoSpan,
 ): DuoCloseUp {
   const scale = (fullBodyScale * avatarHeight) / box.height;
   // Sans agrandissement, le point fixe ne veut rien dire : le cadrage ne bouge pas.
   if (!(scale > 1 + 1e-6)) return { scale: 1, originX: 0.5, originY: 0.5 };
   const center = box.left + box.width * (body.x + body.width / 2);
   const head = box.top + box.height * body.y;
+  let originX = (scale * center - 0.5) / (scale - 1);
+  // Un point p arrive en scale * p - (scale - 1) * originX : on fait glisser le cadrage
+  // juste assez pour ramener le groupe dans l'image, quand il peut y tenir.
+  if (group && (group.right - group.left) * scale <= 1) {
+    const left = scale * group.left - (scale - 1) * originX;
+    const right = scale * group.right - (scale - 1) * originX;
+    if (left < 0) originX += left / (scale - 1);
+    else if (right > 1) originX += (right - 1) / (scale - 1);
+  }
   return {
     scale,
-    originX: (scale * center - 0.5) / (scale - 1),
+    originX,
     originY: (scale * head - headTop) / (scale - 1),
   };
 }

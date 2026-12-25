@@ -16,6 +16,7 @@ import type { Project, VideoFormat } from "@/features/projects/schema";
 import {
   COMPOSITION_SIZE,
   isCompositionFormat,
+  sourceFormat,
   timelineShowsCaptions,
   toTimelineV2,
   usesClassicShort,
@@ -270,22 +271,26 @@ function duoJob(main: Appearance, partner: Appearance, format: VideoFormat, clip
 
 export async function startRender(
   project: Project,
-  format: VideoFormat,
+  format: CompositionFormat,
   signature: Signature | null,
   background: Background | null,
   music: RenderMusic | null = null,
   backdrop: { mode: BackdropMode; color?: string } = { mode: "decor" },
 ): Promise<ProjectRender> {
   if (!usesClassicShort(project)) throw new RenderError("montage_blocked", "Short n'est pas lancé pour un projet montage");
-  if (!project.formats.includes(format)) throw new RenderError("format_invalid", `format ${format} non choisi`);
+  // Les clips Kling gardent leur format : en 16:9 ce sont ceux du 9:16, seul le cadre de la composition s'elargit.
+  const source = sourceFormat(format);
+  if (!project.formats.includes(source)) throw new RenderError("format_invalid", `format ${format} non choisi`);
   const voice = project.voice;
   const scenes = project.script?.scenes ?? [];
   // Duo : un second personnage, et au moins une réplique pour lui. Chaque locuteur a son clip par réplique.
   const partner = hasPartnerLines(scenes) ? project.partner : null;
   const main = project.appearance ?? DEFAULT_APPEARANCE;
-  const avatar = partner ? undefined : project.avatars[format];
+  // Cadre large : il n'existe que pour le duo, personne n'a d'image de reference en 16:9.
+  if (format === "16:9" && !partner) throw new RenderError("format_invalid", "cadre large reserve au duo");
+  const avatar = partner ? undefined : project.avatars[source];
   const clips = partner && voice
-    ? duoClips(project.avatars, project.partnerAvatars, format, scenes.map(sceneSpeaker), voice)
+    ? duoClips(project.avatars, project.partnerAvatars, source, scenes.map(sceneSpeaker), voice)
     : null;
   if (!voice || (partner ? !clips : !avatar || avatar.state !== "done" || !avatar.completedAt)) {
     throw new RenderError("avatar_missing", "vidéo du personnage absente");
@@ -296,7 +301,7 @@ export async function startRender(
       throw new RenderError("avatar_stale", "clip d'une réplique périmé");
     }
     // Sans boîte de corps pour les deux (poses assise et bureau), la hauteur commune ne se calcule pas.
-    if (!canPlaceDuo(main, partner, format)) throw new RenderError("duo_placement", "duo non plaçable dans ce cadrage");
+    if (!canPlaceDuo(main, partner, source)) throw new RenderError("duo_placement", "duo non plaçable dans ce cadrage");
   } else if (avatar && isAvatarStale(avatar, voice, project.appearance, project.animationPrompt)) {
     throw new RenderError("avatar_stale", "vidéo du personnage périmée");
   }
@@ -315,12 +320,19 @@ export async function startRender(
   const mounted = !transparent && signature ? applyOverride(signature, project.signatureOverride) : null;
   const image = backdrop.mode === "decor" ? background : null;
   const layers = montageLayers({ showTitle: project.showTitle, showCaptions: project.showCaptions, backdrop: backdrop.mode });
-  const duo = partner && clips ? duoJob(main, partner, format, clips) : null;
+  const duo = partner && clips ? duoJob(main, partner, source, clips) : null;
+  // Largeur d'une image de clip quand sa hauteur vaut 1, rapportee a celle de la composition : 1 quand les deux
+  // formats coincident, 0,316 pour un clip 9:16 pose dans un cadre 16:9. Le gros plan reste le meme, les deux tiennent.
+  const clipSize = COMPOSITION_SIZE[source];
+  const frameSize = COMPOSITION_SIZE[format];
+  const duoWidthRatio = (clipSize.width / clipSize.height) / (frameSize.width / frameSize.height);
   try {
     const job = {
       version: 1,
       projectId: project.id,
       format,
+      source,
+      duoWidthRatio,
       title,
       durationSeconds: voice.durationSeconds,
       // Pose de la vidéo de Chris utilisée : elle règle le cadrage du montage (Short.tsx).

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { duoBoxes, duoCloseUp, type DuoLayer } from "./duo.ts";
+import { duoBoxes, duoCloseUp, duoSpan, type DuoLayer } from "./duo.ts";
 
 /** Boites mesurees sur les images de reference 9:16 (1080 x 1920), en fractions. */
 const CHRIS = { x: 229 / 1080, y: 134 / 1920, width: 622 / 1080, height: 1728 / 1920 };
@@ -84,5 +84,56 @@ describe("gros plan sur un personnage du duo", () => {
     const [chris] = duoBoxes(layers, avatarHeight);
     const frame = duoCloseUp(chris!, CHRIS, avatarHeight, 1, headTop);
     assert.deepEqual(frame, { scale: 1, originX: 0.5, originY: 0.5 });
+  });
+});
+
+/**
+ * Cadre large : les clips restent au format 9:16, seule la composition s'elargit.
+ * Un clip de rapport 9:16 pose dans un cadre 16:9 occupe (1080/1920) / (1920/1080) de la largeur.
+ */
+const WIDE_RATIO = (1080 / 1920) / (1920 / 1080);
+
+describe("duo dans un cadre 16:9", () => {
+  const avatarHeight = 1;
+  const fullBodyScale = 1.55;
+  const headTop = 0.16;
+  const boxes = () => duoBoxes(layers, avatarHeight, WIDE_RATIO);
+  const moved = (point: number, origin: number, scale: number) => origin + scale * (point - origin);
+
+  it("garde le rapport du clip : la boite est moins large que haute", () => {
+    for (const box of boxes()) close(box.width / box.height, WIDE_RATIO, "rapport de la boite");
+  });
+
+  it("groupe les deux personnages au centre", () => {
+    const span = duoSpan(layers, boxes());
+    close((span.left + span.right) / 2, 0.5, "milieu du groupe");
+    assert.ok(span.left > 0 && span.right < 1, "les deux corps tiennent dans le cadre");
+  });
+
+  it("garde l'autre personnage entier pendant un gros plan", () => {
+    const places = boxes();
+    const span = duoSpan(layers, places);
+    for (const [index, body, who] of [
+      [0, CHRIS, "Chris"],
+      [1, INES, "Ines"],
+    ] as const) {
+      const { scale, originX } = duoCloseUp(places[index]!, body, avatarHeight, fullBodyScale, headTop, span);
+      close(scale, fullBodyScale / layers[index]!.scale, `agrandissement sur ${who}`);
+      const left = moved(span.left, originX, scale);
+      const right = moved(span.right, originX, scale);
+      assert.ok(left >= -1e-9, `bord gauche du groupe pendant le gros plan sur ${who} : ${left}`);
+      assert.ok(right <= 1 + 1e-9, `bord droit du groupe pendant le gros plan sur ${who} : ${right}`);
+    }
+  });
+
+  it("agrandit le corps comme un gros plan sur un personnage seul", () => {
+    const places = boxes();
+    for (const [index, body, who] of [
+      [0, CHRIS, "Chris"],
+      [1, INES, "Ines"],
+    ] as const) {
+      const { scale } = duoCloseUp(places[index]!, body, avatarHeight, fullBodyScale, headTop);
+      close(scale * places[index]!.height * body.height, fullBodyScale * avatarHeight * body.height, `hauteur du corps de ${who}`);
+    }
   });
 });

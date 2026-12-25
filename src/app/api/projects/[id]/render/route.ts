@@ -1,5 +1,5 @@
 import { isRenderPending, isRenderStalled, solidHex, type BackdropMode } from "@/features/projects/render";
-import { VIDEO_FORMATS, type Project, type VideoFormat } from "@/features/projects/schema";
+import type { Project } from "@/features/projects/schema";
 import { isCompositionFormat, usesClassicShort } from "@/features/projects/timeline";
 import { hasEnv } from "@/server/env";
 import { errorCode } from "@/server/firebase-admin";
@@ -25,7 +25,6 @@ type RenderLinks = Record<string, { url: string; downloadUrl: string; expiresAt:
 
 const NO_STORE = { "Cache-Control": "private, no-store" };
 
-const isFormat = (value: unknown): value is VideoFormat => typeof value === "string" && (VIDEO_FORMATS as readonly string[]).includes(value);
 
 async function loadProject(uid: string, id: string, scope: string): Promise<Project | null | Response> {
   try {
@@ -129,7 +128,8 @@ export async function POST(request: Request, { params }: Context) {
             if (!isCompositionFormat(format)) throw new RenderError("format_invalid", "format");
             return saveRender(id, await startMontageRender(user.uid, project, format, { mode: backdrop, color: solidColor ?? undefined }));
           }
-          if (!isFormat(format)) throw new RenderError("format_invalid", "format");
+          // Short : le 16:9 est accepte, startRender le refuse hors duo (pas d'image de reference dans ce cadre).
+          if (!isCompositionFormat(format)) throw new RenderError("format_invalid", "format");
           return saveRender(id, await startRender(project, format, signature, background, music ? { music, volume: musicVolume } : null, { mode: backdrop, color: solidColor ?? undefined }));
         });
         if (!locked) throw new SpendBusyError();

@@ -6,6 +6,8 @@
 //
 // Fichier de travail (écrit par le serveur Next.js) :
 //   { "version": 1, "projectId": "...", "format": "9:16", "title": "...", "durationSeconds": 34.8,
+// "format" 16:9 : cadre large, duo seulement. "source" donne le format des clips (9:16), "duoWidthRatio" leur
+// largeur a l'ecran quand leur hauteur vaut 1 : le gros plan ne change pas, les deux personnages restent entiers.
 //     "pose": "standing" | "seated" | "desk",
 //     "framing": null | "full",
 //     "signature": null | { "displayName", "tagline", "website", "handle", "qrUrl",
@@ -45,6 +47,8 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const FORMATS = ["9:16", "4:5", "1:1"];
+// Formats de composition du Short. Le 16:9 n'est ouvert qu'au duo : les clips restent au format de "source".
+const SHORT_FORMATS = ["9:16", "4:5", "1:1", "16:9"];
 const MONTAGE_FORMATS = ["9:16", "4:5", "1:1", "16:9"];
 const MONTAGE_MAX_SECONDS = 180;
 const MONTAGE_MAX_ITEMS = 80;
@@ -113,7 +117,15 @@ function parseJob(raw, renderId) {
   if (typeof job.projectId !== "string" || !/^[A-Za-z0-9]{10,40}$/.test(job.projectId)) {
     throw new StepError("Travail invalide", "projectId");
   }
-  if (!FORMATS.includes(job.format)) throw new StepError("Travail invalide", "format");
+  if (!SHORT_FORMATS.includes(job.format)) throw new StepError("Travail invalide", "format");
+  if (job.format === "16:9" && !Array.isArray(job.duo)) throw new StepError("Travail invalide", "format");
+  // Format des clips stockes : absent des travaux plus anciens, c'est celui de la composition.
+  const source = job.source ?? job.format;
+  if (!FORMATS.includes(source)) throw new StepError("Travail invalide", "source");
+  const duoWidthRatio = job.duoWidthRatio ?? 1;
+  if (typeof duoWidthRatio !== "number" || !(duoWidthRatio > 0 && duoWidthRatio <= 1)) {
+    throw new StepError("Travail invalide", "duoWidthRatio");
+  }
   if (typeof job.title !== "string" || job.title.length > 200) throw new StepError("Travail invalide", "title");
   const seconds = job.durationSeconds;
   if (typeof seconds !== "number" || !(seconds > 0 && seconds <= MAX_SECONDS)) {
@@ -132,6 +144,8 @@ function parseJob(raw, renderId) {
     kind: "short",
     projectId: job.projectId,
     format: job.format,
+    source,
+    duoWidthRatio,
     title: job.title.trim(),
     durationSeconds: seconds,
     pose,
@@ -533,7 +547,7 @@ async function main() {
     if (job.kind === "montage") {
       produced = await renderMontage(job, { bucket, work, output, renderId });
     } else {
-    const slug = job.format.replace(":", "x");
+    const slug = job.source.replace(":", "x");
     const base = `projects/${job.projectId}`;
 
     log("téléchargement des médias");
@@ -600,6 +614,7 @@ async function main() {
           body,
           clips: clips.map(({ scene, start, end }) => ({ src: `jobs/${renderId}/avatar-${sceneName(scene)}.webm`, start, end })),
         })) ?? null,
+      duoWidthRatio: job.duoWidthRatio,
       audio: `jobs/${renderId}/voice.mp3`,
       alignment: `jobs/${renderId}/voice-alignment.json`,
       durationSeconds: job.durationSeconds,

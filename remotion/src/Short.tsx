@@ -18,7 +18,7 @@ import {
   type CalculateMetadataFunction,
 } from "remotion";
 import { alignmentToCaptions, type Alignment } from "./captions";
-import { duoBoxStyle, duoBoxes, duoCloseUp, type DuoBox, type DuoLayer } from "./duo";
+import { duoBoxStyle, duoBoxes, duoCloseUp, duoSpan, type DuoBox, type DuoLayer } from "./duo";
 import { END_CARD_LAYOUTS, EndCard, SIGNATURE_SECONDS, type EndCardSignature } from "./EndCard";
 import { FONT_FAMILY } from "./fonts";
 import { Avatar, Background, COLORS, CAPTION_BOTTOM, CAPTION_PAGE_MS, CaptionPage, resolveSrc } from "./layers";
@@ -175,6 +175,12 @@ export type ShortProps = {
    * Posé côte à côte par duoBoxes ; celui qui écoute reste figé sur sa dernière image.
    */
   duo?: DuoLayer[] | null;
+  /**
+   * Largeur de l'image d'un personnage quand sa hauteur vaut 1, en fractions de la largeur de la
+   * composition. Absente ou 1 : les clips ont le format de la composition. 0,316 : clips 9:16 dans un
+   * cadre 16:9, ou les deux personnages restent entiers meme en gros plan.
+   */
+  duoWidthRatio?: number;
   /** Voix ElevenLabs (MP3). */
   audio: string;
   /** Alignement ElevenLabs (JSON), d'où viennent les sous-titres. */
@@ -475,6 +481,7 @@ export function Short({
   title,
   avatar = null,
   duo = null,
+  duoWidthRatio = 1,
   audio,
   durationSeconds,
   background = null,
@@ -497,8 +504,13 @@ export function Short({
   const atDesk = !duoLayers && pose === "desk";
   const layout = atDesk ? { ...FORMATS[format], ...DESK_LAYOUTS[format] } : FORMATS[format];
   const duoPlaces = useMemo(
-    () => (duoLayers ? duoBoxes(duoLayers, layout.avatarHeight) : null),
-    [duoLayers, layout.avatarHeight],
+    () => (duoLayers ? duoBoxes(duoLayers, layout.avatarHeight, duoWidthRatio) : null),
+    [duoLayers, layout.avatarHeight, duoWidthRatio],
+  );
+  // Bornes du groupe : un gros plan ne doit pas pousser l'autre personnage hors du cadre.
+  const duoGroup = useMemo(
+    () => (duoLayers && duoPlaces ? duoSpan(duoLayers, duoPlaces) : undefined),
+    [duoLayers, duoPlaces],
   );
   // Les références assises sur une chaise cadrent le corps comme celles en pied : même agrandissement en gros plan.
   const fullBody = framing === "full" || pose === "seated";
@@ -538,6 +550,7 @@ export function Short({
       layout.avatarHeight,
       FULL_BODY_CLOSE_UP_SCALE[format],
       CLOSE_UP_HEAD_TOP[format],
+      duoGroup,
     );
     return [{ from, until, ...place }];
   });
