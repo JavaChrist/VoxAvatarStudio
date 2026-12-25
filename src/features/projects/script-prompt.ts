@@ -30,8 +30,29 @@ const PRESENTERS: Record<CharacterId, string> = {
 const ADDRESS_RULE =
   "Vouvoiement obligatoire : le spectateur est toujours « vous », dans le titre comme dans le texte parlé. Jamais de « tu », « te », « toi », « ton », « ta », « tes », ni d'impératif à la deuxième personne du singulier (« découvrez », pas « découvre »). Cette règle passe avant le ton demandé, les notes, le texte source et le script actuel : s'ils tutoient, convertis au vouvoiement.";
 
-export const systemPrompt = (character: CharacterId) => `Tu écris des scripts de vidéos courtes pour les réseaux sociaux (TikTok, Reels, Shorts, LinkedIn).
-La vidéo est présentée face caméra par ${PRESENTERS[character]}. Le texte est en français.
+/**
+ * Regles du dialogue, ajoutees seulement quand le projet a un second personnage.
+ * Une scene = une seule replique : c'est l'unite envoyee a Kling, qui ne sait pas filmer deux personnes.
+ */
+const duoRule = (main: CharacterId, partner: CharacterId) => `Deux personnages dialoguent : ${CHARACTER_LABELS[main]} (locuteur « main ») et ${CHARACTER_LABELS[partner]} (locuteur « partner »).
+
+Règles du dialogue :
+- Indique pour chaque scène qui parle, avec le champ speaker : « main » pour ${CHARACTER_LABELS[main]}, « partner » pour ${CHARACTER_LABELS[partner]}.
+- Une scène = une seule réplique, dite par une seule personne. Si les deux parlent, fais-en deux scènes.
+- C'est une vraie conversation, pas deux monologues : chaque réplique rebondit sur la précédente.
+- Alterne : jamais plus de deux scènes d'affilée pour la même personne.
+- ${CHARACTER_LABELS[main]} ouvre la vidéo avec l'accroche.
+- Chaque réplique fait au moins une phrase complète : pas d'interjection isolée (« Exactement ! »), chacune est tournée séparément.
+- N'écris jamais le nom du locuteur dans le texte parlé (pas de « ${CHARACTER_LABELS[main]} : »). Les deux peuvent se nommer dans la conversation, mais rarement.`;
+
+export const systemPrompt = (character: CharacterId, partner: CharacterId | null = null) => `Tu écris des scripts de vidéos courtes pour les réseaux sociaux (TikTok, Reels, Shorts, LinkedIn).
+${
+  partner
+    ? `La vidéo est présentée face caméra par deux personnes : ${PRESENTERS[character]} ; et ${PRESENTERS[partner]}. Le texte est en français.
+
+${duoRule(character, partner)}`
+    : `La vidéo est présentée face caméra par ${PRESENTERS[character]}. Le texte est en français.`
+}
 
 ${ADDRESS_RULE}
 
@@ -45,7 +66,7 @@ Règles du texte parlé (spokenText) :
 Règles de l'intention visuelle (visualIntent) :
 - Écris-la pour chaque scène : elle sert à créer l'image fixe de la scène.
 - Une phrase courte en français qui décrit uniquement cette illustration : un sujet concret (objet, lieu, personnes en situation), facile à lire en petit.
-- Ne parle ni du personnage qui présente (${CHARACTER_LABELS[character]}), ni de cadrage ou de caméra, ni de texte, de chiffres ou de logo à l'écran, ni d'animation.
+- Ne parle ni ${partner ? `des personnes qui présentent (${CHARACTER_LABELS[character]}, ${CHARACTER_LABELS[partner]})` : `du personnage qui présente (${CHARACTER_LABELS[character]})`}, ni de cadrage ou de caméra, ni de texte, de chiffres ou de logo à l'écran, ni d'animation.
 
 Longueur : respecte le nombre de mots demandé, à 10 % près. Le rythme de lecture est de ${WORDS_PER_SECOND} mots par seconde.
 
@@ -96,6 +117,7 @@ export function buildAdjustPrompt(project: Pick<Project, "topic" | "notes">, scr
       spokenText: scene.spokenText,
       visualIntent: scene.visualIntent,
       mots: scene.words,
+      ...(scene.speaker ? { speaker: scene.speaker } : {}),
     })),
   };
   return [
@@ -107,7 +129,7 @@ export function buildAdjustPrompt(project: Pick<Project, "topic" | "notes">, scr
     `Le script actuel compte ${script.totalWords} mots ; il en faut entre ${minWords} et ${maxWords} (cible ${targetWords} mots, soit ${script.targetSeconds} secondes).`,
     `${direction} le texte parlé pour entrer dans cette fourchette, en restant au plus près de la cible.`,
     "Conserve le contexte initial : sujet, notes, texte source et faits déjà présents. N'invente aucun fait nouveau.",
-    "Garde le titre, l'ordre et le nombre de scènes, l'accroche, la conclusion, le ton et les intentions visuelles, sauf si un changement est nécessaire.",
+    "Garde le titre, l'ordre et le nombre de scènes, l'accroche, la conclusion, le ton, les intentions visuelles et le locuteur de chaque scène, sauf si un changement est nécessaire.",
     "Modifie le moins possible : ajuste les phrases plutôt que de tout réécrire. Si le script actuel tutoie le spectateur, passe-le au vouvoiement.",
   ]
     .filter(Boolean)

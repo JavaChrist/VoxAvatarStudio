@@ -1,8 +1,8 @@
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
-import type { CharacterId } from "@/features/projects/appearance";
+import { appearanceCharacter, type CharacterId } from "@/features/projects/appearance";
 import type { Project } from "@/features/projects/schema";
-import { durationFit, toScene, totals, type Scene, type Script } from "@/features/projects/script";
+import { durationFit, isSpeaker, toScene, totals, type Scene, type Script, type Speaker } from "@/features/projects/script";
 import {
   buildAdjustPrompt,
   buildScriptUserPrompt,
@@ -35,8 +35,11 @@ export const SCRIPT_ERROR_STATUS: Record<ScriptGenerationError["code"], number> 
   provider_error: 502,
 };
 
-/** Schéma imposé à la réponse. Les sorties structurées exigent additionalProperties: false et refusent minLength/maxItems. */
-const SCRIPT_SCHEMA = {
+/**
+ * Schéma imposé à la réponse. Les sorties structurées exigent additionalProperties: false et refusent minLength/maxItems.
+ * speaker n'apparaît qu'en duo : sans second personnage, le modèle n'a pas à le choisir.
+ */
+const scriptSchema = (duo: boolean) => ({
   type: "object",
   properties: {
     title: { type: "string", description: "Titre court de la vidéo, 8 mots maximum." },
@@ -48,21 +51,38 @@ const SCRIPT_SCHEMA = {
         properties: {
           spokenText: { type: "string", description: "Texte exact prononcé face caméra, au vouvoiement." },
           visualIntent: { type: "string", description: "Sujet de l'illustration de la scène." },
+          ...(duo
+            ? {
+                speaker: {
+                  type: "string",
+                  enum: ["main", "partner"],
+                  description: "Qui dit cette réplique : main pour le personnage principal, partner pour le second.",
+                },
+              }
+            : {}),
         },
-        required: ["spokenText", "visualIntent"],
+        required: duo ? ["spokenText", "visualIntent", "speaker"] : ["spokenText", "visualIntent"],
         additionalProperties: false,
       },
     },
   },
   required: ["title", "scenes"],
   additionalProperties: false,
-} as const;
+});
+
+/** Les deux personnages du projet, tels que le prompt et le schéma les attendent. */
+type Cast = { main: CharacterId; partner: CharacterId | null };
+
+const castOfProject = (project: Project): Cast => ({
+  main: voiceCharacter(project.appearance),
+  partner: project.partner ? appearanceCharacter(project.partner) : null,
+});
 
 const MAX_SCENES = 12;
 
 
 /** Lit et nettoie le JSON renvoyé ; lève script_invalid si la structure n'est pas exploitable. */
-function parseScript(text: string): { title: string; scenes: { spokenText: string; visualIntent: string }[] } {
+function parseScript(text: string): { title: string; scenes: { spokenText: string; visualIntent: string; speaker?: Speaker }[] } {
   let data: unknown;
   try {
     data = JSON.parse(text);
@@ -72,9 +92,11 @@ function parseScript(text: string): { title: string; scenes: { spokenText: strin
   const raw = data as { title?: unknown; scenes?: unknown };
   const title = typeof raw.title === "string" ? raw.title.trim() : "";
   const scenes = (Array.isArray(raw.scenes) ? raw.scenes : [])
-    .map((scene: { spokenText?: unknown; visualIntent?: unknown }) => ({
+    .map((scene: { spokenText?: unknown; visualIntent?: unknown; speaker?: unknown }) => ({
       spokenText: typeof scene?.spokenText === "string" ? scene.spokenText.trim().replace(/\s+/g, " ") : "",
       visualIntent: typeof scene?.visualIntent === "string" ? scene.visualIntent.trim() : "",
+      // Locuteur inconnu ou absent : la réplique revient au personnage principal.
+      ...(isSpeaker(scene?.speaker) ? { speaker: scene.speaker } : {}),
     }))
     .filter((scene) => scene.spokenText);
   if (!title || scenes.length === 0 || scenes.length > MAX_SCENES) {
@@ -87,7 +109,7 @@ type Effort = "low" | "medium";
 
 /** Un appel facturé à Claude, avec sortie structurée ; renvoie les scènes calculées côté serveur et le modèle utilisé. */
 async function requestScript(
-  character: CharacterId,
+  cast: Cast,
   user: string,
   effort: Effort,
   timeoutMs: number,
@@ -102,8 +124,8 @@ async function requestScript(
         // Repli côté serveur si le modèle décline (catégories cyber et frontier_llm uniquement).
         betas: ["server-side-fallback-2026-07-01"],
         fallbacks: "default",
-        output_config: { effort, format: { type: "json_schema", schema: SCRIPT_SCHEMA } },
-        system: systemPrompt(character),
+        output_config: { effort, format: { type: "json_schema", schema: scriptSchema(cast.partner !== null) } },
+        system: systemPrompt(cast.main, cast.partner),
         messages: [{ role: "user", content: user }],
       },
       { timeout: timeoutMs, maxRetries },
@@ -136,7 +158,7 @@ async function requestScript(
   return {
     title: parsed.title,
     // Aucun plan : chaque nouvelle scène est en « Automatique », les autres plans se choisissent à la main.
-    scenes: parsed.scenes.map((scene) => toScene(scene.spokenText, scene.visualIntent)),
+    scenes: parsed.scenes.map((scene) => toScene(scene.spokenText, scene.visualIntent, undefined, scene.speaker)),
     model: response.model,
     usage: { inputTokens: response.usage.input_tokens, outputTokens: response.usage.output_tokens },
   };
@@ -166,7 +188,7 @@ export async function generateScript(project: Project, hooks?: GenerateScriptOpt
   // 2 essais de 55 s au plus : reste sous la limite de la route (maxDuration 120 s).
   hooks?.onBilledAttempt?.();
   const result = await requestScript(
-    voiceCharacter(project.appearance),
+    castOfProject(project),
     buildScriptUserPrompt(project, targetSeconds, mode, sourceText),
     "medium",
     55_000,
@@ -208,16 +230,18 @@ export async function adjustScript(
     try {
       hooks?.onBilledAttempt?.();
       // 45 s sans nouvel essai automatique : 2 appels tiennent sous la limite de la route (120 s).
-      result = await requestScript(voiceCharacter(project.appearance), buildAdjustPrompt(project, best), "low", 45_000, 0);
+      result = await requestScript(castOfProject(project), buildAdjustPrompt(project, best), "low", 45_000, 0);
     } catch (error) {
       // Si un premier ajustement a déjà rapproché le script de la cible, on le garde plutôt que d'échouer.
       if (best !== script) break;
       throw error;
     }
-    // Même découpage : les plans choisis à la main sont gardés.
+    // Même découpage : les plans choisis à la main et les locuteurs d'origine sont gardés.
     const scenes =
       result.scenes.length === best.scenes.length
-        ? result.scenes.map((scene, index) => toScene(scene.spokenText, scene.visualIntent, best.scenes[index]?.shot))
+        ? result.scenes.map((scene, index) =>
+            toScene(scene.spokenText, scene.visualIntent, best.scenes[index]?.shot, best.scenes[index]?.speaker),
+          )
         : result.scenes;
     usage.inputTokens += result.usage.inputTokens;
     usage.outputTokens += result.usage.outputTokens;

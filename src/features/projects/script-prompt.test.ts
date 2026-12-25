@@ -64,6 +64,42 @@ describe("modes de script", () => {
     assert.doesNotMatch(systemPrompt("chris"), /Inès|féminin/);
   });
 
+  it("en duo, nomme les deux presentateurs et demande qui parle", () => {
+    const duo = systemPrompt("chris", "ines");
+    assert.match(duo, /Chris, un avatar 3D masculin/);
+    assert.match(duo, /In\u00e8s, une avatar f\u00e9minine/);
+    assert.match(duo, /Deux personnages dialoguent/);
+    assert.match(duo, /le champ speaker/);
+    assert.match(duo, /Une sc\u00e8ne = une seule r\u00e9plique/);
+    assert.match(duo, /Alterne/);
+    // L'intention visuelle ne doit parler d'aucun des deux.
+    assert.match(duo, /des personnes qui pr\u00e9sentent \(Chris, In\u00e8s\)/);
+  });
+
+  it("sans second personnage, ne parle jamais de locuteur", () => {
+    const solo = systemPrompt("chris");
+    assert.doesNotMatch(solo, /speaker|dialoguent|Alterne/);
+    assert.match(solo, /du personnage qui pr\u00e9sente \(Chris\)/);
+  });
+
+  it("garde le locuteur de chaque sc\u00e8ne lors d'un ajustement", () => {
+    const scenes = [
+      toScene("Bonjour, je suis Chris.", "Un bureau"),
+      toScene("Et moi In\u00e8s.", "Un atelier", undefined, "partner"),
+    ];
+    const prompt = buildAdjustPrompt(project, {
+      title: "Duo",
+      scenes,
+      ...totals(scenes),
+      targetSeconds: 25,
+      model: "claude",
+      generatedAt: "2026-12-25T00:00:00.000Z",
+      mode: "automatic",
+    });
+    assert.match(prompt, /"speaker":"partner"/);
+    assert.match(prompt, /le locuteur de chaque sc\u00e8ne/);
+  });
+
   it("enregistre un premier script manuel par PUT, les suivants par PATCH", () => {
     assert.equal(scriptPersistMethod(false), "PUT");
     assert.equal(scriptPersistMethod(true), "PATCH");
