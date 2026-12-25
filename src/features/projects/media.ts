@@ -202,7 +202,7 @@ export function declaredMedia(project: Project, storagePath: string): DeclaredMe
       contentType: "audio/mpeg",
       stability: "replaceable",
       durationSeconds: voice.durationSeconds,
-      voiceStale: isVoiceStale(voice, project.script, project.appearance),
+      voiceStale: isVoiceStale(voice, project.script, project.appearance, project.partner),
     };
   }
   for (const format of VIDEO_FORMATS) {
@@ -276,7 +276,7 @@ function projectItems(project: Project): MediaLibraryItem[] {
       sourceProjectId: project.id,
       sourceProjectTopic: topic,
       archived,
-      voiceStale: isVoiceStale(voice, project.script, project.appearance),
+      voiceStale: isVoiceStale(voice, project.script, project.appearance, project.partner),
       durationSeconds: voice.durationSeconds,
       captionCues: voice.scenes.map((scene, index) => ({
         start: scene.start,

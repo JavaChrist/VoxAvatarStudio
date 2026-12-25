@@ -1,11 +1,22 @@
 // Voix off d'un projet. Partagé entre le serveur et le navigateur : aucun secret ici.
 import { appearanceCharacter, type Appearance, type CharacterId } from "./appearance.ts";
-import type { Script } from "./script";
+import { sceneSpeaker, type Script } from "./script.ts";
 
 /** Début et fin d'une scène dans l'audio, en secondes. */
 export interface SceneTiming {
   start: number;
   end: number;
+  /** Personnage qui lit la scène ; absent sur les voix d'avant le duo. */
+  character?: CharacterId;
+  /** MP3 de cette seule scène, gardé pour l'avatar : un clip par réplique. Absent sur les voix d'avant le duo. */
+  storagePath?: string;
+}
+
+/** Alignement caractère par caractère renvoyé par la synthèse vocale. */
+export interface Alignment {
+  characters: string[];
+  character_start_times_seconds: number[];
+  character_end_times_seconds: number[];
 }
 
 /** Métadonnées de la voix enregistrées sur le projet. Le MP3 et l'alignement restent privés dans Storage. */
@@ -21,18 +32,32 @@ export interface Voice {
   scenes: SceneTiming[];
   /** Empreinte du texte parlé au moment de la génération : si le script change, la voix est périmée. */
   scriptHash: string;
-  /** Personnage qui parle ; absent sur les voix d'avant Inès : Chris. */
+  /** Personnage principal ; absent sur les voix d'avant Inès : Chris. */
   character?: CharacterId;
   generatedAt: string;
 }
 
 export { VOICE_PRICE_PER_1K_USD, estimateVoiceCostUsd } from "./pricing.ts";
 
-/** Séparateur entre deux scènes dans le texte envoyé à la synthèse vocale. */
+/** Séparateur entre deux scènes dans le texte lu par la voix. */
 export const SCENE_SEPARATOR = "\n\n";
 
 /** Texte lu par la voix : le texte parlé des scènes, dans l'ordre. */
 export const voiceText = (script: Script) => script.scenes.map((scene) => scene.spokenText).join(SCENE_SEPARATOR);
+
+/** Personnages attendus scène par scène : le second quand la scène lui donne la parole, sinon le principal. */
+export function voiceCast(script: Script, appearance: Appearance | null, partner: Appearance | null = null): CharacterId[] {
+  const main = voiceCharacter(appearance);
+  const second = partner ? appearanceCharacter(partner) : null;
+  return script.scenes.map((scene) => (second && sceneSpeaker(scene) === "partner" ? second : main));
+}
+
+/**
+ * Texte signé par scriptHash : le texte parlé, marqué du locuteur.
+ * Échanger deux répliques entre les personnages périme la voix ; sur un projet solo la signature est le texte lu.
+ */
+export const voiceSignature = (script: Script) =>
+  script.scenes.map((scene) => (sceneSpeaker(scene) === "partner" ? `\u0001${scene.spokenText}` : scene.spokenText)).join(SCENE_SEPARATOR);
 
 /** Empreinte FNV-1a 32 bits (pas cryptographique) : suffit pour détecter une modification du texte. */
 export function textHash(text: string): string {
@@ -44,16 +69,68 @@ export function textHash(text: string): string {
   return (hash >>> 0).toString(16).padStart(8, "0");
 }
 
+const round = (seconds: number) => Math.round(seconds * 1000) / 1000;
+
+/**
+ * Recolle les alignements des scènes en un seul : chacun est décalé de la durée exacte des MP3 qui le précèdent.
+ * Le séparateur de scènes est réinséré à la jonction, de durée nulle, pour que les sous-titres changent de page.
+ */
+export function joinSceneVoices(parts: { alignment: Alignment; seconds: number }[]): {
+  alignment: Alignment;
+  scenes: SceneTiming[];
+  durationSeconds: number;
+} {
+  const characters: string[] = [];
+  const starts: number[] = [];
+  const ends: number[] = [];
+  const scenes: SceneTiming[] = [];
+  let offset = 0;
+
+  parts.forEach((part, index) => {
+    if (index > 0) {
+      for (const separator of SCENE_SEPARATOR) {
+        characters.push(separator);
+        starts.push(round(offset));
+        ends.push(round(offset));
+      }
+    }
+    part.alignment.characters.forEach((character, i) => {
+      characters.push(character);
+      starts.push(round(offset + (part.alignment.character_start_times_seconds[i] ?? 0)));
+      ends.push(round(offset + (part.alignment.character_end_times_seconds[i] ?? 0)));
+    });
+    scenes.push({ start: round(offset), end: round(offset + part.seconds) });
+    offset += part.seconds;
+  });
+
+  return {
+    alignment: { characters, character_start_times_seconds: starts, character_end_times_seconds: ends },
+    scenes,
+    durationSeconds: round(offset),
+  };
+}
+
 /** Personnage dont la voix est à utiliser. Aucune tenue choisie : Chris. */
 export const voiceCharacter = (appearance: Appearance | null): CharacterId => (appearance ? appearanceCharacter(appearance) : "chris");
 
-/** Vrai si la voix est celle d'un autre personnage que celui du projet. */
-export const isVoiceOtherCharacter = (voice: Voice, appearance: Appearance | null) =>
-  (voice.character ?? "chris") !== voiceCharacter(appearance);
+/** Personnage qui lit cette scène dans la voix enregistrée ; les voix d'avant le duo n'en ont qu'un. */
+export const voiceSceneCharacter = (voice: Voice, index: number): CharacterId =>
+  voice.scenes?.[index]?.character ?? voice.character ?? "chris";
 
-/** Vrai si la voix est à refaire : le texte parlé ou le personnage a changé. */
-export const isVoiceStale = (voice: Voice, script: Script | null, appearance: Appearance | null) =>
-  isVoiceTextStale(voice, script) || isVoiceOtherCharacter(voice, appearance);
+/** Vrai si la voix n'est plus celle des personnages du projet, scène par scène. */
+export function isVoiceOtherCharacter(
+  voice: Voice,
+  script: Script | null,
+  appearance: Appearance | null,
+  partner: Appearance | null = null,
+): boolean {
+  if (!script) return (voice.character ?? "chris") !== voiceCharacter(appearance);
+  return voiceCast(script, appearance, partner).some((character, index) => character !== voiceSceneCharacter(voice, index));
+}
+
+/** Vrai si la voix est à refaire : le texte parlé, le locuteur ou le personnage a changé. */
+export const isVoiceStale = (voice: Voice, script: Script | null, appearance: Appearance | null, partner: Appearance | null = null) =>
+  isVoiceTextStale(voice, script) || isVoiceOtherCharacter(voice, script, appearance, partner);
 
 /** Vrai si la voix ne correspond plus au texte parlé actuel du script. */
-export const isVoiceTextStale = (voice: Voice, script: Script | null) => !script || voice.scriptHash !== textHash(voiceText(script));
+export const isVoiceTextStale = (voice: Voice, script: Script | null) => !script || voice.scriptHash !== textHash(voiceSignature(script));

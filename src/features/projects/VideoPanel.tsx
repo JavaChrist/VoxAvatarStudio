@@ -76,11 +76,13 @@ interface Props {
   voice: Voice | null;
   /** Tenue et pose actuelles de Chris dans ce projet ; null : rien de choisi, la génération est bloquée. */
   appearance: Appearance | null;
+  /** Second personnage du projet, s'il y en a un. */
+  partner: Appearance | null;
   animationPrompt: string;
   initialAvatars: AvatarVideos;
 }
 
-export function VideoPanel({ projectId, formats, script, voice, appearance, animationPrompt: initialPrompt, initialAvatars }: Props) {
+export function VideoPanel({ projectId, formats, script, voice, appearance, partner, animationPrompt: initialPrompt, initialAvatars }: Props) {
   const router = useRouter();
   const modal = useModal();
   const [avatars, setAvatars] = useState<AvatarVideos>(initialAvatars);
@@ -201,7 +203,7 @@ export function VideoPanel({ projectId, formats, script, voice, appearance, anim
     );
   }
 
-  const voiceStale = isVoiceStale(voice, script, appearance);
+  const voiceStale = isVoiceStale(voice, script, appearance, partner);
 
   return (
     <section className="mt-10 flex flex-col gap-4" aria-busy={pending || starting !== null}>

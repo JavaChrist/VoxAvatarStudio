@@ -122,7 +122,7 @@ export function presentProject(project: Project) {
           characters: project.voice.characters,
           model: project.voice.model,
           generatedAt: project.voice.generatedAt,
-          stale: project.script ? isVoiceStale(project.voice, project.script, project.appearance) : false,
+          stale: project.script ? isVoiceStale(project.voice, project.script, project.appearance, project.partner) : false,
         }
       : { present: false },
     avatars: Object.fromEntries(
@@ -172,7 +172,7 @@ export type GenerationStatusKind = "script" | "voice" | "avatar" | "render" | "i
 
 export function presentGenerationStatus(project: Project, kind: GenerationStatusKind = "all") {
   const script = project.script ? "ready" : "absent";
-  const voice = !project.voice ? "absent" : project.script && isVoiceStale(project.voice, project.script, project.appearance) ? "stale" : "ready";
+  const voice = !project.voice ? "absent" : project.script && isVoiceStale(project.voice, project.script, project.appearance, project.partner) ? "stale" : "ready";
   const avatarStates = Object.values(project.avatars).map((video) => video?.state ?? "absent");
   const avatar = avatarStates.some((state) => state === "queued" || state === "running")
     ? "pending"

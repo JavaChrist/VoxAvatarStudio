@@ -67,7 +67,7 @@ export async function POST(request: Request, { params }: Context) {
   }
   if (!project.voice) return Response.json({ error: "voice_missing" }, { status: 409 });
   // Pas de vidéo payante sur une voix qui ne correspond plus au script ou au personnage.
-  if (isVoiceStale(project.voice, project.script, project.appearance)) return Response.json({ error: "voice_stale" }, { status: 409 });
+  if (isVoiceStale(project.voice, project.script, project.appearance, project.partner)) return Response.json({ error: "voice_stale" }, { status: 409 });
   if (isVoiceBusy(id)) return Response.json({ error: "in_progress" }, { status: 409 });
 
   const estimateMicros = usdToMicros(estimateAvatarCostUsd(project.voice.durationSeconds));

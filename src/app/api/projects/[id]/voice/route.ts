@@ -8,10 +8,13 @@ import { getSessionUser } from "@/server/session";
 import { VOICE_ERROR_STATUS, VoiceGenerationError, generateVoice, voiceUrl } from "@/server/voice";
 import { runStudioPaid, SpendBusyError, spendErrorResponse } from "@/server/spend";
 import { estimateVoiceCostUsd, voiceCharacter, voiceText } from "@/features/projects/voice";
+import { appearanceCharacter } from "@/features/projects/appearance";
+import { hasPartnerLines } from "@/features/projects/script";
 import { usdToMicros } from "@/features/budget/money";
 
-// La synthèse d'une minute de voix prend en général moins de 30 s ; le délai d'ElevenLabs est borné à 90 s.
-export const maxDuration = 120;
+// Une scène par appel : la synthèse d'une minute de voix prend en général moins d'une minute en tout,
+// et chaque appel à ElevenLabs est borné à 90 s.
+export const maxDuration = 300;
 
 type Context = { params: Promise<{ id: string }> };
 
@@ -32,6 +35,10 @@ export async function POST(_request: Request, { params }: Context) {
   // Chaque personnage a sa voix : sans la sienne, on refuse plutôt que d'en prendre une autre.
   if (!isVoiceConfigured(voiceCharacter(project.appearance))) return Response.json({ error: "not_configured" }, { status: 503 });
   if (!project.script) return Response.json({ error: "script_missing" }, { status: 409 });
+  // Duo : le second personnage lit ses propres répliques, il lui faut sa voix.
+  if (project.partner && hasPartnerLines(project.script.scenes) && !isVoiceConfigured(appearanceCharacter(project.partner))) {
+    return Response.json({ error: "not_configured" }, { status: 503 });
+  }
   // Le script ne doit pas changer pendant la synthèse.
   if (isScriptBusy(id)) return Response.json({ error: "in_progress" }, { status: 409 });
   // fal lit le MP3 au démarrage de la vidéo : on ne le remplace pas tant qu'une vidéo est en cours.

@@ -143,8 +143,8 @@ export default async function ProjectPage({ params }: Props) {
         targetSeconds={project.script?.targetSeconds ?? targetSecondsOfDuration(project.duration)}
         hasPartner={project.partner !== null}
       />
-      <VoicePanel projectId={project.id} script={project.script} initialVoice={project.voice} appearance={project.appearance} />
-      <VideoPanel projectId={project.id} formats={project.formats} script={project.script} voice={project.voice} appearance={project.appearance} animationPrompt={project.animationPrompt} initialAvatars={project.avatars} />
+      <VoicePanel projectId={project.id} script={project.script} initialVoice={project.voice} appearance={project.appearance} partner={project.partner} />
+      <VideoPanel projectId={project.id} formats={project.formats} script={project.script} voice={project.voice} appearance={project.appearance} partner={project.partner} animationPrompt={project.animationPrompt} initialAvatars={project.avatars} />
       <InsertsPanel projectId={project.id} script={project.script} voice={project.voice} initialInserts={inserts} />
       <RenderPanel projectId={project.id} formats={project.formats} voice={project.voice} appearance={project.appearance} animationPrompt={project.animationPrompt} avatars={project.avatars} initialRenders={project.renders} initialTransparent={project.transparentRenders} initialLibrary={project.renderLibrary} showTitle={project.showTitle} showCaptions={project.showCaptions} signatures={signatures} backgrounds={backgrounds} music={music} initialOverride={initialOverride} />
       <DeleteProjectButton projectId={project.id} topic={project.topic} hasScript={!!project.script} hasVoice={!!project.voice} />

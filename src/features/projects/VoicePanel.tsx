@@ -10,7 +10,9 @@ import {
   estimateVoiceCostUsd,
   isVoiceOtherCharacter,
   isVoiceStale,
+  voiceCast,
   voiceCharacter,
+  voiceSceneCharacter,
   voiceText,
   type Voice,
 } from "@/features/projects/voice";
@@ -47,9 +49,11 @@ interface Props {
   initialVoice: Voice | null;
   /** Apparence du projet : elle dit quel personnage parle. */
   appearance: Appearance | null;
+  /** Second personnage du projet, s'il y en a un : il lit les scènes qui lui sont données. */
+  partner: Appearance | null;
 }
 
-export function VoicePanel({ projectId, script, initialVoice, appearance }: Props) {
+export function VoicePanel({ projectId, script, initialVoice, appearance, partner }: Props) {
   const router = useRouter();
   const modal = useModal();
   const [voice, setVoice] = useState<Voice | null>(initialVoice);
@@ -91,15 +95,18 @@ export function VoicePanel({ projectId, script, initialVoice, appearance }: Prop
   };
 
   const speaker = CHARACTER_LABELS[voiceCharacter(appearance)];
+  // Noms des personnages qui lisent le script, dans l'ordre d'apparition : un seul hors duo.
+  const cast = script ? [...new Set(voiceCast(script, appearance, partner))] : [];
+  const speakers = cast.length > 1 ? cast.map((character) => CHARACTER_LABELS[character]).join(" et ") : speaker;
 
   const generate = async () => {
     if (!script) return;
     const characters = voiceText(script).length;
-    const stale = voice ? isVoiceStale(voice, script, appearance) : false;
+    const stale = voice ? isVoiceStale(voice, script, appearance, partner) : false;
     const ok = await modal.confirm({
       title: voice ? "Régénérer la voix ?" : "Générer la voix ?",
       body: [
-        `ElevenLabs va lire les ${script.scenes.length} scènes du script enregistré avec la voix de ${speaker} (${characters.toLocaleString("fr-FR")} caractères).`,
+        `ElevenLabs va lire les ${script.scenes.length} scènes du script enregistré, une par une, avec ${cast.length > 1 ? `les voix de ${speakers}` : `la voix de ${speaker}`} (${characters.toLocaleString("fr-FR")} caractères).`,
         `Coût estimé : environ ${formatUsd(estimateVoiceCostUsd(characters))} au tarif API d'eleven_v4 (un appel facturé, déduit de ton quota ElevenLabs).`,
         voice ? (stale ? "La voix actuelle, périmée, sera remplacée." : "La voix actuelle sera remplacée.") : "",
       ]
@@ -144,7 +151,7 @@ export function VoicePanel({ projectId, script, initialVoice, appearance }: Prop
     );
   }
 
-  const stale = voice ? isVoiceStale(voice, script, appearance) : false;
+  const stale = voice ? isVoiceStale(voice, script, appearance, partner) : false;
   const characters = voiceText(script).length;
   const buttonIcon = busy ? <LoaderCircle className="size-4 animate-spin" aria-hidden /> : voice ? <RefreshCw className="size-4" aria-hidden /> : <Mic className="size-4" aria-hidden />;
   const buttonLabel = busy ? "Génération en cours…" : voice ? "Régénérer la voix" : "Générer la voix";
@@ -156,7 +163,8 @@ export function VoicePanel({ projectId, script, initialVoice, appearance }: Prop
           <Mic className="size-6 text-quiet" aria-hidden />
           <p className="text-sm font-medium">Voix</p>
           <p className="max-w-sm text-sm text-muted">
-            ElevenLabs lit le script enregistré avec la voix de {speaker}. {characters.toLocaleString("fr-FR")} caractères, environ{" "}
+            ElevenLabs lit le script enregistré, une scène à la fois, avec {cast.length > 1 ? `les voix de ${speakers}` : `la voix de ${speaker}`}.{" "}
+            {characters.toLocaleString("fr-FR")} caractères, environ{" "}
             {formatUsd(estimateVoiceCostUsd(characters))}.
           </p>
           <button type="button" onClick={generate} disabled={busy} className={`${buttonPrimary} mt-2`}>
@@ -198,8 +206,8 @@ export function VoicePanel({ projectId, script, initialVoice, appearance }: Prop
           {stale ? <AlertTriangle className="size-4" aria-hidden /> : <Check className="size-4" aria-hidden />}
           {!stale
             ? "À jour avec le script"
-            : isVoiceOtherCharacter(voice, appearance)
-              ? `Voix périmée : c'est maintenant ${speaker} qui parle`
+            : isVoiceOtherCharacter(voice, script, appearance, partner)
+              ? `Voix périmée : c'est maintenant ${speakers} qui parle`
               : "Voix périmée : le script a changé"}
         </span>
       </div>
@@ -219,7 +227,10 @@ export function VoicePanel({ projectId, script, initialVoice, appearance }: Prop
         <ol className="grid gap-px overflow-hidden rounded-lg border border-line bg-line text-xs sm:grid-cols-2">
           {voice.scenes.map((timing, index) => (
             <li key={index} className="flex justify-between gap-3 bg-black px-4 py-2 tabular-nums">
-              <span className="text-quiet">Scène {index + 1}</span>
+              <span className="text-quiet">
+                Scène {index + 1}
+                {cast.length > 1 ? ` · ${CHARACTER_LABELS[voiceSceneCharacter(voice, index)]}` : ""}
+              </span>
               <span>
                 {formatSeconds(timing.start)} → {formatSeconds(timing.end)}
               </span>

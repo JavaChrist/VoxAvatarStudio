@@ -244,7 +244,7 @@ export async function startRender(
   if (!avatar || avatar.state !== "done" || !avatar.completedAt || !voice) {
     throw new RenderError("avatar_missing", "vidéo du personnage absente");
   }
-  if (isVoiceStale(voice, project.script, project.appearance)) throw new RenderError("voice_stale", "voix périmée");
+  if (isVoiceStale(voice, project.script, project.appearance, project.partner)) throw new RenderError("voice_stale", "voix périmée");
   if (isAvatarStale(avatar, voice, project.appearance, project.animationPrompt)) {
     throw new RenderError("avatar_stale", "vidéo du personnage périmée");
   }

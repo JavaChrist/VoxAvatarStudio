@@ -1,9 +1,18 @@
 import "server-only";
 import type { CharacterId } from "@/features/projects/appearance";
 import type { Project } from "@/features/projects/schema";
-import type { Script } from "@/features/projects/script";
-import { SCENE_SEPARATOR, textHash, voiceCharacter, voiceText, type SceneTiming, type Voice } from "@/features/projects/voice";
+import {
+  joinSceneVoices,
+  textHash,
+  voiceCast,
+  voiceCharacter,
+  voiceSignature,
+  voiceText,
+  type Alignment,
+  type Voice,
+} from "@/features/projects/voice";
 import { adminBucket } from "./firebase-admin";
+import { concatMp3 } from "./mp3";
 import { elevenLabsFetch, voiceId } from "./providers/elevenlabs";
 
 // Synthèse de la voix off avec ElevenLabs (text-to-speech with timestamps), puis stockage privé dans Firebase Storage.
@@ -34,12 +43,6 @@ export const VOICE_ERROR_STATUS: Record<VoiceGenerationError["code"], number> = 
   voice_invalid: 502,
 };
 
-interface Alignment {
-  characters: string[];
-  character_start_times_seconds: number[];
-  character_end_times_seconds: number[];
-}
-
 interface TimestampsResponse {
   audio_base64?: unknown;
   alignment?: Alignment | null;
@@ -58,8 +61,15 @@ const isAlignment = (value: unknown): value is Alignment => {
   );
 };
 
-/** Un appel facturé à ElevenLabs ; renvoie le MP3 et l'alignement sur le texte d'origine. */
-async function requestSpeech(text: string, character: CharacterId): Promise<{ audio: Buffer; alignment: Alignment }> {
+/**
+ * Un appel facturé à ElevenLabs pour une seule scène ; renvoie son MP3 et son alignement.
+ * Les scènes voisines ne sont ni lues ni facturées : elles donnent à celle-ci l'intonation de son voisinage.
+ */
+async function requestSpeech(
+  text: string,
+  character: CharacterId,
+  context: { previous?: string; next?: string },
+): Promise<{ audio: Buffer; alignment: Alignment }> {
   let response: Response;
   try {
     response = await elevenLabsFetch(`/text-to-speech/${encodeURIComponent(voiceId(character))}/with-timestamps?output_format=${OUTPUT_FORMAT}`, {
@@ -69,6 +79,8 @@ async function requestSpeech(text: string, character: CharacterId): Promise<{ au
         text,
         model_id: VOICE_MODEL,
         language_code: "fr",
+        ...(context.previous ? { previous_text: context.previous } : {}),
+        ...(context.next ? { next_text: context.next } : {}),
         voice_settings: { stability: 0.5, similarity_boost: 0.75, style: 0, speed: 1, use_speaker_boost: true },
       }),
       // Pas de nouvel essai automatique : chaque appel est facturé.
@@ -101,29 +113,9 @@ async function requestSpeech(text: string, character: CharacterId): Promise<{ au
   return { audio, alignment: data.alignment };
 }
 
-/**
- * Bornes de chaque scène dans l'audio, à partir de l'alignement caractère par caractère.
- * L'alignement porte sur le texte envoyé ; si sa longueur diffère, on répartit au prorata des caractères.
- */
-function sceneTimings(script: Script, alignment: Alignment, duration: number): SceneTiming[] {
-  const starts = alignment.character_start_times_seconds;
-  const ends = alignment.character_end_times_seconds;
-  const total = voiceText(script).length;
-  const scale = alignment.characters.length / total;
-  const at = (list: number[], index: number) => list[Math.min(list.length - 1, Math.max(0, Math.round(index * scale)))] ?? 0;
-
-  let offset = 0;
-  return script.scenes.map((scene, i) => {
-    const first = offset;
-    const last = offset + scene.spokenText.length - 1;
-    offset += scene.spokenText.length + SCENE_SEPARATOR.length;
-    const start = i === 0 ? 0 : at(starts, first);
-    const end = i === script.scenes.length - 1 ? duration : at(ends, last);
-    return { start: round(start), end: round(Math.max(start, end)) };
-  });
-}
-
-const round = (seconds: number) => Math.round(seconds * 1000) / 1000;
+/** MP3 d'une scène seule, garde pour l'avatar : un clip par réplique. */
+export const voiceScenePath = (projectId: string, index: number) =>
+  `projects/${projectId}/voice-scene-${String(index + 1).padStart(2, "0")}.mp3`;
 
 /** Durée de validité d'un lien d'écoute. */
 export const VOICE_URL_TTL_SECONDS = 15 * 60;
@@ -144,7 +136,7 @@ export async function voiceUrl(voice: Voice): Promise<{ url: string; expiresAt: 
 }
 
 /**
- * Génère la voix du script (un appel facturé), puis enregistre le MP3 et l'alignement dans Storage, en privé.
+ * Génère la voix du script, une scène par appel facturé, puis enregistre les MP3 et l'alignement dans Storage, en privé.
  * Le propriétaire du projet doit avoir été vérifié par getProject.
  */
 export async function generateVoice(
@@ -158,34 +150,68 @@ export async function generateVoice(
     throw new VoiceGenerationError("text_too_long", `${text.length} caractères`);
   }
 
-  const character = voiceCharacter(project.appearance);
+  // Une voix par scène : chaque réplique a son propre MP3, nécessaire pour le duo (une voix par locuteur)
+  // et pour l'avatar, qui ne doit recevoir que la parole du personnage qu'il anime.
+  const cast = voiceCast(script, project.appearance, project.partner);
   hooks?.onBilledAttempt?.();
-  const { audio, alignment } = await requestSpeech(text, character);
-  const durationSeconds = round(Math.max(...alignment.character_end_times_seconds));
-  console.info("[voice] usage", { model: VOICE_MODEL, characters: text.length, seconds: durationSeconds, bytes: audio.length });
+
+  const parts: { audio: Buffer; alignment: Alignment }[] = [];
+  for (const [index, scene] of script.scenes.entries()) {
+    try {
+      // Une scène à la fois : chaque appel est facturé et le suivant doit pouvoir être abandonné.
+      const part = await requestSpeech(scene.spokenText, cast[index]!, {
+        previous: script.scenes[index - 1]?.spokenText,
+        next: script.scenes[index + 1]?.spokenText,
+      });
+      parts.push(part);
+    } catch (error) {
+      // Les scènes déjà synthétisées restent facturées : on les trace avant de remonter l'erreur.
+      console.info("[voice] partiel", { model: VOICE_MODEL, scenes: parts.length, total: script.scenes.length });
+      throw error;
+    }
+  }
+
+  // Recollage sans réencodage : la durée exacte de chaque MP3 donne le décalage de l'alignement suivant.
+  const glued = concatMp3(parts.map((part) => part.audio));
+  const joined = joinSceneVoices(parts.map((part, index) => ({ alignment: part.alignment, seconds: glued.parts[index]!.seconds })));
+  const characters = script.scenes.reduce((total, scene) => total + scene.spokenText.length, 0);
+  console.info("[voice] usage", {
+    model: VOICE_MODEL,
+    scenes: parts.length,
+    characters,
+    seconds: joined.durationSeconds,
+    bytes: glued.audio.length,
+  });
 
   const storagePath = `projects/${project.id}/voice.mp3`;
   const alignmentPath = `projects/${project.id}/voice-alignment.json`;
   const bucket = adminBucket();
   // Fichiers privés : ni lien public ni jeton de téléchargement ; lecture uniquement par URL signée côté serveur.
+  const save = (path: string, data: Buffer | string, contentType: string) =>
+    bucket.file(path).save(data, { resumable: false, contentType, metadata: { cacheControl: "private, no-store" } });
   await Promise.all([
-    bucket.file(storagePath).save(audio, { resumable: false, contentType: "audio/mpeg", metadata: { cacheControl: "private, no-store" } }),
-    bucket.file(alignmentPath).save(JSON.stringify(alignment), {
-      resumable: false,
-      contentType: "application/json",
-      metadata: { cacheControl: "private, no-store" },
-    }),
+    save(storagePath, glued.audio, "audio/mpeg"),
+    save(alignmentPath, JSON.stringify(joined.alignment), "application/json"),
+    ...glued.parts.map((part, index) => save(voiceScenePath(project.id, index), part.audio, "audio/mpeg")),
   ]);
+
+  // Scènes d'une génération précédente devenues inutiles : on les retire pour ne pas laisser d'audio orphelin.
+  const before = project.voice?.scenes.length ?? 0;
+  await Promise.all(
+    Array.from({ length: Math.max(0, before - glued.parts.length) }, (_unused, i) =>
+      bucket.file(voiceScenePath(project.id, glued.parts.length + i)).delete({ ignoreNotFound: true }),
+    ),
+  );
 
   return {
     storagePath,
     alignmentPath,
-    durationSeconds,
-    characters: text.length,
+    durationSeconds: joined.durationSeconds,
+    characters,
     model: VOICE_MODEL,
-    scenes: sceneTimings(script, alignment, durationSeconds),
-    scriptHash: textHash(text),
-    character,
+    scenes: joined.scenes.map((timing, index) => ({ ...timing, character: cast[index]!, storagePath: voiceScenePath(project.id, index) })),
+    scriptHash: textHash(voiceSignature(script)),
+    character: voiceCharacter(project.appearance),
     generatedAt: new Date().toISOString(),
   };
 }

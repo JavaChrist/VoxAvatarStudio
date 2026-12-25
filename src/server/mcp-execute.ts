@@ -305,7 +305,7 @@ export async function toolGenerateAvatarVideo(input: {
       project = await saveAnimationPrompt(input.projectId, animationPrompt);
     }
     if (!project.voice) return json({ error: "voice_missing" }, true);
-    if (isVoiceStale(project.voice, project.script, project.appearance)) return json({ error: "voice_stale" }, true);
+    if (isVoiceStale(project.voice, project.script, project.appearance, project.partner)) return json({ error: "voice_stale" }, true);
     if (isVoiceBusy(input.projectId)) return json({ error: "in_progress" }, true);
     const estimateMicros = usdToMicros(estimateAvatarCostUsd(project.voice.durationSeconds));
     if (estimateMicros == null || estimateMicros <= 0) return json({ error: "invalid_amount" }, true);
