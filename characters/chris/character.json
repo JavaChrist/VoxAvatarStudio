@@ -1,8 +1,8 @@
 {
   "id": "chris",
   "name": "Chris",
-  "version": "1.0.0",
-  "style": "stylized 3D cartoon",
+  "version": "2.0.0",
+  "style": "photoreal",
   "outfits_catalog": "characters/chris/tenues.json",
   "background": {
     "color": "#00FF00",

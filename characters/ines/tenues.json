@@ -49,6 +49,22 @@
           "framing": "full"
         }
       }
+    },
+    {
+      "id": "tenue-de-noel",
+      "name": "Tenue de Noël",
+      "poses": {
+        "standing": {
+          "source": "Personnage/Inès/Tenues/Tenue de Noël/debout.png",
+          "thumbnail": "/characters/ines/tenue-de-noel-standing.webp",
+          "reference_images": {
+            "9:16": "characters/ines/tenues/tenue-de-noel/standing/ines-full-9x16.png",
+            "4:5": "characters/ines/tenues/tenue-de-noel/standing/ines-full-4x5.png",
+            "1:1": "characters/ines/tenues/tenue-de-noel/standing/ines-full-1x1.png"
+          },
+          "framing": "full"
+        }
+      }
     }
   ]
 }

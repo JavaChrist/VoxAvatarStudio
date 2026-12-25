@@ -272,6 +272,15 @@ REST Studio : `runStudioPaid` avant chaque fournisseur. `mcp.execute` **enregist
 
 Recette réelle des sous-titres du Studio encore à faire. Motion Control n'est pas commencé. LOT 01E non commencé.
 
+## LOT PERSONNAGES 02 — Chris photoréaliste
+Demandé et validé par Christian le 25 décembre 2026 (« tout remplacer »). À côté d'Inès, le Chris dessin animé 3D avait
+de mauvaises proportions : les 19 tenues dessin animé sont supprimées et remplacées par 14 tenues photoréalistes
+(`Personnage/Tenues/`, sources fournies par Christian). La tenue par défaut passe de `t-shirt-gris` à `polo-et-jean`
+(dans `scripts/prepare_outfits.py`, lu par `DEFAULT_APPEARANCE`). Les projets déjà créés sur une tenue supprimée n'ont
+plus de tenue valide : leur panneau Personnage est à refaire avant toute vidéo. **Plus aucune pose assise** : seules des
+images debout ont été fournies ; le code et le script la gèrent toujours, il suffit d'un `assis.png`. Inès gagne la
+tenue de Noël (4 tenues). Kling n'a jamais été essayé sur ces images photoréalistes. Retour arrière : `c7cbd2b`.
+
 ## LOT INÈS 01 — second personnage
 
 Demandé et validé par Christian le 25 décembre 2026. Le panneau Personnage propose Chris ou Inès (trois tenues, debout), avant le script. La tenue enregistrée suffit à connaître le personnage : aucune migration, les anciens projets restent sur Chris. Chaque personnage a sa voix (`ELEVENLABS_VOICE_ID`, `ELEVENLABS_VOICE_ID_INES`) ; changer de personnage périme la voix et bloque la vidéo payante tant qu'elle n'est pas refaite. Les scripts vouvoient toujours le spectateur, pour les deux personnages. Consignes d'animation et style des images adaptés à Inès (rendu réaliste).

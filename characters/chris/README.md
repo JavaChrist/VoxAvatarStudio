@@ -1,18 +1,22 @@
 # Chris
 
-The presenter of VoxAvatar Studio videos. A stylized 3D cartoon character.
+The presenter of VoxAvatar Studio videos. Photoreal look, like Inès (the 3D cartoon version was replaced on 2026-12-25,
+because its proportions clashed with Inès side by side: see `b5231c9..c7cbd2b` for the old catalog).
 Machine-readable settings are in `character.json`. Outfits and poses are listed in `tenues.json`.
 
 ## Identity lock
 Chris's identity is set by the images in `Personnage/Tenues/<outfit>/`: `debout.png` (standing) and `assis.png`
 (seated behind a desk). Every outfit keeps the same face, glasses and goatee. The default look is
-`Personnage/Tenues/T-shirt gris/debout.png`.
+`Personnage/Tenues/Polo et jean/debout.png`.
 
-- Short tousled brown hair, greying at the temples
-- Black rectangular glasses
-- Long light-brown goatee, no moustache
-- Default outfit: charcoal grey V-neck T-shirt, blue jeans, black smartwatch on the left wrist
-- Friendly half-smile, three-quarter view facing the viewer's right
+- Short grey-brown hair, swept back
+- Thin dark rectangular glasses
+- Short white goatee and moustache
+- Default outfit: black JavaChrist polo, blue jeans, black trainers
+- Friendly smile, facing the viewer, hands in the pockets
+
+The trade outfits (plumber, electrician, heating engineer, carpenter, hairdresser, technician, firefighter, doctor) all
+carry the JavaChrist black-and-orange branding.
 
 ## Reference images
 One image per outfit, pose and format: `tenues/<outfit id>/standing/chris-full-<9x16|4x5|1x1>.png` and
@@ -22,6 +26,9 @@ One image per outfit, pose and format: `tenues/<outfit id>/standing/chris-full-<
 |---|---|---|---|
 | standing | full body, head to feet | same | same |
 | seated | desk across the bottom, empty space above the head for image cards | same | same |
+
+**No seated outfit today**: the 2026-12-25 replacement only brought standing images. The seated pose stays supported by
+the code and the script; it comes back as soon as an `assis.png` is dropped into an outfit folder.
 
 Standing outfits carry `"framing": "full"` in the catalog. It follows the Chris video to the montage, which zooms further
 on a full-body Chris in close-ups. Videos made before keep their half-body framing.
@@ -40,7 +47,8 @@ Always addresses viewers with "vous", never "tu".
 ElevenLabs library voice. Its ID is read from `ELEVENLABS_VOICE_ID` (in `.env.local`, not versioned). Model `eleven_multilingual_v2`, French.
 
 ## Known behaviour (tests of 2026-11-22)
-- Kling AI Avatar v2 Pro keeps the identity and the cartoon style. The mouth moves well, with small natural head and hand gestures.
+- Measured on the old cartoon images; to be checked again on the photoreal ones.
+- Kling AI Avatar v2 Pro keeps the identity and the style. The mouth moves well, with small natural head and hand gestures.
 - The output ratio follows the input image: 1080×1920 in gives 1072×1920 out, at 30 fps.
 - Kling adds about 1.6 s of silent, billed tail where Chris smiles with his mouth closed. Trim it at assembly.
 - Kling's green drifts slightly, from (3,245,1) to (26,215,39), and still keys cleanly with `chromakey=0x00FF00:0.28:0.08,despill=type=green`.

@@ -1,54 +1,20 @@
 {
-  "default_outfit": "t-shirt-gris",
+  "default_outfit": "polo-et-jean",
   "default_pose": "standing",
   "outfits": [
     {
-      "id": "t-shirt-gris",
-      "name": "T-shirt gris",
+      "id": "polo-et-jean",
+      "name": "Polo et jean",
       "poses": {
         "standing": {
-          "source": "Personnage/Tenues/T-shirt gris/debout.png",
-          "thumbnail": "/characters/chris/t-shirt-gris-standing.webp",
+          "source": "Personnage/Tenues/Polo et jean/debout.png",
+          "thumbnail": "/characters/chris/polo-et-jean-standing.webp",
           "reference_images": {
-            "9:16": "characters/chris/tenues/t-shirt-gris/standing/chris-full-9x16.png",
-            "4:5": "characters/chris/tenues/t-shirt-gris/standing/chris-full-4x5.png",
-            "1:1": "characters/chris/tenues/t-shirt-gris/standing/chris-full-1x1.png"
+            "9:16": "characters/chris/tenues/polo-et-jean/standing/chris-full-9x16.png",
+            "4:5": "characters/chris/tenues/polo-et-jean/standing/chris-full-4x5.png",
+            "1:1": "characters/chris/tenues/polo-et-jean/standing/chris-full-1x1.png"
           },
           "framing": "full"
-        },
-        "seated": {
-          "source": "Personnage/Tenues/T-shirt gris/assis.png",
-          "thumbnail": "/characters/chris/t-shirt-gris-seated.webp",
-          "reference_images": {
-            "9:16": "characters/chris/tenues/t-shirt-gris/seated/chris-9x16.png",
-            "4:5": "characters/chris/tenues/t-shirt-gris/seated/chris-4x5.png",
-            "1:1": "characters/chris/tenues/t-shirt-gris/seated/chris-1x1.png"
-          }
-        }
-      }
-    },
-    {
-      "id": "blazer-marine",
-      "name": "Blazer marine",
-      "poses": {
-        "standing": {
-          "source": "Personnage/Tenues/Blazer marine/debout.png",
-          "thumbnail": "/characters/chris/blazer-marine-standing.webp",
-          "reference_images": {
-            "9:16": "characters/chris/tenues/blazer-marine/standing/chris-full-9x16.png",
-            "4:5": "characters/chris/tenues/blazer-marine/standing/chris-full-4x5.png",
-            "1:1": "characters/chris/tenues/blazer-marine/standing/chris-full-1x1.png"
-          },
-          "framing": "full"
-        },
-        "seated": {
-          "source": "Personnage/Tenues/Blazer marine/assis.png",
-          "thumbnail": "/characters/chris/blazer-marine-seated.webp",
-          "reference_images": {
-            "9:16": "characters/chris/tenues/blazer-marine/seated/chris-9x16.png",
-            "4:5": "characters/chris/tenues/blazer-marine/seated/chris-4x5.png",
-            "1:1": "characters/chris/tenues/blazer-marine/seated/chris-1x1.png"
-          }
         }
       }
     },
@@ -69,79 +35,64 @@
       }
     },
     {
-      "id": "chauffagiste-avec-outils",
-      "name": "Chauffagiste avec outils",
+      "id": "coiffeur",
+      "name": "Coiffeur",
       "poses": {
         "standing": {
-          "source": "Personnage/Tenues/Chauffagiste avec outils/debout.png",
-          "thumbnail": "/characters/chris/chauffagiste-avec-outils-standing.webp",
+          "source": "Personnage/Tenues/Coiffeur/debout.png",
+          "thumbnail": "/characters/chris/coiffeur-standing.webp",
           "reference_images": {
-            "9:16": "characters/chris/tenues/chauffagiste-avec-outils/standing/chris-full-9x16.png",
-            "4:5": "characters/chris/tenues/chauffagiste-avec-outils/standing/chris-full-4x5.png",
-            "1:1": "characters/chris/tenues/chauffagiste-avec-outils/standing/chris-full-1x1.png"
+            "9:16": "characters/chris/tenues/coiffeur/standing/chris-full-9x16.png",
+            "4:5": "characters/chris/tenues/coiffeur/standing/chris-full-4x5.png",
+            "1:1": "characters/chris/tenues/coiffeur/standing/chris-full-1x1.png"
           },
           "framing": "full"
         }
       }
     },
     {
-      "id": "chemise-bleue",
-      "name": "Chemise bleue",
-      "poses": {
-        "seated": {
-          "source": "Personnage/Tenues/Chemise bleue/assis.png",
-          "thumbnail": "/characters/chris/chemise-bleue-seated.webp",
-          "reference_images": {
-            "9:16": "characters/chris/tenues/chemise-bleue/seated/chris-9x16.png",
-            "4:5": "characters/chris/tenues/chemise-bleue/seated/chris-4x5.png",
-            "1:1": "characters/chris/tenues/chemise-bleue/seated/chris-1x1.png"
-          }
-        }
-      }
-    },
-    {
-      "id": "coiffeur-au-tablier",
-      "name": "Coiffeur au tablier",
+      "id": "coiffeur-bras-croises",
+      "name": "Coiffeur bras croisés",
       "poses": {
         "standing": {
-          "source": "Personnage/Tenues/Coiffeur au tablier/debout.png",
-          "thumbnail": "/characters/chris/coiffeur-au-tablier-standing.webp",
+          "source": "Personnage/Tenues/Coiffeur bras croisés/debout.png",
+          "thumbnail": "/characters/chris/coiffeur-bras-croises-standing.webp",
           "reference_images": {
-            "9:16": "characters/chris/tenues/coiffeur-au-tablier/standing/chris-full-9x16.png",
-            "4:5": "characters/chris/tenues/coiffeur-au-tablier/standing/chris-full-4x5.png",
-            "1:1": "characters/chris/tenues/coiffeur-au-tablier/standing/chris-full-1x1.png"
+            "9:16": "characters/chris/tenues/coiffeur-bras-croises/standing/chris-full-9x16.png",
+            "4:5": "characters/chris/tenues/coiffeur-bras-croises/standing/chris-full-4x5.png",
+            "1:1": "characters/chris/tenues/coiffeur-bras-croises/standing/chris-full-1x1.png"
           },
           "framing": "full"
         }
       }
     },
     {
-      "id": "coiffeur-decontracte",
-      "name": "Coiffeur décontracté",
+      "id": "costume-bleu-marine",
+      "name": "Costume bleu marine",
       "poses": {
         "standing": {
-          "source": "Personnage/Tenues/Coiffeur décontracté/debout.png",
-          "thumbnail": "/characters/chris/coiffeur-decontracte-standing.webp",
+          "source": "Personnage/Tenues/Costume bleu marine/debout.png",
+          "thumbnail": "/characters/chris/costume-bleu-marine-standing.webp",
           "reference_images": {
-            "9:16": "characters/chris/tenues/coiffeur-decontracte/standing/chris-full-9x16.png",
-            "4:5": "characters/chris/tenues/coiffeur-decontracte/standing/chris-full-4x5.png",
-            "1:1": "characters/chris/tenues/coiffeur-decontracte/standing/chris-full-1x1.png"
+            "9:16": "characters/chris/tenues/costume-bleu-marine/standing/chris-full-9x16.png",
+            "4:5": "characters/chris/tenues/costume-bleu-marine/standing/chris-full-4x5.png",
+            "1:1": "characters/chris/tenues/costume-bleu-marine/standing/chris-full-1x1.png"
           },
           "framing": "full"
         }
       }
     },
     {
-      "id": "costume",
-      "name": "Costume",
+      "id": "costume-gris",
+      "name": "Costume gris",
       "poses": {
         "standing": {
-          "source": "Personnage/Tenues/Costume/debout.png",
-          "thumbnail": "/characters/chris/costume-standing.webp",
+          "source": "Personnage/Tenues/Costume gris/debout.png",
+          "thumbnail": "/characters/chris/costume-gris-standing.webp",
           "reference_images": {
-            "9:16": "characters/chris/tenues/costume/standing/chris-full-9x16.png",
-            "4:5": "characters/chris/tenues/costume/standing/chris-full-4x5.png",
-            "1:1": "characters/chris/tenues/costume/standing/chris-full-1x1.png"
+            "9:16": "characters/chris/tenues/costume-gris/standing/chris-full-9x16.png",
+            "4:5": "characters/chris/tenues/costume-gris/standing/chris-full-4x5.png",
+            "1:1": "characters/chris/tenues/costume-gris/standing/chris-full-1x1.png"
           },
           "framing": "full"
         }
@@ -164,16 +115,32 @@
       }
     },
     {
-      "id": "menuisier-mains-libres",
-      "name": "Menuisier — Mains libres",
+      "id": "menuisier-bras-croises",
+      "name": "Menuisier bras croisés",
       "poses": {
         "standing": {
-          "source": "Personnage/Tenues/Menuisier — Mains libres/debout.png",
-          "thumbnail": "/characters/chris/menuisier-mains-libres-standing.webp",
+          "source": "Personnage/Tenues/Menuisier bras croisés/debout.png",
+          "thumbnail": "/characters/chris/menuisier-bras-croises-standing.webp",
           "reference_images": {
-            "9:16": "characters/chris/tenues/menuisier-mains-libres/standing/chris-full-9x16.png",
-            "4:5": "characters/chris/tenues/menuisier-mains-libres/standing/chris-full-4x5.png",
-            "1:1": "characters/chris/tenues/menuisier-mains-libres/standing/chris-full-1x1.png"
+            "9:16": "characters/chris/tenues/menuisier-bras-croises/standing/chris-full-9x16.png",
+            "4:5": "characters/chris/tenues/menuisier-bras-croises/standing/chris-full-4x5.png",
+            "1:1": "characters/chris/tenues/menuisier-bras-croises/standing/chris-full-1x1.png"
+          },
+          "framing": "full"
+        }
+      }
+    },
+    {
+      "id": "medecin",
+      "name": "Médecin",
+      "poses": {
+        "standing": {
+          "source": "Personnage/Tenues/Médecin/debout.png",
+          "thumbnail": "/characters/chris/medecin-standing.webp",
+          "reference_images": {
+            "9:16": "characters/chris/tenues/medecin/standing/chris-full-9x16.png",
+            "4:5": "characters/chris/tenues/medecin/standing/chris-full-4x5.png",
+            "1:1": "characters/chris/tenues/medecin/standing/chris-full-1x1.png"
           },
           "framing": "full"
         }
@@ -196,125 +163,64 @@
       }
     },
     {
-      "id": "plombier-a-la-ventouse",
-      "name": "Plombier à la ventouse",
+      "id": "plombier-mains-aux-hanches",
+      "name": "Plombier mains aux hanches",
       "poses": {
         "standing": {
-          "source": "Personnage/Tenues/Plombier à la ventouse/debout.png",
-          "thumbnail": "/characters/chris/plombier-a-la-ventouse-standing.webp",
+          "source": "Personnage/Tenues/Plombier mains aux hanches/debout.png",
+          "thumbnail": "/characters/chris/plombier-mains-aux-hanches-standing.webp",
           "reference_images": {
-            "9:16": "characters/chris/tenues/plombier-a-la-ventouse/standing/chris-full-9x16.png",
-            "4:5": "characters/chris/tenues/plombier-a-la-ventouse/standing/chris-full-4x5.png",
-            "1:1": "characters/chris/tenues/plombier-a-la-ventouse/standing/chris-full-1x1.png"
+            "9:16": "characters/chris/tenues/plombier-mains-aux-hanches/standing/chris-full-9x16.png",
+            "4:5": "characters/chris/tenues/plombier-mains-aux-hanches/standing/chris-full-4x5.png",
+            "1:1": "characters/chris/tenues/plombier-mains-aux-hanches/standing/chris-full-1x1.png"
           },
           "framing": "full"
         }
       }
     },
     {
-      "id": "pull-bordeaux",
-      "name": "Pull bordeaux",
-      "poses": {
-        "seated": {
-          "source": "Personnage/Tenues/Pull bordeaux/assis.png",
-          "thumbnail": "/characters/chris/pull-bordeaux-seated.webp",
-          "reference_images": {
-            "9:16": "characters/chris/tenues/pull-bordeaux/seated/chris-9x16.png",
-            "4:5": "characters/chris/tenues/pull-bordeaux/seated/chris-4x5.png",
-            "1:1": "characters/chris/tenues/pull-bordeaux/seated/chris-1x1.png"
-          }
-        }
-      }
-    },
-    {
-      "id": "sweat-vert",
-      "name": "Sweat vert",
-      "poses": {
-        "seated": {
-          "source": "Personnage/Tenues/Sweat vert/assis.png",
-          "thumbnail": "/characters/chris/sweat-vert-seated.webp",
-          "reference_images": {
-            "9:16": "characters/chris/tenues/sweat-vert/seated/chris-9x16.png",
-            "4:5": "characters/chris/tenues/sweat-vert/seated/chris-4x5.png",
-            "1:1": "characters/chris/tenues/sweat-vert/seated/chris-1x1.png"
-          }
-        }
-      }
-    },
-    {
-      "id": "t-shirt-anthracite",
-      "name": "T-shirt anthracite",
+      "id": "pompier",
+      "name": "Pompier",
       "poses": {
         "standing": {
-          "source": "Personnage/Tenues/T-shirt anthracite/debout.png",
-          "thumbnail": "/characters/chris/t-shirt-anthracite-standing.webp",
+          "source": "Personnage/Tenues/Pompier/debout.png",
+          "thumbnail": "/characters/chris/pompier-standing.webp",
           "reference_images": {
-            "9:16": "characters/chris/tenues/t-shirt-anthracite/standing/chris-full-9x16.png",
-            "4:5": "characters/chris/tenues/t-shirt-anthracite/standing/chris-full-4x5.png",
-            "1:1": "characters/chris/tenues/t-shirt-anthracite/standing/chris-full-1x1.png"
+            "9:16": "characters/chris/tenues/pompier/standing/chris-full-9x16.png",
+            "4:5": "characters/chris/tenues/pompier/standing/chris-full-4x5.png",
+            "1:1": "characters/chris/tenues/pompier/standing/chris-full-1x1.png"
           },
           "framing": "full"
         }
       }
     },
     {
-      "id": "t-shirt-gris-de-face",
-      "name": "T-shirt gris de face",
+      "id": "technicien",
+      "name": "Technicien",
       "poses": {
         "standing": {
-          "source": "Personnage/Tenues/T-shirt gris de face/debout.png",
-          "thumbnail": "/characters/chris/t-shirt-gris-de-face-standing.webp",
+          "source": "Personnage/Tenues/Technicien/debout.png",
+          "thumbnail": "/characters/chris/technicien-standing.webp",
           "reference_images": {
-            "9:16": "characters/chris/tenues/t-shirt-gris-de-face/standing/chris-full-9x16.png",
-            "4:5": "characters/chris/tenues/t-shirt-gris-de-face/standing/chris-full-4x5.png",
-            "1:1": "characters/chris/tenues/t-shirt-gris-de-face/standing/chris-full-1x1.png"
+            "9:16": "characters/chris/tenues/technicien/standing/chris-full-9x16.png",
+            "4:5": "characters/chris/tenues/technicien/standing/chris-full-4x5.png",
+            "1:1": "characters/chris/tenues/technicien/standing/chris-full-1x1.png"
           },
           "framing": "full"
         }
       }
     },
     {
-      "id": "veste-en-jean",
-      "name": "Veste en jean",
-      "poses": {
-        "seated": {
-          "source": "Personnage/Tenues/Veste en jean/assis.png",
-          "thumbnail": "/characters/chris/veste-en-jean-seated.webp",
-          "reference_images": {
-            "9:16": "characters/chris/tenues/veste-en-jean/seated/chris-9x16.png",
-            "4:5": "characters/chris/tenues/veste-en-jean/seated/chris-4x5.png",
-            "1:1": "characters/chris/tenues/veste-en-jean/seated/chris-1x1.png"
-          }
-        }
-      }
-    },
-    {
-      "id": "electricien-au-cable",
-      "name": "Électricien au câble",
+      "id": "electricien",
+      "name": "Électricien",
       "poses": {
         "standing": {
-          "source": "Personnage/Tenues/Électricien au câble/debout.png",
-          "thumbnail": "/characters/chris/electricien-au-cable-standing.webp",
+          "source": "Personnage/Tenues/Électricien/debout.png",
+          "thumbnail": "/characters/chris/electricien-standing.webp",
           "reference_images": {
-            "9:16": "characters/chris/tenues/electricien-au-cable/standing/chris-full-9x16.png",
-            "4:5": "characters/chris/tenues/electricien-au-cable/standing/chris-full-4x5.png",
-            "1:1": "characters/chris/tenues/electricien-au-cable/standing/chris-full-1x1.png"
-          },
-          "framing": "full"
-        }
-      }
-    },
-    {
-      "id": "electricien-au-tournevis",
-      "name": "Électricien au tournevis",
-      "poses": {
-        "standing": {
-          "source": "Personnage/Tenues/Électricien au tournevis/debout.png",
-          "thumbnail": "/characters/chris/electricien-au-tournevis-standing.webp",
-          "reference_images": {
-            "9:16": "characters/chris/tenues/electricien-au-tournevis/standing/chris-full-9x16.png",
-            "4:5": "characters/chris/tenues/electricien-au-tournevis/standing/chris-full-4x5.png",
-            "1:1": "characters/chris/tenues/electricien-au-tournevis/standing/chris-full-1x1.png"
+            "9:16": "characters/chris/tenues/electricien/standing/chris-full-9x16.png",
+            "4:5": "characters/chris/tenues/electricien/standing/chris-full-4x5.png",
+            "1:1": "characters/chris/tenues/electricien/standing/chris-full-1x1.png"
           },
           "framing": "full"
         }

@@ -1,6 +1,6 @@
 # Inès
 
-Voice assistant of JavaChrist and second presenter of VoxAvatar Studio videos. Realistic look, unlike Chris (3D cartoon).
+Voice assistant of JavaChrist and second presenter of VoxAvatar Studio videos. Realistic look, like Chris (photoreal since 2026-12-25).
 Outfits and poses are listed in `tenues.json`. Sources: `Personnage/Inès/Tenues/<outfit>/debout.png`.
 
 - Long curly brown hair, thin round glasses, gold hoop earrings, pendant and bracelet

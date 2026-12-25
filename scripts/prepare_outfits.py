@@ -34,7 +34,7 @@ from PIL import Image, ImageDraw, ImageOps
 ROOT = Path(__file__).resolve().parent.parent
 # Outfit ids must stay unique across characters: a project only stores the outfit id.
 CHARACTERS = {
-    "chris": {"sources": ROOT / "Personnage" / "Tenues", "default_outfit": "t-shirt-gris"},
+    "chris": {"sources": ROOT / "Personnage" / "Tenues", "default_outfit": "polo-et-jean"},
     "ines": {"sources": ROOT / "Personnage" / "Inès" / "Tenues", "default_outfit": "tailleur-noir-et-orange"},
 }
 
