@@ -33,18 +33,23 @@ from PIL import Image, ImageDraw, ImageOps
 
 ROOT = Path(__file__).resolve().parent.parent
 # Outfit ids must stay unique across characters: a project only stores the outfit id.
+# "height" is how tall the character stands next to the others, the tallest being 1. Each reference image
+# frames its own character over the whole canvas, so side by side they would all come out the same size;
+# this is what tells a shot with several of them apart. Measured on the three images Christian drew the pair
+# in (Desktop/Inès Chris, 25 December 2026): Inès reaches 0.949, 0.953 and, in heeled boots, 0.973 of Chris.
 CHARACTERS = {
-    "chris": {"sources": ROOT / "Personnage" / "Tenues", "default_outfit": "polo-et-jean"},
-    "ines": {"sources": ROOT / "Personnage" / "Inès" / "Tenues", "default_outfit": "tailleur-noir-et-orange"},
+    "chris": {"sources": ROOT / "Personnage" / "Tenues", "default_outfit": "polo-et-jean", "height": 1.0},
+    "ines": {"sources": ROOT / "Personnage" / "Inès" / "Tenues", "default_outfit": "tailleur-noir-et-orange", "height": 0.95},
 }
 
 
 def select_character(character: str) -> None:
     """Points the paths below at one character."""
-    global CHARACTER, SOURCES, OUT, THUMBS, CATALOG, DEFAULT_OUTFIT
+    global CHARACTER, SOURCES, OUT, THUMBS, CATALOG, DEFAULT_OUTFIT, HEIGHT
     CHARACTER = character
     SOURCES = CHARACTERS[character]["sources"]
     DEFAULT_OUTFIT = CHARACTERS[character]["default_outfit"]
+    HEIGHT = CHARACTERS[character]["height"]
     OUT = ROOT / "characters" / character / "tenues"
     THUMBS = ROOT / "public" / "characters" / character
     CATALOG = ROOT / "characters" / character / "tenues.json"
@@ -126,17 +131,21 @@ def retouch(source: Image.Image, cutout: Image.Image, areas: dict) -> Image.Imag
     return Image.fromarray(np.dstack([color, alpha * 255]).round().astype(np.uint8), "RGBA")
 
 
-def standing(cutout: Image.Image, out: Path) -> dict[str, str]:
+def standing(cutout: Image.Image, out: Path) -> tuple[dict[str, str], dict[str, list[int]]]:
     body = cutout.crop(cutout.getchannel("A").point(lambda a: 255 if a > 16 else 0).getbbox())
-    refs = {}
+    refs, boxes = {}, {}
     for fmt, (cw, ch) in STANDING.items():
         # Biggest scale that fits the width (with side margins) and the height (with both margins).
         scale = min(cw * (1 - 2 * SIDE_MARGIN) / body.width, ch * (1 - TOP_MARGIN - BOTTOM_MARGIN) / body.height)
         resized = body.resize((round(body.width * scale), round(body.height * scale)), Image.LANCZOS)
         canvas = Image.new("RGB", (cw, ch), GREEN)
-        canvas.paste(resized, ((cw - resized.width) // 2, ch - round(ch * BOTTOM_MARGIN) - resized.height), resized)
+        x, y = (cw - resized.width) // 2, ch - round(ch * BOTTOM_MARGIN) - resized.height
+        canvas.paste(resized, (x, y), resized)
         refs[fmt] = save(canvas, out, fmt, f"{CHARACTER}-full")
-    return refs
+        # Where the character sits on the green, as [x, y, width, height]: a shot with two of them needs
+        # the feet line and the body height, which the margins alone do not give once a pose is wide.
+        boxes[fmt] = [x, y, resized.width, resized.height]
+    return refs, boxes
 
 
 def seated(source: Image.Image, cutout: Image.Image, out: Path) -> dict[str, str]:
@@ -237,10 +246,13 @@ def main() -> None:
             entry = built(outfit_id, pose) if args.missing or args.recompose else None
             if entry:
                 entry = {**entry, "source": rel(source_path)}
-                if args.recompose and pose == "standing":
-                    print(f"{folder.name} / {pose} (recomposed)")
-                    refs = standing(Image.open(out / "cutout.png").convert("RGBA"), out)
-                    entry = {**entry, "reference_images": refs, "framing": FULL_BODY}
+                # A standing entry built before the body box was recorded is recomposed from its saved
+                # cutout, which costs nothing, rather than cut again.
+                stale = pose == "standing" and "body_boxes" not in entry
+                if pose == "standing" and (args.recompose or stale):
+                    print(f"{folder.name} / {pose} ({'recomposed' if args.recompose else 'body box added'})")
+                    refs, boxes = standing(Image.open(out / "cutout.png").convert("RGBA"), out)
+                    entry = {**entry, "reference_images": refs, "body_boxes": boxes, "framing": FULL_BODY}
                 poses[pose] = entry
                 continue
             print(f"{folder.name} / {pose}")
@@ -261,12 +273,16 @@ def main() -> None:
                 below = (0, desk_top(source) + OPAQUE_BELOW_EDGE, cutout.width, cutout.height)
                 cutout.paste(source.crop(below).convert("RGBA"), below[:2])
             cutout.save(out / "cutout.png")
-            refs = standing(cutout, out) if pose == "standing" else seated(source, cutout, out)
+            boxes = None
+            if pose == "standing":
+                refs, boxes = standing(cutout, out)
+            else:
+                refs = seated(source, cutout, out)
             poses[pose] = {
                 "source": rel(source_path),
                 "thumbnail": thumbnail(cutout, THUMBS / f"{outfit_id}-{pose}.webp"),
                 "reference_images": refs,
-                **({"framing": FULL_BODY} if pose == "standing" else {}),
+                **({"body_boxes": boxes, "framing": FULL_BODY} if pose == "standing" else {}),
             }
         if poses:
             outfits.append({"id": outfit_id, "name": folder.name, "poses": poses})
@@ -275,7 +291,13 @@ def main() -> None:
         raise SystemExit(f"default outfit {DEFAULT_OUTFIT} needs a standing image")
     # The default outfit first, then the others in alphabetical order.
     outfits.sort(key=lambda o: (o["id"] != DEFAULT_OUTFIT, o["name"].lower()))
-    catalog = {"default_outfit": DEFAULT_OUTFIT, "default_pose": "standing", "outfits": outfits}
+    catalog = {
+        "character": CHARACTER,
+        "relative_height": HEIGHT,
+        "default_outfit": DEFAULT_OUTFIT,
+        "default_pose": "standing",
+        "outfits": outfits,
+    }
     CATALOG.write_text(json.dumps(catalog, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"{rel(CATALOG)}: {len(outfits)} outfits")
 

@@ -3,10 +3,13 @@ import { existsSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
   CHARACTERS,
+  CHARACTER_HEIGHTS,
   DEFAULT_APPEARANCE,
   OUTFITS,
   appearanceCharacter,
+  commonScale,
   outfitById,
+  outfitPose,
   readAppearance,
   validateAppearanceInput,
 } from "./appearance.ts";
@@ -71,5 +74,55 @@ describe("voix par personnage", () => {
 
   it("garde la voix quand seule la tenue change", () => {
     assert.equal(isVoiceStale({ ...base, character: "ines" }, script, { outfit: "tailleur-rouge", pose: "standing" }), false);
+  });
+});
+
+describe("échelle commune", () => {
+  const chris = { outfit: "polo-et-jean", pose: "standing" } as const;
+  const ines = { outfit: "tailleur-noir-et-orange", pose: "standing" } as const;
+
+  it("donne à chaque tenue debout une boîte de corps dans les trois formats", () => {
+    for (const outfit of OUTFITS) {
+      const standing = outfit.poses.standing;
+      if (!standing) continue;
+      for (const format of Object.keys(standing.referenceImages)) {
+        const box = standing.bodyBoxes?.[format as keyof typeof standing.referenceImages];
+        assert.ok(box, `${outfit.id} ${format}`);
+        assert.ok(box.width > 0 && box.height > 0, `${outfit.id} ${format}`);
+      }
+    }
+  });
+
+  it("cadre les deux personnages à la même hauteur, ce que seule la taille relative départage", () => {
+    // Le problème que l'échelle commune corrige : les images seules les rendent de la même taille.
+    const [chrisBox, inesBox] = [chris, ines].map((a) => outfitPose(a)!.bodyBoxes!["9:16"]!);
+    assert.equal(chrisBox!.height, inesBox!.height);
+    assert.ok(CHARACTER_HEIGHTS.ines < CHARACTER_HEIGHTS.chris);
+  });
+
+  it("met les corps dans le rapport des tailles, sans agrandir personne", () => {
+    const scaled = commonScale([chris, ines], "9:16")!;
+    const [a, b] = [scaled[0]!, scaled[1]!];
+    assert.ok(a.scale <= 1 && b.scale <= 1);
+    assert.equal(Math.max(a.scale, b.scale), 1);
+    const rapport = b.body.height / a.body.height;
+    assert.ok(Math.abs(rapport - CHARACTER_HEIGHTS.ines / CHARACTER_HEIGHTS.chris) < 1e-9, String(rapport));
+  });
+
+  it("laisse un personnage seul à son cadrage d'origine", () => {
+    for (const format of ["9:16", "4:5", "1:1"] as const) {
+      assert.equal(commonScale([ines], format)![0]!.scale, 1);
+    }
+  });
+
+  it("donne de quoi poser les pieds sur une même ligne", () => {
+    const aligned = commonScale([chris, ines], "4:5")!;
+    const [a, b] = [aligned[0]!, aligned[1]!];
+    // Les pieds de Inès remontent : c'est au montage de redescendre son image sur la ligne de Chris.
+    assert.ok(b.body.y + b.body.height < a.body.y + a.body.height);
+  });
+
+  it("ne rend rien sans boîte de corps", () => {
+    assert.equal(commonScale([{ outfit: "tenue-inconnue", pose: "standing" }], "9:16"), null);
   });
 });

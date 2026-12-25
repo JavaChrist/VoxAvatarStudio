@@ -272,6 +272,18 @@ REST Studio : `runStudioPaid` avant chaque fournisseur. `mcp.execute` **enregist
 
 Recette réelle des sous-titres du Studio encore à faire. Motion Control n'est pas commencé. LOT 01E non commencé.
 
+## LOT PERSONNAGES 03 — échelle commune Chris / Inès
+
+Prérequis du plan B (les deux personnages à l'écran en même temps), 25 décembre 2026. Chaque image de référence
+cadre son personnage sur toute la hauteur du vert : mesurées, les 18 tenues font toutes 1728 px de corps en 9:16, donc
+côte à côte Inès sortait 0,4 % **plus grande** que Chris. La différence est portée par un seul nombre par personnage,
+`relative_height` (Chris 1,0 ; Inès 0,95), et non par les images : les baisser aurait laissé du vide en haut des vidéos
+d'Inès seule. Le 0,95 vient des trois images de couple dessinées par Christian (0,949 / 0,953 / 0,973 avec talons).
+`scripts/prepare_outfits.py` écrit ce nombre et la boîte du corps (`body_boxes`, `[x, y, largeur, hauteur]` par format)
+dans chaque `tenues.json` ; `commonScale()` dans `src/features/projects/appearance.ts` en tire l'échelle de chacun et
+de quoi aligner les pieds. Aucune image n'a changé, rien à réenvoyer dans le bucket. Un seul nombre par personnage :
+les talons ne sont pas distingués tenue par tenue. Retour arrière : `3e379b9`.
+
 ## LOT PERSONNAGES 02 — Chris photoréaliste
 Demandé et validé par Christian le 25 décembre 2026 (« tout remplacer »). À côté d'Inès, le Chris dessin animé 3D avait
 de mauvaises proportions : les 19 tenues dessin animé sont supprimées et remplacées par 14 tenues photoréalistes

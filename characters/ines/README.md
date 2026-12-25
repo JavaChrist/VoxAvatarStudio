@@ -13,3 +13,10 @@ To add an outfit: drop `debout.png` and/or `assis.png` in a new `Personnage/Inè
 
 Voice: ElevenLabs, ID read from `ELEVENLABS_VOICE_ID_INES`.
 Not tested with Kling yet (2026-12-25).
+
+## Height next to the others
+
+`relative_height` in `tenues.json`: **0.95**, the tallest character being 1. Every reference image frames its own
+character over the whole green, so side by side they would all come out the same size; this number, and only this
+number, tells them apart. `commonScale()` in `src/features/projects/appearance.ts` turns it into a scale per character,
+with the body box each image records in `body_boxes`. Measured on the three pair images of 25 December 2026.

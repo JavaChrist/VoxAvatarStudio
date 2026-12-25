@@ -42,6 +42,13 @@ Without `--missing`, every outfit already built is cut out again. `--recompose` 
 saved `cutout.png` without cutting anything out again.
 A project uses one outfit and one pose; a Chris video made with another one must be generated again.
 
+## Height next to the others
+
+`relative_height` in `tenues.json`: **1.0**, the tallest character being 1. Every reference image frames its own
+character over the whole green, so side by side they would all come out the same size; this number, and only this
+number, tells them apart. `commonScale()` in `src/features/projects/appearance.ts` turns it into a scale per character,
+with the body box each image records in `body_boxes`. Measured on the three pair images of 25 December 2026.
+
 ## Voice
 Always addresses viewers with "vous", never "tu".
 ElevenLabs library voice. Its ID is read from `ELEVENLABS_VOICE_ID` (in `.env.local`, not versioned). Model `eleven_multilingual_v2`, French.

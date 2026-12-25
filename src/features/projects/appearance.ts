@@ -23,11 +23,21 @@ export interface Appearance {
 /** "full" : personnage debout en pied sur ses images de référence ; absent : cadrage d'origine (pose assise). */
 export type Framing = "full";
 
+/** Place du corps sur le vert d'une image de référence, en pixels de cette image. */
+export interface BodyBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export interface OutfitPose {
   /** Miniature publique (dossier public/), pour le choix de la tenue dans l'app. */
   thumbnail: string;
   /** Image de référence par format : même chemin dans le dépôt et dans le bucket (npm run upload:character). */
   referenceImages: Record<VideoFormat, string>;
+  /** Place du corps dans chaque image de référence. Absente hors pose debout. */
+  bodyBoxes?: Record<VideoFormat, BodyBox>;
   framing?: Framing;
 }
 
@@ -38,9 +48,20 @@ export interface Outfit {
   poses: Partial<Record<Pose, OutfitPose>>;
 }
 
-type CatalogPose = { thumbnail: string; reference_images: Record<VideoFormat, string>; framing?: Framing };
+type CatalogPose = {
+  thumbnail: string;
+  reference_images: Record<VideoFormat, string>;
+  body_boxes?: Record<VideoFormat, [number, number, number, number]>;
+  framing?: Framing;
+};
 
 type CatalogOutfit = { id: string; name: string; poses: unknown };
+
+const readBoxes = (boxes: CatalogPose["body_boxes"]): Record<VideoFormat, BodyBox> | undefined =>
+  boxes &&
+  (Object.fromEntries(
+    Object.entries(boxes).map(([format, [x, y, width, height]]) => [format, { x, y, width, height }]),
+  ) as Record<VideoFormat, BodyBox>);
 
 const readCatalog = (character: CharacterId, outfits: CatalogOutfit[]): Outfit[] =>
   outfits.map((outfit) => ({
@@ -50,7 +71,12 @@ const readCatalog = (character: CharacterId, outfits: CatalogOutfit[]): Outfit[]
     poses: Object.fromEntries(
       Object.entries(outfit.poses as Partial<Record<Pose, CatalogPose>>).map(([pose, spec]) => [
         pose,
-        { thumbnail: spec!.thumbnail, referenceImages: spec!.reference_images, framing: spec!.framing },
+        {
+          thumbnail: spec!.thumbnail,
+          referenceImages: spec!.reference_images,
+          bodyBoxes: readBoxes(spec!.body_boxes),
+          framing: spec!.framing,
+        },
       ]),
     ),
   }));
@@ -59,6 +85,45 @@ export const OUTFITS: Outfit[] = [
   ...readCatalog("chris", chrisCatalog.outfits),
   ...readCatalog("ines", inesCatalog.outfits),
 ];
+
+/**
+ * Taille d'un personnage à côté des autres, le plus grand valant 1.
+ * Chaque image de référence cadre son personnage sur toute la hauteur du vert : côte à côte telles quelles,
+ * elles les rendraient tous de la même taille. C'est ce nombre, et lui seul, qui porte la différence.
+ * Il vient de scripts/prepare_outfits.py, qui l'écrit dans chaque catalogue.
+ */
+export const CHARACTER_HEIGHTS: Record<CharacterId, number> = {
+  chris: chrisCatalog.relative_height,
+  ines: inesCatalog.relative_height,
+};
+
+export interface ScaledBody {
+  /** Facteur à appliquer à l'image de référence entière. Le personnage le plus grand reste à 1. */
+  scale: number;
+  /** Place du corps une fois l'image mise à l'échelle. Les pieds sont à y + height. */
+  body: BodyBox;
+}
+
+/**
+ * Échelle commune à plusieurs personnages dans un même plan : leurs corps s'y retrouvent dans le rapport
+ * de CHARACTER_HEIGHTS, et aucune image n'est agrandie. Pour poser les pieds sur une même ligne,
+ * décaler chaque image de (ligne − body.y − body.height).
+ * null si une apparence n'a pas de boîte de corps dans ce format : pose assise, ou catalogue à regénérer.
+ */
+export function commonScale(appearances: Appearance[], format: VideoFormat): ScaledBody[] | null {
+  const bodies: { box: BodyBox; height: number }[] = [];
+  for (const appearance of appearances) {
+    const box = outfitPose(appearance)?.bodyBoxes?.[format];
+    if (!box) return null;
+    bodies.push({ box, height: CHARACTER_HEIGHTS[appearanceCharacter(appearance)] });
+  }
+  // L'image qui rend déjà son personnage le plus petit pour sa taille réelle donne l'échelle 1.
+  const reference = Math.min(...bodies.map(({ box, height }) => box.height / height));
+  return bodies.map(({ box, height }) => {
+    const scale = (reference * height) / box.height;
+    return { scale, body: { x: box.x * scale, y: box.y * scale, width: box.width * scale, height: box.height * scale } };
+  });
+}
 
 /** Apparence des projets créés avant l'arrivée des tenues, et de leurs vidéos de Chris. Un projet neuf n'en a aucune. */
 export const DEFAULT_APPEARANCE: Appearance = {
