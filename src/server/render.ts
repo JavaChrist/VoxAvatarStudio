@@ -40,7 +40,7 @@ import { applyOverride, isEmptyOverride } from "@/features/projects/signature-ov
 import { INSERT_EXTENSIONS } from "@/features/projects/inserts";
 import { avatarAppearance, duoClips, duoCompletedAt, isAvatarStale, isDuoStale, type DuoClip } from "@/features/projects/video";
 import { canPlaceDuo, commonScale, DEFAULT_APPEARANCE, outfitPose, type Appearance } from "@/features/projects/appearance";
-import { hasPartnerLines, sceneSpeaker } from "@/features/projects/script";
+import { hasPartnerLines, sceneSpeaker, type Speaker } from "@/features/projects/script";
 import { isVoiceStale, type Voice } from "@/features/projects/voice";
 import type { Background } from "@/features/backgrounds/schema";
 import { MUSIC_EXTENSIONS, type Music } from "@/features/music/schema";
@@ -186,20 +186,25 @@ async function snapshotInserts(renderId: string, project: Project, voice: Voice)
   );
 }
 
-/** Plan choisi pour une scène, avec les secondes pendant lesquelles il tient l'écran. */
-type RenderShot = { scene: number; shot: Shot; start: number; end: number };
+/**
+ * Plan choisi pour une scène, avec les secondes pendant lesquelles il tient l'écran.
+ * En duo, le plan porte son locuteur : le gros plan vise celui qui parle.
+ */
+type RenderShot = { scene: number; shot: Shot; start: number; end: number; speaker?: Speaker };
 
 /**
  * Plans des scènes qui en ont un. Un plan tient du début de sa scène au début de la suivante (la première dès 0, la
  * dernière jusqu'à la fin de la voix) : le cadrage ne change pas pendant le silence entre deux scènes.
  */
-function renderShots(project: Project, voice: Voice): RenderShot[] {
+function renderShots(project: Project, voice: Voice, duo: boolean): RenderShot[] {
   const scenes = (project.script?.scenes ?? []).slice(0, voice.scenes.length);
-  return scenes.flatMap(({ shot }, scene) => {
+  return scenes.flatMap((item, scene) => {
+    const { shot } = item;
     if (!shot) return [];
     const start = scene === 0 ? 0 : voice.scenes[scene]!.start;
     const end = scene === scenes.length - 1 ? voice.durationSeconds : voice.scenes[scene + 1]!.start;
-    return end > start ? [{ scene, shot, start, end }] : [];
+    if (!(end > start)) return [];
+    return [duo ? { scene, shot, start, end, speaker: sceneSpeaker(item) } : { scene, shot, start, end }];
   });
 }
 
@@ -335,7 +340,7 @@ export async function startRender(
       background: image ? await snapshotBackground(renderId, image) : null,
       music: !transparent && music ? await snapshotMusic(renderId, music) : null,
       inserts: transparent ? [] : await snapshotInserts(renderId, project, voice),
-      shots: transparent || duo ? [] : renderShots(project, voice),
+      shots: transparent ? [] : renderShots(project, voice, duo !== null),
       duo,
       outputPath: renderArchivePath(project.id, renderId, backdrop.mode),
     };

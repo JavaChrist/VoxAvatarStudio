@@ -15,7 +15,8 @@
 //     "background": null | { "path": "render-jobs/{RENDER_ID}.background.jpg", "type": "image/jpeg" },
 //     "music": null | { "path": "render-jobs/{RENDER_ID}.music.mp3", "type": "audio/mpeg", "volume": 15 },
 //     "inserts": [{ "scene": 0, "path": "render-jobs/{RENDER_ID}.insert-0.png", "type": "image/png", "start": 0, "end": 6.8 }],
-//     "shots": [{ "scene": 0, "shot": "chris" | "chris_close" | "chris_image" | "image_close", "start": 0, "end": 7 }],
+//     "shots": [{ "scene": 0, "shot": "chris" | "chris_close" | "chris_image" | "image_close", "start": 0, "end": 7,
+//                "speaker": "main" | "partner" }],
 //     "duo": null | [{ "speaker": "main" | "partner", "scale": 0.86,
 //                      "body": { "x": 0.21, "y": 0.07, "width": 0.58, "height": 0.9 },
 //                      "clips": [{ "scene": 0, "start": 0, "end": 7 }] }] }
@@ -24,6 +25,7 @@
 // (avatar-{format}-scene-NN.mp4) et deux calques côte à côte, la boîte de corps en fractions de l'image.
 // "pose", "framing", "backdrop", "solidColor", "background", "music", "inserts" et "shots" peuvent manquer dans les travaux plus anciens : Chris debout
 // cadré à mi-corps, dégradé par défaut, ni musique ni image, cadrage automatique. Une scène absente de "shots" garde le cadrage automatique.
+// "speaker" n'est posé qu'en duo : il dit sur qui porte le gros plan de la scène ; absent, c'est le personnage principal.
 // Résultat écrit à la fin dans render-jobs/{RENDER_ID}.result.json :
 //   { "state": "done", "outputPath", "sizeBytes", "renderSeconds", "finishedAt" }
 //   { "state": "failed", "step", "finishedAt" }
@@ -143,7 +145,7 @@ function parseJob(raw, renderId) {
     signature: parseSignature(job.signature, renderId),
     music: parseMusic(job.music, renderId),
     inserts: parseInserts(job.inserts, renderId, seconds),
-    shots: duo ? [] : parseShots(job.shots, seconds),
+    shots: parseShots(job.shots, seconds, duo !== null),
     duo,
   };
 }
@@ -317,13 +319,13 @@ function parseDuo(raw, durationSeconds) {
   });
 }
 
-function parseShots(raw, durationSeconds) {
+function parseShots(raw, durationSeconds, duo) {
   if (raw === null || raw === undefined) return [];
   if (!Array.isArray(raw) || raw.length > SCENES_MAX) throw new StepError("Travail invalide", "shots");
   const seen = new Set();
   return raw.map((item) => {
     if (typeof item !== "object" || item === null) throw new StepError("Travail invalide", "shots");
-    const { scene, shot, start, end } = item;
+    const { scene, shot, start, end, speaker } = item;
     if (!Number.isInteger(scene) || scene < 0 || scene >= SCENES_MAX || seen.has(scene)) {
       throw new StepError("Travail invalide", "shots.scene");
     }
@@ -332,7 +334,9 @@ function parseShots(raw, durationSeconds) {
     if (typeof start !== "number" || typeof end !== "number" || !(start >= 0 && end > start && start < durationSeconds)) {
       throw new StepError("Travail invalide", "shots.timing");
     }
-    return { scene, shot, start, end: Math.min(end, durationSeconds) };
+    if (speaker !== undefined && !(duo && DUO_SPEAKERS.includes(speaker))) throw new StepError("Travail invalide", "shots.speaker");
+    const timed = { scene, shot, start, end: Math.min(end, durationSeconds) };
+    return speaker === undefined ? timed : { ...timed, speaker };
   });
 }
 

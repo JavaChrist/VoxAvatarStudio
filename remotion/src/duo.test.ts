@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { duoBoxes, type DuoLayer } from "./duo.ts";
+import { duoBoxes, duoCloseUp, type DuoLayer } from "./duo.ts";
 
 /** Boites mesurees sur les images de reference 9:16 (1080 x 1920), en fractions. */
 const CHRIS = { x: 229 / 1080, y: 134 / 1920, width: 622 / 1080, height: 1728 / 1920 };
@@ -48,5 +48,41 @@ describe("placement d'un duo", () => {
     const [chris, ines] = duoBoxes(large, 1);
     close(chris!.width * 0.6 + ines!.width * 0.6, 0.94, "largeur des deux corps");
     close(ines!.width / chris!.width, 0.95, "rapport de taille conserve");
+  });
+});
+describe("gros plan sur un personnage du duo", () => {
+  const avatarHeight = 0.86;
+  const headTop = 0.18;
+  /** Ou arrive un point de la composition apres l'agrandissement. */
+  const moved = (point: number, origin: number, scale: number) => origin + scale * (point - origin);
+
+  it("centre le corps et pose la tete a la hauteur demandee", () => {
+    const [chris, ines] = duoBoxes(layers, avatarHeight);
+    for (const [box, body, who] of [
+      [chris!, CHRIS, "Chris"],
+      [ines!, INES, "Ines"],
+    ] as const) {
+      const { scale, originX, originY } = duoCloseUp(box, body, avatarHeight, 1.7, headTop);
+      const center = box.left + box.width * (body.x + body.width / 2);
+      close(moved(center, originX, scale), 0.5, `milieu de ${who}`);
+      close(moved(box.top + box.height * body.y, originY, scale), headTop, `tete de ${who}`);
+    }
+  });
+
+  it("rend au corps la taille d'un gros plan sur un personnage seul", () => {
+    const [chris, ines] = duoBoxes(layers, avatarHeight);
+    for (const [box, body, who] of [
+      [chris!, CHRIS, "Chris"],
+      [ines!, INES, "Ines"],
+    ] as const) {
+      const { scale } = duoCloseUp(box, body, avatarHeight, 1.7, headTop);
+      close(scale * box.height * body.height, 1.7 * avatarHeight * body.height, `hauteur du corps de ${who}`);
+    }
+  });
+
+  it("ne bouge pas le cadrage quand il n'y a rien a agrandir", () => {
+    const [chris] = duoBoxes(layers, avatarHeight);
+    const frame = duoCloseUp(chris!, CHRIS, avatarHeight, 1, headTop);
+    assert.deepEqual(frame, { scale: 1, originX: 0.5, originY: 0.5 });
   });
 });

@@ -12,6 +12,10 @@ export const SHOT_LABELS: Record<Shot, string> = {
   image_close: "Gros plan sur l'image",
 };
 
+/** Libellé d'un plan. En duo, le gros plan suit celui qui parle : le libellé le dit. */
+export const shotLabel = (shot: Shot, duo = false) =>
+  duo && shot === "chris_close" ? "Gros plan sur celui qui parle" : SHOT_LABELS[shot];
+
 export const isShot = (value: unknown): value is Shot => (SHOTS as readonly unknown[]).includes(value);
 
 /**

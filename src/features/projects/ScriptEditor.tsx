@@ -6,7 +6,7 @@ import { AlertTriangle, Check, FilePen, FileText, Gauge, LoaderCircle, Plus, Ref
 import {
   SCRIPT_LIMITS,
   SHOTS,
-  SHOT_LABELS,
+  shotLabel,
   SPEAKERS,
   SPEAKER_LABELS,
   countWords,
@@ -570,7 +570,7 @@ export function ScriptEditor({
                     <option value="">Automatique</option>
                     {SHOTS.map((shot) => (
                       <option key={shot} value={shot}>
-                        {SHOT_LABELS[shot]}
+                        {shotLabel(shot, hasPartner)}
                       </option>
                     ))}
                   </Select>

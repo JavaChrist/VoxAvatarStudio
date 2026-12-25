@@ -18,7 +18,7 @@ import {
   type CalculateMetadataFunction,
 } from "remotion";
 import { alignmentToCaptions, type Alignment } from "./captions";
-import { duoBoxStyle, duoBoxes, type DuoBox, type DuoLayer } from "./duo";
+import { duoBoxStyle, duoBoxes, duoCloseUp, type DuoBox, type DuoLayer } from "./duo";
 import { END_CARD_LAYOUTS, EndCard, SIGNATURE_SECONDS, type EndCardSignature } from "./EndCard";
 import { FONT_FAMILY } from "./fonts";
 import { Avatar, Background, COLORS, CAPTION_BOTTOM, CAPTION_PAGE_MS, CaptionPage, resolveSrc } from "./layers";
@@ -132,7 +132,8 @@ function avatarScale(frame: number, windows: Window[]): number {
   return scale;
 }
 
-const windowAt = (frame: number, windows: Window[]) => windows.find(({ from, until }) => frame >= from && frame < until);
+const windowAt = <T extends Window>(frame: number, windows: readonly T[]) =>
+  windows.find(({ from, until }) => frame >= from && frame < until);
 
 /** Point fixe de l'agrandissement (fraction de la hauteur) qui amène le sommet de la tête à CLOSE_UP_HEAD_TOP. */
 function closeUpOrigin(format: Format, pose: Pose, avatarHeight: number, scale: number): number {
@@ -140,14 +141,25 @@ function closeUpOrigin(format: Format, pose: Pose, avatarHeight: number, scale: 
   return (scale * head - CLOSE_UP_HEAD_TOP[format]) / (scale - 1);
 }
 
-/** Décor et Chris : cadrage normal, ou agrandi pendant les gros plans sur Chris. */
-function Stage({ closeUps, scale, originY, children }: { closeUps: Window[]; scale: number; originY: number; children: ReactNode }) {
+/**
+ * Fenêtre de gros plan : elle porte son cadrage, car en duo il change de personnage d'une scène à l'autre.
+ * D'une fenêtre à la suivante, le cadrage change d'un coup : coupe franche, pas de mouvement de caméra.
+ */
+type CloseUpWindow = Window & { scale: number; originX: number; originY: number };
+
+/** Décor et personnages : cadrage normal, ou agrandi pendant les gros plans. */
+function Stage({ closeUps, children }: { closeUps: CloseUpWindow[]; children: ReactNode }) {
   const frame = useCurrentFrame();
   const closeUp = windowAt(frame, closeUps);
   if (!closeUp) return <AbsoluteFill>{children}</AbsoluteFill>;
   const zoom = interpolate(frame, [closeUp.from, closeUp.until], [1, 1 + CLOSE_UP_ZOOM]);
   return (
-    <AbsoluteFill style={{ transform: `scale(${scale * zoom})`, transformOrigin: `50% ${originY * 100}%` }}>
+    <AbsoluteFill
+      style={{
+        transform: `scale(${closeUp.scale * zoom})`,
+        transformOrigin: `${closeUp.originX * 100}% ${closeUp.originY * 100}%`,
+      }}
+    >
       {children}
     </AbsoluteFill>
   );
@@ -194,8 +206,17 @@ export type ShortProps = {
 
 export type ShortInsert = { scene?: number; src: string; start: number; end: number; width?: number; height?: number };
 
-/** Mêmes plans que l'app ; start et end (secondes) couvrent la scène jusqu'au début de la suivante. */
-export type ShortShot = { scene: number; shot: "chris" | "chris_close" | "chris_image" | "image_close"; start: number; end: number };
+/**
+ * Mêmes plans que l'app ; start et end (secondes) couvrent la scène jusqu'au début de la suivante.
+ * En duo, speaker dit sur qui porte le plan ; absent, c'est le personnage principal.
+ */
+export type ShortShot = {
+  scene: number;
+  shot: "chris" | "chris_close" | "chris_image" | "image_close";
+  start: number;
+  end: number;
+  speaker?: "main" | "partner";
+};
 
 const resolve = resolveSrc;
 
@@ -429,16 +450,15 @@ function DuoCharacter({
 /** Les deux personnages côte à côte, pieds sur la même ligne. */
 function DuoStage({
   layers,
-  avatarHeight,
+  boxes,
   voiceEnd,
   fps,
 }: {
   layers: DuoLayer[];
-  avatarHeight: number;
+  boxes: DuoBox[];
   voiceEnd: number;
   fps: number;
 }) {
-  const boxes = useMemo(() => duoBoxes(layers, avatarHeight), [layers, avatarHeight]);
   return (
     <>
       {layers.map((layer, index) => (
@@ -469,10 +489,14 @@ export function Short({
 }: ShortProps) {
   const { fps, durationInFrames } = useVideoConfig();
   const voiceEnd = voiceFrames(durationSeconds);
-  // En duo, les deux personnages sont debout côte à côte : ni bureau, ni gros plan, ni rétrécissement.
+  // En duo, les deux personnages sont debout côte à côte : ni bureau, ni rétrécissement devant une carte.
   const duoLayers = duo && duo.length > 0 ? duo : null;
   const atDesk = !duoLayers && pose === "desk";
   const layout = atDesk ? { ...FORMATS[format], ...DESK_LAYOUTS[format] } : FORMATS[format];
+  const duoPlaces = useMemo(
+    () => (duoLayers ? duoBoxes(duoLayers, layout.avatarHeight) : null),
+    [duoLayers, layout.avatarHeight],
+  );
   // Les références assises sur une chaise cadrent le corps comme celles en pied : même agrandissement en gros plan.
   const fullBody = framing === "full" || pose === "seated";
   const closeUpScale = !atDesk && fullBody ? FULL_BODY_CLOSE_UP_SCALE[format] : CLOSE_UP_SCALE;
@@ -496,7 +520,24 @@ export function Short({
     const until = shot.end >= durationSeconds ? voiceEnd : Math.min(voiceEnd, Math.round(shot.end * fps));
     return until > from ? [{ ...shot, from, until }] : [];
   });
-  const closeUps = timed.filter(({ shot }) => shot === "chris_close");
+  // Gros plans : sur le personnage seul, ou en duo sur celui qui parle dans la scène.
+  const closeUps: CloseUpWindow[] = timed.flatMap(({ shot, speaker, from, until }) => {
+    if (shot !== "chris_close") return [];
+    if (!duoLayers || !duoPlaces) {
+      const originY = closeUpOrigin(format, pose, layout.avatarHeight, closeUpScale);
+      return [{ from, until, scale: closeUpScale, originX: 0.5, originY }];
+    }
+    const index = duoLayers.findIndex((layer) => layer.speaker === (speaker ?? "main"));
+    if (index < 0) return [];
+    const place = duoCloseUp(
+      duoPlaces[index]!,
+      duoLayers[index]!.body,
+      layout.avatarHeight,
+      FULL_BODY_CLOSE_UP_SCALE[format],
+      CLOSE_UP_HEAD_TOP[format],
+    );
+    return [{ from, until, ...place }];
+  });
   // Sans image sur la scène, « Gros plan sur l'image » laisse Chris en cadrage normal.
   const fullImages = timed.flatMap(({ scene, shot, from, until }) => {
     const image = shot === "image_close" ? inserts.find((insert) => insert.scene === scene) : undefined;
@@ -510,10 +551,10 @@ export function Short({
 
   return (
     <AbsoluteFill style={{ backgroundColor: COLORS.black }}>
-      <Stage closeUps={closeUps} scale={closeUpScale} originY={closeUpOrigin(format, pose, layout.avatarHeight, closeUpScale)}>
+      <Stage closeUps={closeUps}>
         <Background image={background} solidColor={solidColor} />
-        {duoLayers ? (
-          <DuoStage layers={duoLayers} avatarHeight={layout.avatarHeight} voiceEnd={voiceEnd} fps={fps} />
+        {duoLayers && duoPlaces ? (
+          <DuoStage layers={duoLayers} boxes={duoPlaces} voiceEnd={voiceEnd} fps={fps} />
         ) : avatar ? (
           <Sequence durationInFrames={voiceEnd} name="Chris">
             <Avatar src={resolve(avatar)} height={layout.avatarHeight} windows={atDesk ? [] : shrinkWindows(cards)} closeUps={closeUps} />
