@@ -294,6 +294,15 @@ mesure, plutôt que de laisser `commonScale()` répondre sans avoir été vérif
 les poses, pas seulement le debout. Les 14 tenues déjà en place sont regénérées à l'identique, au pixel près.
 Références à réenvoyer dans le bucket (`npm run upload:character`). Retour arrière : `109d239`.
 
+Côté rendu, la pose devait suivre : `remotion/src/Short.tsx` ne connaissait que `standing` et `seated`, et
+`remotion/scripts/render-job.mjs` refusait un job `desk`. Le cadrage écrit pour l'assis derrière un bureau
+(`SEATED_LAYOUTS`, `SEATED_HEAD_TOP`) s'appelle maintenant `DESK_LAYOUTS` / `DESK_HEAD_TOP` et ne sert plus qu'à
+`desk` ; la chaise reprend celui du debout, où le personnage rétrécit pendant les cartes, avec l'agrandissement du
+plein pied en gros plan. Ses images de référence placent en effet le sommet de la tête au même endroit : 7,3 à
+7,7 % de la hauteur, mesuré sur les 4 tenues et les 3 formats, contre 7,2 à 7,5 % debout et 18 à 41 % au bureau.
+À retenir : le `npm run typecheck` du dossier `remotion/` n'est pas dans `npm run check` à la racine, il faut le
+lancer à la main après un changement de pose ou de props.
+
 ## LOT PERSONNAGES 03 — échelle commune Chris / Inès
 
 Prérequis du plan B (les deux personnages à l'écran en même temps), 25 décembre 2026. Chaque image de référence

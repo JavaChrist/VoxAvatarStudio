@@ -34,14 +34,19 @@ export const FORMATS = {
 } as const;
 export type Format = keyof typeof FORMATS;
 
-/** Pose de Chris : debout (il rétrécit pendant les cartes) ou assis derrière un bureau (taille fixe). */
-export type Pose = "standing" | "seated";
+/**
+ * Pose du personnage (POSES dans src/features/projects/appearance.ts).
+ * debout et assis sur une chaise : même cadrage, il rétrécit pendant les cartes.
+ * au bureau : la vidéo remplit l'image, taille fixe.
+ */
+export type Pose = "standing" | "seated" | "desk";
 
 /**
- * Chris assis : la vidéo remplit toute l'image (bureau en bas, d'un bord à l'autre) et le haut reste vide,
- * la tête commençant à head_top de scripts/prepare_chris_seated.py. La carte occupe ce vide, les sous-titres le bureau.
+ * Personnage au bureau : la vidéo remplit toute l'image (bureau en bas, d'un bord à l'autre) et le haut reste vide,
+ * la tête commençant à head_top de la table DESK de scripts/prepare_outfits.py.
+ * La carte occupe ce vide, les sous-titres le bureau.
  */
-const SEATED_LAYOUTS: Record<Format, { avatarHeight: number; captionTop: number; insertTop: number; insertHeight: number }> = {
+const DESK_LAYOUTS: Record<Format, { avatarHeight: number; captionTop: number; insertTop: number; insertHeight: number }> = {
   "9:16": { avatarHeight: 1, captionTop: 0.85, insertTop: 0.06, insertHeight: 0.31 },
   "4:5": { avatarHeight: 1, captionTop: 0.89, insertTop: 0.05, insertHeight: 0.26 },
   "1:1": { avatarHeight: 1, captionTop: 0.88, insertTop: 0.04, insertHeight: 0.2 },
@@ -51,14 +56,15 @@ const SEATED_LAYOUTS: Record<Format, { avatarHeight: number; captionTop: number;
 /** Gros plan sur Chris : le fond et Chris sont agrandis ensemble, puis zooment lentement. */
 const CLOSE_UP_SCALE = 1.4;
 /**
- * Chris debout en pied : sa tête est plus petite, l'agrandissement est plus fort pour le même gros plan. Rapports mesurés
- * entre les images de référence en pied et les anciennes, cadrées à mi-cuisses (9:16), aux hanches (4:5) et à la taille (1:1).
+ * Personnage en pied, debout ou sur une chaise : sa tête est plus petite, l'agrandissement est plus fort pour le même
+ * gros plan. Rapports mesurés entre les images de référence en pied et les anciennes, cadrées à mi-cuisses (9:16),
+ * aux hanches (4:5) et à la taille (1:1).
  */
 const FULL_BODY_CLOSE_UP_SCALE: Record<Format, number> = { "9:16": 1.7, "4:5": 2, "1:1": 2.2, "16:9": 1.55 };
 const CLOSE_UP_ZOOM = 0.04;
-/** Sommet de la tête sur les images de référence de Chris, en fraction de leur hauteur. */
+/** Sommet de la tête sur les images de référence debout et assis sur une chaise, en fraction de leur hauteur. */
 const STANDING_HEAD_TOP = 0.072;
-const SEATED_HEAD_TOP: Record<Format, number> = { "9:16": 0.4, "4:5": 0.34, "1:1": 0.26, "16:9": 0.22 };
+const DESK_HEAD_TOP: Record<Format, number> = { "9:16": 0.4, "4:5": 0.34, "1:1": 0.26, "16:9": 0.22 };
 /** Hauteur où le gros plan place le sommet de la tête : sous le titre d'ouverture. */
 const CLOSE_UP_HEAD_TOP: Record<Format, number> = { "9:16": 0.18, "4:5": 0.19, "1:1": 0.21, "16:9": 0.16 };
 
@@ -126,7 +132,7 @@ const windowAt = (frame: number, windows: Window[]) => windows.find(({ from, unt
 
 /** Point fixe de l'agrandissement (fraction de la hauteur) qui amène le sommet de la tête à CLOSE_UP_HEAD_TOP. */
 function closeUpOrigin(format: Format, pose: Pose, avatarHeight: number, scale: number): number {
-  const head = pose === "seated" ? SEATED_HEAD_TOP[format] : 1 - avatarHeight * (1 - STANDING_HEAD_TOP);
+  const head = pose === "desk" ? DESK_HEAD_TOP[format] : 1 - avatarHeight * (1 - STANDING_HEAD_TOP);
   return (scale * head - CLOSE_UP_HEAD_TOP[format]) / (scale - 1);
 }
 
@@ -371,9 +377,11 @@ export function Short({
 }: ShortProps) {
   const { fps, durationInFrames } = useVideoConfig();
   const voiceEnd = voiceFrames(durationSeconds);
-  const seated = pose === "seated";
-  const layout = seated ? { ...FORMATS[format], ...SEATED_LAYOUTS[format] } : FORMATS[format];
-  const closeUpScale = !seated && framing === "full" ? FULL_BODY_CLOSE_UP_SCALE[format] : CLOSE_UP_SCALE;
+  const atDesk = pose === "desk";
+  const layout = atDesk ? { ...FORMATS[format], ...DESK_LAYOUTS[format] } : FORMATS[format];
+  // Les références assises sur une chaise cadrent le corps comme celles en pied : même agrandissement en gros plan.
+  const fullBody = framing === "full" || pose === "seated";
+  const closeUpScale = !atDesk && fullBody ? FULL_BODY_CLOSE_UP_SCALE[format] : CLOSE_UP_SCALE;
   const pages = useMemo(
     () => createTikTokStyleCaptions({ captions, combineTokensWithinMilliseconds: CAPTION_PAGE_MS }).pages,
     [captions],
@@ -411,7 +419,7 @@ export function Short({
       <Stage closeUps={closeUps} scale={closeUpScale} originY={closeUpOrigin(format, pose, layout.avatarHeight, closeUpScale)}>
         <Background image={background} solidColor={solidColor} />
         <Sequence durationInFrames={voiceEnd} name="Chris">
-          <Avatar src={resolve(avatar)} height={layout.avatarHeight} windows={seated ? [] : shrinkWindows(cards)} closeUps={closeUps} />
+          <Avatar src={resolve(avatar)} height={layout.avatarHeight} windows={atDesk ? [] : shrinkWindows(cards)} closeUps={closeUps} />
         </Sequence>
       </Stage>
       <Sequence durationInFrames={voiceEnd} name="Voix">

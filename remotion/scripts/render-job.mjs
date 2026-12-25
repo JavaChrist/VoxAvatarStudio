@@ -6,7 +6,7 @@
 //
 // Fichier de travail (écrit par le serveur Next.js) :
 //   { "version": 1, "projectId": "...", "format": "9:16", "title": "...", "durationSeconds": 34.8,
-//     "pose": "standing" | "seated",
+//     "pose": "standing" | "seated" | "desk",
 //     "framing": null | "full",
 //     "signature": null | { "displayName", "tagline", "website", "handle", "qrUrl",
 //                           "logoPath": "render-jobs/{RENDER_ID}.logo.png" | null, "logoType": "image/png" | null },
@@ -42,8 +42,8 @@ const MONTAGE_FORMATS = ["9:16", "4:5", "1:1", "16:9"];
 const MONTAGE_MAX_SECONDS = 180;
 const MONTAGE_MAX_ITEMS = 80;
 const ASSET_EXTENSIONS = ["mp4", "webm", "png", "jpg", "jpeg", "webp", "mp3", "m4a", "wav", "json"];
-/** Poses de Chris (src/features/projects/appearance.ts) : elles règlent le cadrage dans Short.tsx. */
-const POSES = ["standing", "seated"];
+/** Poses du personnage (src/features/projects/appearance.ts) : elles règlent le cadrage dans Short.tsx. */
+const POSES = ["standing", "seated", "desk"];
 /** Cadrages particuliers (Framing dans appearance.ts) : "full" = Chris en pied. */
 const FRAMINGS = ["full"];
 const ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
