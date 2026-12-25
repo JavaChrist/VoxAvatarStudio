@@ -11,6 +11,7 @@ import {
   RENDER_ESTIMATED_MINUTES,
   estimateExportCostUsd,
   isRenderPending,
+  isDuoRenderStale,
   isRenderStale,
   isRenderStalled,
   SOLID_BACKDROP_DEFAULT,
@@ -28,7 +29,8 @@ import type { VideoFormat } from "@/features/projects/schema";
 import type { SignatureOverrideView } from "@/features/projects/signature-override";
 import { SignatureOverridePanel, type OverrideState } from "@/features/projects/SignatureOverridePanel";
 import type { Appearance } from "@/features/projects/appearance";
-import { isAvatarStale, type AvatarVideo, type AvatarVideos } from "@/features/projects/video";
+import { duoClips, isAvatarStale, isDuoStale, type AvatarVideo, type AvatarVideos } from "@/features/projects/video";
+import { hasPartnerLines, sceneSpeaker, type Script } from "@/features/projects/script";
 import type { Voice } from "@/features/projects/voice";
 import { SignatureDialog } from "@/features/signatures/SignatureDialog";
 import { SIGNATURE_SECONDS, type SignatureView } from "@/features/signatures/schema";
@@ -45,6 +47,8 @@ const RENDER_ERRORS: Record<string, string> = {
   format_invalid: "Ce format n'est pas prévu pour ce projet.",
   avatar_missing: "La vidéo du personnage de ce format n'est pas encore prête.",
   avatar_stale: "La vidéo du personnage ne correspond plus à la voix. Relance-la avant le montage.",
+  duo_placement: "Les deux personnages ne peuvent pas être placés côte à côte dans ce cadrage. Mets-les debout tous les deux.",
+  duo_transparent: "Le fond transparent ne gère qu'un seul personnage. Choisis un décor ou une couleur unie.",
   voice_stale: "La voix ne correspond plus au script ou au personnage. Régénère la voix, puis la vidéo.",
   too_long: "La vidéo dépasse la durée maximale du montage (120 s).",
   in_progress: "Une génération ou un rendu est déjà en cours pour ce projet. Patiente quelques secondes.",
@@ -104,8 +108,13 @@ interface Props {
   voice: Voice | null;
   /** Tenue et pose actuelles de Chris dans ce projet ; null : rien de choisi. */
   appearance: Appearance | null;
+  /** Second personnage du projet ; null : personne. Le duo demande aussi une réplique pour lui. */
+  partner: Appearance | null;
+  /** Script : il dit qui parle à chaque réplique. */
+  script: Script | null;
   animationPrompt: string;
   avatars: AvatarVideos;
+  partnerAvatars: AvatarVideos;
   initialRenders: ProjectRenders;
   initialTransparent: ProjectRenders;
   initialLibrary: ProjectRender[];
@@ -121,7 +130,7 @@ interface Props {
   initialOverride: SignatureOverrideView;
 }
 
-export function RenderPanel({ projectId, formats, voice, appearance, animationPrompt, avatars, initialRenders, initialLibrary, showTitle: initialShowTitle, showCaptions: initialShowCaptions, signatures: initialSignatures, backgrounds, music, initialOverride }: Props) {
+export function RenderPanel({ projectId, formats, voice, appearance, partner, script, animationPrompt, avatars, partnerAvatars, initialRenders, initialLibrary, showTitle: initialShowTitle, showCaptions: initialShowCaptions, signatures: initialSignatures, backgrounds, music, initialOverride }: Props) {
   const router = useRouter();
   const modal = useModal();
   const [renders, setRenders] = useState<ProjectRenders>(initialRenders);
@@ -321,7 +330,25 @@ export function RenderPanel({ projectId, formats, voice, appearance, animationPr
     setSignatureId(signature.id);
   };
 
-  const anyAvatarReady = formats.some((format) => isAvatarReady(avatars[format], voice, appearance, animationPrompt));
+  // Duo : un second personnage, et au moins une réplique pour lui.
+  const scenes = script?.scenes ?? [];
+  const duo = partner !== null && hasPartnerLines(scenes);
+  const speakers = scenes.map(sceneSpeaker);
+  // En duo, le format est prêt quand chaque réplique a le clip de son locuteur.
+  const clipsOf = (format: VideoFormat) => (duo ? duoClips(avatars, partnerAvatars, format, speakers, voice) : null);
+  const readyOf = (format: VideoFormat) => {
+    if (!duo) return isAvatarReady(avatars[format], voice, appearance, animationPrompt);
+    const clips = clipsOf(format);
+    return clips !== null && clips.length > 0 && !isDuoStale(clips, voice, appearance, partner, animationPrompt);
+  };
+  const staleOf = (format: VideoFormat) => {
+    const render = renders[format];
+    if (render?.state !== "done") return false;
+    return duo
+      ? isDuoRenderStale(render, clipsOf(format), voice, appearance, partner, animationPrompt)
+      : isRenderStale(render, avatars[format], voice, appearance, animationPrompt);
+  };
+  const anyAvatarReady = formats.some(readyOf);
   if (!anyAvatarReady && !hasAny) {
     return (
       <section className="mt-10 rounded-lg border border-line px-6 py-8 text-center">
@@ -401,10 +428,8 @@ export function RenderPanel({ projectId, formats, voice, appearance, animationPr
             key={format}
             format={format}
             render={renders[format]}
-            avatar={avatars[format]}
-            voice={voice}
-            appearance={appearance}
-            animationPrompt={animationPrompt}
+            ready={readyOf(format)}
+            stale={staleOf(format)}
             items={library.filter((item) => item.format === format)}
             links={urls}
             onDelete={removeRender}
@@ -427,10 +452,10 @@ export function RenderPanel({ projectId, formats, voice, appearance, animationPr
 interface RowProps {
   format: VideoFormat;
   render: ProjectRender | undefined;
-  avatar: AvatarVideo | undefined;
-  voice: Voice | null;
-  appearance: Appearance | null;
-  animationPrompt: string;
+  /** Vidéo (ou clips du duo) prête pour ce format. */
+  ready: boolean;
+  /** Le rendu fait ne correspond plus à la voix ou aux vidéos actuelles. */
+  stale: boolean;
   items: ProjectRender[];
   links: RenderLinks;
   onDelete: (render: ProjectRender) => void;
@@ -440,12 +465,10 @@ interface RowProps {
   onVideoError: () => void;
 }
 
-function RenderRow({ format, render, avatar, voice, appearance, animationPrompt, items, links, onDelete, disabled, starting, onStart, onVideoError }: RowProps) {
-  const ready = isAvatarReady(avatar, voice, appearance, animationPrompt);
+function RenderRow({ format, render, ready, stale, items, links, onDelete, disabled, starting, onStart, onVideoError }: RowProps) {
   const active = items.find((item) => isRenderPending(item) && !isRenderStalled(item));
   const stalled = items.some((item) => isRenderStalled(item));
   const pending = active !== undefined;
-  const stale = render?.state === "done" && isRenderStale(render, avatar, voice, appearance, animationPrompt);
   const canStart = ready && !pending && !disabled;
   const primary = !render || stale || render.state === "failed" || stalled;
 

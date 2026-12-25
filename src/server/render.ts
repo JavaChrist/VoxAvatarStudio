@@ -14,6 +14,7 @@ import {
 } from "@/features/projects/render";
 import type { Project, VideoFormat } from "@/features/projects/schema";
 import {
+  COMPOSITION_SIZE,
   isCompositionFormat,
   timelineShowsCaptions,
   toTimelineV2,
@@ -37,7 +38,9 @@ import { getSignature } from "./signatures";
 import type { Shot } from "@/features/projects/script";
 import { applyOverride, isEmptyOverride } from "@/features/projects/signature-override";
 import { INSERT_EXTENSIONS } from "@/features/projects/inserts";
-import { avatarAppearance, isAvatarStale } from "@/features/projects/video";
+import { avatarAppearance, duoClips, duoCompletedAt, isAvatarStale, isDuoStale, type DuoClip } from "@/features/projects/video";
+import { canPlaceDuo, commonScale, DEFAULT_APPEARANCE, outfitPose, type Appearance } from "@/features/projects/appearance";
+import { hasPartnerLines, sceneSpeaker } from "@/features/projects/script";
 import { isVoiceStale, type Voice } from "@/features/projects/voice";
 import type { Background } from "@/features/backgrounds/schema";
 import { MUSIC_EXTENSIONS, type Music } from "@/features/music/schema";
@@ -82,7 +85,9 @@ export class RenderError extends Error {
       | "montage_blocked"
       | "timeline_invalid"
       | "empty_timeline"
-      | "asset_missing",
+      | "asset_missing"
+      | "duo_placement"
+      | "duo_transparent",
     detail: string,
   ) {
     super(detail);
@@ -101,6 +106,8 @@ export const RENDER_ERROR_STATUS: Record<RenderError["code"], number> = {
   timeline_invalid: 422,
   empty_timeline: 422,
   asset_missing: 422,
+  duo_placement: 422,
+  duo_transparent: 422,
   provider_error: 502,
 };
 
@@ -229,6 +236,35 @@ async function dispatchWorkflow(renderId: string): Promise<number | null> {
  * l'appelant enregistre le résultat avec saveRender. Les réglages de signature du projet (accroche, QR code, logo)
  * sont posés sur la signature choisie ; sans signature choisie, ils sont ignorés.
  */
+/**
+ * Bloc `duo` du travail : un calque par locuteur, le principal d'abord.
+ * L'echelle vient de commonScale (même taille à l'écran), la boîte de corps est donnée en fractions
+ * de l'image, car remotion/src ne peut pas lire le catalogue des tenues.
+ */
+function duoJob(main: Appearance, partner: Appearance, format: VideoFormat, clips: readonly DuoClip[]) {
+  const scales = commonScale([main, partner], format);
+  const size = COMPOSITION_SIZE[format];
+  if (!scales) throw new RenderError("duo_placement", "duo non plaçable dans ce cadrage");
+  return [main, partner].map((appearance, index) => {
+    const box = outfitPose(appearance)?.bodyBoxes?.[format];
+    if (!box) throw new RenderError("duo_placement", "boîte de corps absente");
+    const speaker = index === 0 ? "main" : "partner";
+    return {
+      speaker,
+      scale: scales[index]!.scale,
+      body: {
+        x: box.x / size.width,
+        y: box.y / size.height,
+        width: box.width / size.width,
+        height: box.height / size.height,
+      },
+      clips: clips
+        .filter((clip) => clip.speaker === speaker)
+        .map(({ scene, start, end }) => ({ scene, start, end })),
+    };
+  });
+}
+
 export async function startRender(
   project: Project,
   format: VideoFormat,
@@ -239,17 +275,32 @@ export async function startRender(
 ): Promise<ProjectRender> {
   if (!usesClassicShort(project)) throw new RenderError("montage_blocked", "Short n'est pas lancé pour un projet montage");
   if (!project.formats.includes(format)) throw new RenderError("format_invalid", `format ${format} non choisi`);
-  const avatar = project.avatars[format];
   const voice = project.voice;
-  if (!avatar || avatar.state !== "done" || !avatar.completedAt || !voice) {
+  const scenes = project.script?.scenes ?? [];
+  // Duo : un second personnage, et au moins une réplique pour lui. Chaque locuteur a son clip par réplique.
+  const partner = hasPartnerLines(scenes) ? project.partner : null;
+  const main = project.appearance ?? DEFAULT_APPEARANCE;
+  const avatar = partner ? undefined : project.avatars[format];
+  const clips = partner && voice
+    ? duoClips(project.avatars, project.partnerAvatars, format, scenes.map(sceneSpeaker), voice)
+    : null;
+  if (!voice || (partner ? !clips : !avatar || avatar.state !== "done" || !avatar.completedAt)) {
     throw new RenderError("avatar_missing", "vidéo du personnage absente");
   }
   if (isVoiceStale(voice, project.script, project.appearance, project.partner)) throw new RenderError("voice_stale", "voix périmée");
-  if (isAvatarStale(avatar, voice, project.appearance, project.animationPrompt)) {
+  if (partner && clips) {
+    if (isDuoStale(clips, voice, project.appearance, partner, project.animationPrompt)) {
+      throw new RenderError("avatar_stale", "clip d'une réplique périmé");
+    }
+    // Sans boîte de corps pour les deux (poses assise et bureau), la hauteur commune ne se calcule pas.
+    if (!canPlaceDuo(main, partner, format)) throw new RenderError("duo_placement", "duo non plaçable dans ce cadrage");
+  } else if (avatar && isAvatarStale(avatar, voice, project.appearance, project.animationPrompt)) {
     throw new RenderError("avatar_stale", "vidéo du personnage périmée");
   }
   if (!(voice.durationSeconds > 0 && voice.durationSeconds <= MAX_SECONDS)) throw new RenderError("too_long", "durée hors limite");
   const transparent = backdrop.mode === "transparent";
+  // Le WebM transparent n'a qu'un seul calque : le duo a besoin du montage Remotion.
+  if (partner && transparent) throw new RenderError("duo_transparent", "fond transparent impossible pour un duo");
   const current = project.renderLibrary.find((item) => item.format === format && isRenderPending(item) && !isRenderStalled(item));
   if (current) {
     throw new RenderError("already_running", "rendu déjà en cours");
@@ -263,6 +314,7 @@ export async function startRender(
   const mounted = !transparent && signature ? applyOverride(signature, project.signatureOverride) : null;
   const image = backdrop.mode === "decor" ? background : null;
   const layers = montageLayers({ showTitle: project.showTitle, showCaptions: project.showCaptions, backdrop: backdrop.mode });
+  const duo = partner && clips ? duoJob(main, partner, format, clips) : null;
   try {
     const job = {
       version: 1,
@@ -271,10 +323,10 @@ export async function startRender(
       title,
       durationSeconds: voice.durationSeconds,
       // Pose de la vidéo de Chris utilisée : elle règle le cadrage du montage (Short.tsx).
-      pose: avatarAppearance(avatar).pose,
+      pose: avatar ? avatarAppearance(avatar).pose : "standing",
       // Chris en pied ou non sur cette vidéo : le gros plan agrandit davantage un plan en pied.
       // Le WebM transparent ne passe pas par ce cadrage : le plan détouré est exporté tel quel.
-      framing: transparent ? null : avatar.framing ?? null,
+      framing: transparent || !avatar ? null : avatar.framing ?? null,
       backdrop: transparent ? "transparent" : color ? "solid" : image ? "image" : "gradient",
       solidColor: color,
       showTitle: layers.showTitle,
@@ -283,7 +335,8 @@ export async function startRender(
       background: image ? await snapshotBackground(renderId, image) : null,
       music: !transparent && music ? await snapshotMusic(renderId, music) : null,
       inserts: transparent ? [] : await snapshotInserts(renderId, project, voice),
-      shots: transparent ? [] : renderShots(project, voice),
+      shots: transparent || duo ? [] : renderShots(project, voice),
+      duo,
       outputPath: renderArchivePath(project.id, renderId, backdrop.mode),
     };
     await adminBucket()
@@ -310,7 +363,7 @@ export async function startRender(
     state: "queued",
     renderId,
     runId,
-    avatarCompletedAt: avatar.completedAt,
+    avatarCompletedAt: clips ? duoCompletedAt(clips) : avatar?.completedAt ?? "",
     submittedAt: new Date().toISOString(),
     completedAt: null,
     storagePath: renderArchivePath(project.id, renderId, backdrop.mode),

@@ -8,6 +8,7 @@ import { useMemo, type ReactNode } from "react";
 import {
   AbsoluteFill,
   Easing,
+  Freeze,
   Img,
   Sequence,
   interpolate,
@@ -17,9 +18,12 @@ import {
   type CalculateMetadataFunction,
 } from "remotion";
 import { alignmentToCaptions, type Alignment } from "./captions";
+import { duoBoxStyle, duoBoxes, type DuoBox, type DuoLayer } from "./duo";
 import { END_CARD_LAYOUTS, EndCard, SIGNATURE_SECONDS, type EndCardSignature } from "./EndCard";
 import { FONT_FAMILY } from "./fonts";
 import { Avatar, Background, COLORS, CAPTION_BOTTOM, CAPTION_PAGE_MS, CaptionPage, resolveSrc } from "./layers";
+
+export type { DuoClip, DuoLayer } from "./duo";
 
 export const FPS = 30;
 
@@ -152,8 +156,13 @@ function Stage({ closeUps, scale, originY, children }: { closeUps: Window[]; sca
 export type ShortProps = {
   format: Format;
   title: string;
-  /** Vidéo de Chris détourée (WebM VP9 avec alpha), chemin dans public/ ou URL. */
-  avatar: string;
+  /** Vidéo de Chris détourée (WebM VP9 avec alpha), chemin dans public/ ou URL. Absente en duo. */
+  avatar?: string | null;
+  /**
+   * Duo : un calque par personnage, le principal d'abord, avec ses répliques détourées.
+   * Posé côte à côte par duoBoxes ; celui qui écoute reste figé sur sa dernière image.
+   */
+  duo?: DuoLayer[] | null;
   /** Voix ElevenLabs (MP3). */
   audio: string;
   /** Alignement ElevenLabs (JSON), d'où viennent les sous-titres. */
@@ -357,10 +366,93 @@ function Title({ text, size }: { text: string; size: number }) {
   );
 }
 
+/** Un personnage du duo : il parle sur ses répliques, et reste figé sur sa dernière image le reste du temps. */
+function DuoCharacter({
+  layer,
+  box,
+  voiceEnd,
+  fps,
+}: {
+  layer: DuoLayer;
+  box: DuoBox;
+  voiceEnd: number;
+  fps: number;
+}) {
+  const style = duoBoxStyle(box);
+  const clips = layer.clips
+    .map((clip) => {
+      const from = Math.max(0, Math.min(Math.round(clip.start * fps), voiceEnd - 1));
+      const until = Math.min(Math.round(clip.end * fps), voiceEnd);
+      return { src: clip.src, from, frames: Math.max(1, until - from) };
+    })
+    .sort((a, b) => a.from - b.from);
+
+  // Entre deux répliques, le personnage garde la dernière image de celle qu'il vient de dire ;
+  // avant sa première, la première image de celle qu'il va dire.
+  const gaps: { from: number; frames: number; src: string; trimBefore: number }[] = [];
+  let cursor = 0;
+  clips.forEach((clip, index) => {
+    const previous = index === 0 ? null : clips[index - 1]!;
+    if (clip.from > cursor) {
+      gaps.push({
+        from: cursor,
+        frames: clip.from - cursor,
+        src: previous?.src ?? clip.src,
+        trimBefore: previous ? previous.frames - 1 : 0,
+      });
+    }
+    cursor = Math.max(cursor, clip.from + clip.frames);
+  });
+  const last = clips[clips.length - 1];
+  if (last && cursor < voiceEnd) {
+    gaps.push({ from: cursor, frames: voiceEnd - cursor, src: last.src, trimBefore: last.frames - 1 });
+  }
+
+  return (
+    <>
+      {clips.map((clip) => (
+        <Sequence key={`dit-${clip.from}`} from={clip.from} durationInFrames={clip.frames} name="Réplique">
+          <Avatar src={resolve(clip.src)} height={1} durationInFrames={clip.frames} boxStyle={style} />
+        </Sequence>
+      ))}
+      {gaps.map((gap) => (
+        <Sequence key={`ecoute-${gap.from}`} from={gap.from} durationInFrames={gap.frames} name="Écoute">
+          <Freeze frame={0}>
+            <Avatar src={resolve(gap.src)} height={1} trimBefore={gap.trimBefore} boxStyle={style} />
+          </Freeze>
+        </Sequence>
+      ))}
+    </>
+  );
+}
+
+/** Les deux personnages côte à côte, pieds sur la même ligne. */
+function DuoStage({
+  layers,
+  avatarHeight,
+  voiceEnd,
+  fps,
+}: {
+  layers: DuoLayer[];
+  avatarHeight: number;
+  voiceEnd: number;
+  fps: number;
+}) {
+  const boxes = useMemo(() => duoBoxes(layers, avatarHeight), [layers, avatarHeight]);
+  return (
+    <>
+      {layers.map((layer, index) => (
+        <DuoCharacter key={layer.speaker} layer={layer} box={boxes[index]!} voiceEnd={voiceEnd} fps={fps} />
+      ))}
+    </>
+  );
+}
+
 export function Short({
   format,
   title,
-  avatar,
+  avatar = null,
+  duo = null,
   audio,
   durationSeconds,
   background = null,
@@ -377,7 +469,9 @@ export function Short({
 }: ShortProps) {
   const { fps, durationInFrames } = useVideoConfig();
   const voiceEnd = voiceFrames(durationSeconds);
-  const atDesk = pose === "desk";
+  // En duo, les deux personnages sont debout côte à côte : ni bureau, ni gros plan, ni rétrécissement.
+  const duoLayers = duo && duo.length > 0 ? duo : null;
+  const atDesk = !duoLayers && pose === "desk";
   const layout = atDesk ? { ...FORMATS[format], ...DESK_LAYOUTS[format] } : FORMATS[format];
   // Les références assises sur une chaise cadrent le corps comme celles en pied : même agrandissement en gros plan.
   const fullBody = framing === "full" || pose === "seated";
@@ -418,9 +512,13 @@ export function Short({
     <AbsoluteFill style={{ backgroundColor: COLORS.black }}>
       <Stage closeUps={closeUps} scale={closeUpScale} originY={closeUpOrigin(format, pose, layout.avatarHeight, closeUpScale)}>
         <Background image={background} solidColor={solidColor} />
-        <Sequence durationInFrames={voiceEnd} name="Chris">
-          <Avatar src={resolve(avatar)} height={layout.avatarHeight} windows={atDesk ? [] : shrinkWindows(cards)} closeUps={closeUps} />
-        </Sequence>
+        {duoLayers ? (
+          <DuoStage layers={duoLayers} avatarHeight={layout.avatarHeight} voiceEnd={voiceEnd} fps={fps} />
+        ) : avatar ? (
+          <Sequence durationInFrames={voiceEnd} name="Chris">
+            <Avatar src={resolve(avatar)} height={layout.avatarHeight} windows={atDesk ? [] : shrinkWindows(cards)} closeUps={closeUps} />
+          </Sequence>
+        ) : null}
       </Stage>
       <Sequence durationInFrames={voiceEnd} name="Voix">
         <Audio src={resolve(audio)} />

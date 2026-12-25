@@ -140,6 +140,56 @@ export const isAvatarStale = (video: AvatarVideo, voice: Voice | null, appearanc
   isAvatarOtherAppearance(video, appearance) ||
   !sameAnimationPrompt(video.animationPrompt, animationPrompt);
 
+/** Clip d'une réplique du duo : la vidéo trouvée pour son locuteur, et sa place sur la voix. */
+export interface DuoClip {
+  scene: number;
+  speaker: Speaker;
+  video: AvatarVideo;
+  /** Secondes depuis le début de la voix. */
+  start: number;
+  end: number;
+}
+
+/**
+ * Clips à monter pour un duo, une réplique après l'autre, ou null s'il en manque un.
+ * `speakers` donne le locuteur de chaque scène (sceneSpeaker du script) ; la voix donne le minutage.
+ * La fraîcheur n'est pas vérifiée ici : isDuoStale s'en charge, apparence par apparence.
+ */
+export function duoClips(
+  avatars: AvatarVideos,
+  partnerAvatars: AvatarVideos,
+  format: VideoFormat,
+  speakers: readonly Speaker[],
+  voice: Voice | null,
+): DuoClip[] | null {
+  if (!voice || voice.scenes.length === 0) return null;
+  const clips: DuoClip[] = [];
+  for (const [scene, timing] of voice.scenes.entries()) {
+    const speaker = speakers[scene] ?? "main";
+    const video = (speaker === "partner" ? partnerAvatars : avatars)[avatarKey(format, scene)];
+    if (!video || video.state !== "done" || !video.completedAt) return null;
+    if (!(timing.end > timing.start)) return null;
+    clips.push({ scene, speaker, video, start: timing.start, end: timing.end });
+  }
+  return clips;
+}
+
+/** Horodatage du dernier clip prêt : il identifie le duo monté, comme completedAt pour un seul personnage. */
+export const duoCompletedAt = (clips: readonly DuoClip[]) =>
+  clips.reduce((latest, { video }) => (video.completedAt && video.completedAt > latest ? video.completedAt : latest), "");
+
+/** Vrai si un clip du duo ne correspond plus à la voix, ou à l'apparence de son propre locuteur. */
+export const isDuoStale = (
+  clips: readonly DuoClip[],
+  voice: Voice | null,
+  appearance: Appearance | null,
+  partner: Appearance | null,
+  animationPrompt = "",
+) =>
+  clips.some(({ video, speaker }) =>
+    isAvatarStale(video, voice, speaker === "partner" ? partner : appearance, animationPrompt),
+  );
+
 /**
  * Chemin privé du MP4 : `9:16` devient `avatar-9x16.mp4`, et le clip d'une réplique `avatar-9x16-scene-02.mp4`.
  * Une réplique n'a qu'un locuteur : le numéro suffit à distinguer les clips des deux personnages.

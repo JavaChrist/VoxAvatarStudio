@@ -9,6 +9,7 @@
     "studio": "remotion studio src/index.ts",
     "render": "remotion render src/index.ts Short",
     "typecheck": "tsc --noEmit",
+    "test": "node --test src/duo.test.ts",
     "render:job": "node scripts/render-job.mjs"
   },
   "dependencies": {

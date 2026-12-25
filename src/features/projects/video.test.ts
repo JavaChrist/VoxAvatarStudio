@@ -1,6 +1,17 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { avatarKey, avatarSpeaker, avatarStoragePath, readAvatarKey, sceneNumber, videoKey, type AvatarVideo } from "./video.ts";
+import {
+  avatarKey,
+  avatarSpeaker,
+  avatarStoragePath,
+  duoClips,
+  isDuoStale,
+  readAvatarKey,
+  sceneNumber,
+  videoKey,
+  type AvatarVideo,
+} from "./video.ts";
+import type { Voice } from "./voice.ts";
 
 const clip = (over: Partial<AvatarVideo>): AvatarVideo =>
   ({
@@ -56,5 +67,59 @@ describe("clé d'un clip", () => {
   it("range chaque réplique dans son propre fichier", () => {
     assert.equal(avatarStoragePath("proj1", "9:16"), "projects/proj1/avatar-9x16.mp4");
     assert.equal(avatarStoragePath("proj1", "9:16", 0), "projects/proj1/avatar-9x16-scene-01.mp4");
+  });
+});
+
+const VOICE_AT = "2026-12-25T09:00:00.000Z";
+
+const voice = (scenes: { start: number; end: number }[]): Voice =>
+  ({
+    storagePath: "projects/proj1/voice.mp3",
+    alignmentPath: "projects/proj1/voice-alignment.json",
+    durationSeconds: scenes.length ? scenes[scenes.length - 1]!.end : 0,
+    characters: 100,
+    model: "eleven_v3",
+    scenes,
+    scriptHash: "hash",
+    generatedAt: VOICE_AT,
+  }) as Voice;
+
+const ready = (over: Partial<AvatarVideo>): AvatarVideo =>
+  clip({ completedAt: "2026-12-25T10:05:00.000Z", voiceGeneratedAt: VOICE_AT, ...over });
+
+describe("clips d'un duo", () => {
+  const timings = [
+    { start: 0, end: 4 },
+    { start: 4, end: 9 },
+  ];
+  const main = { "9:16#01": ready({ scene: 0 }) };
+  const partner = {
+    "9:16#02": ready({ scene: 1, speaker: "partner", outfit: "tailleur-noir-et-orange" }),
+  };
+
+  it("prend le clip du locuteur de chaque r\u00e9plique", () => {
+    const clips = duoClips(main, partner, "9:16", ["main", "partner"], voice(timings));
+    assert.deepEqual(
+      clips?.map(({ scene, speaker, start, end }) => ({ scene, speaker, start, end })),
+      [
+        { scene: 0, speaker: "main", start: 0, end: 4 },
+        { scene: 1, speaker: "partner", start: 4, end: 9 },
+      ],
+    );
+  });
+
+  it("ne monte rien tant qu'une r\u00e9plique n'a pas son clip", () => {
+    assert.equal(duoClips(main, {}, "9:16", ["main", "partner"], voice(timings)), null);
+    assert.equal(duoClips(main, partner, "4:5", ["main", "partner"], voice(timings)), null);
+    assert.equal(duoClips(main, partner, "9:16", ["main", "partner"], null), null);
+  });
+
+  it("compare chaque clip \u00e0 l'apparence de son propre locuteur", () => {
+    const clips = duoClips(main, partner, "9:16", ["main", "partner"], voice(timings))!;
+    const chris = { outfit: "polo-et-jean", pose: "standing" } as const;
+    const ines = { outfit: "tailleur-noir-et-orange", pose: "standing" } as const;
+    assert.equal(isDuoStale(clips, voice(timings), chris, ines), false);
+    assert.equal(isDuoStale(clips, voice(timings), chris, { outfit: "robe-noire", pose: "standing" }), true);
+    assert.equal(isDuoStale(clips, voice(timings), ines, ines), true);
   });
 });

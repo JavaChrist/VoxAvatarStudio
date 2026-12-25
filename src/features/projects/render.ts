@@ -4,7 +4,7 @@ import { renderOutputPath, type BackdropMode } from "./backdrop";
 import type { VideoFormat } from "./schema";
 import type { CompositionFormat } from "./timeline";
 import type { Appearance } from "./appearance";
-import { isAvatarStale, type AvatarVideo } from "./video";
+import { duoCompletedAt, isAvatarStale, isDuoStale, type AvatarVideo, type DuoClip } from "./video";
 import type { Voice } from "./voice";
 
 /**
@@ -90,6 +90,23 @@ export const isRenderStalled = (render: ProjectRender, now = Date.now()) =>
 /** Vrai si le rendu ne correspond plus à la vidéo de Chris (ou à la voix) actuelle du format. */
 export const isRenderStale = (render: ProjectRender, avatar: AvatarVideo | undefined, voice: Voice | null, appearance: Appearance | null, animationPrompt = "") =>
   !avatar || avatar.state !== "done" || avatar.completedAt !== render.avatarCompletedAt || isAvatarStale(avatar, voice, appearance, animationPrompt);
+
+/**
+ * Vrai si le rendu d'un duo ne correspond plus aux clips des répliques (ou à la voix) actuels.
+ * `clips` vient de duoClips : null dès qu'une réplique n'a pas son clip.
+ */
+export const isDuoRenderStale = (
+  render: ProjectRender,
+  clips: readonly DuoClip[] | null,
+  voice: Voice | null,
+  appearance: Appearance | null,
+  partner: Appearance | null,
+  animationPrompt = "",
+) =>
+  !clips ||
+  clips.length === 0 ||
+  duoCompletedAt(clips) !== render.avatarCompletedAt ||
+  isDuoStale(clips, voice, appearance, partner, animationPrompt);
 
 /** Chemin privé du MP4 final : `9:16` devient `render-9x16.mp4` (même règle que remotion/scripts/render-job.mjs). */
 export const renderStoragePath = (projectId: string, format: VideoFormat) => renderOutputPath(projectId, format);

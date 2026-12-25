@@ -15,8 +15,13 @@
 //     "background": null | { "path": "render-jobs/{RENDER_ID}.background.jpg", "type": "image/jpeg" },
 //     "music": null | { "path": "render-jobs/{RENDER_ID}.music.mp3", "type": "audio/mpeg", "volume": 15 },
 //     "inserts": [{ "scene": 0, "path": "render-jobs/{RENDER_ID}.insert-0.png", "type": "image/png", "start": 0, "end": 6.8 }],
-//     "shots": [{ "scene": 0, "shot": "chris" | "chris_close" | "chris_image" | "image_close", "start": 0, "end": 7 }] }
+//     "shots": [{ "scene": 0, "shot": "chris" | "chris_close" | "chris_image" | "image_close", "start": 0, "end": 7 }],
+//     "duo": null | [{ "speaker": "main" | "partner", "scale": 0.86,
+//                      "body": { "x": 0.21, "y": 0.07, "width": 0.58, "height": 0.9 },
+//                      "clips": [{ "scene": 0, "start": 0, "end": 7 }] }] }
 // Le QR code est dessiné par Remotion à partir de qrUrl ; le logo et le fond, copiés par le serveur, sont téléchargés ici.
+// "duo" absent (ou null) : un seul personnage, avatar-{format}.mp4. Avec "duo", un clip par réplique
+// (avatar-{format}-scene-NN.mp4) et deux calques côte à côte, la boîte de corps en fractions de l'image.
 // "pose", "framing", "backdrop", "solidColor", "background", "music", "inserts" et "shots" peuvent manquer dans les travaux plus anciens : Chris debout
 // cadré à mi-corps, dégradé par défaut, ni musique ni image, cadrage automatique. Une scène absente de "shots" garde le cadrage automatique.
 // Résultat écrit à la fin dans render-jobs/{RENDER_ID}.result.json :
@@ -60,6 +65,10 @@ const MUSIC_VOLUME_MAX = 100;
 const SCENES_MAX = 12;
 /** Mêmes plans que SHOTS dans l'app (src/features/projects/script.ts). */
 const SHOTS = ["chris", "chris_close", "chris_image", "image_close"];
+// Duo : le personnage principal d'abord, son partenaire ensuite.
+const DUO_SPEAKERS = ["main", "partner"];
+// Numéro de réplique dans les noms de fichiers : scène 0 donne 01 (même règle que src/features/projects/video.ts).
+const sceneName = (scene) => String(scene + 1).padStart(2, "0");
 
 /** Détourage validé au test local du 2026-11-23 sur la vidéo Kling : bords nets, pas de reflet vert. */
 const CHROMA_FILTER = "chromakey=0x00FF00:0.28:0.08,despill=type=green,format=yuva420p";
@@ -116,6 +125,9 @@ function parseJob(raw, renderId) {
   if (job.showTitle !== undefined && typeof job.showTitle !== "boolean") throw new StepError("Travail invalide", "showTitle");
   if (job.showCaptions !== undefined && typeof job.showCaptions !== "boolean") throw new StepError("Travail invalide", "showCaptions");
   const transparent = job.backdrop === "transparent";
+  const duo = parseDuo(job.duo, seconds);
+  // Le WebM transparent n'a qu'un seul calque : un duo a besoin du montage Remotion.
+  if (duo && transparent) throw new StepError("Travail invalide", "duo.backdrop");
   return {
     kind: "short",
     projectId: job.projectId,
@@ -131,7 +143,8 @@ function parseJob(raw, renderId) {
     signature: parseSignature(job.signature, renderId),
     music: parseMusic(job.music, renderId),
     inserts: parseInserts(job.inserts, renderId, seconds),
-    shots: parseShots(job.shots, seconds),
+    shots: duo ? [] : parseShots(job.shots, seconds),
+    duo,
   };
 }
 
@@ -262,6 +275,48 @@ function parseInserts(raw, renderId, durationSeconds) {
 }
 
 /** Valide les plans des scènes ; liste vide si aucun. */
+/**
+ * Valide le bloc duo : deux calques, le principal d'abord, un clip par réplique.
+ * La boîte de corps est donnée en fractions de l'image, l'échelle en fraction de la hauteur du calque.
+ */
+function parseDuo(raw, durationSeconds) {
+  if (raw === null || raw === undefined) return null;
+  if (!Array.isArray(raw) || raw.length !== DUO_SPEAKERS.length) throw new StepError("Travail invalide", "duo");
+  const seen = new Set();
+  return raw.map((item, index) => {
+    if (typeof item !== "object" || item === null) throw new StepError("Travail invalide", "duo");
+    const { speaker, scale, body, clips } = item;
+    if (speaker !== DUO_SPEAKERS[index]) throw new StepError("Travail invalide", "duo.speaker");
+    if (typeof scale !== "number" || !(scale > 0 && scale <= 4)) throw new StepError("Travail invalide", "duo.scale");
+    if (typeof body !== "object" || body === null) throw new StepError("Travail invalide", "duo.body");
+    const box = { x: body.x, y: body.y, width: body.width, height: body.height };
+    for (const value of Object.values(box)) {
+      if (typeof value !== "number" || !(value >= 0 && value <= 1)) throw new StepError("Travail invalide", "duo.body");
+    }
+    if (!(box.width > 0 && box.height > 0)) throw new StepError("Travail invalide", "duo.body");
+    if (!Array.isArray(clips) || clips.length === 0 || clips.length > SCENES_MAX) {
+      throw new StepError("Travail invalide", "duo.clips");
+    }
+    return {
+      speaker,
+      scale,
+      body: box,
+      clips: clips.map((clip) => {
+        if (typeof clip !== "object" || clip === null) throw new StepError("Travail invalide", "duo.clips");
+        const { scene, start, end } = clip;
+        if (!Number.isInteger(scene) || scene < 0 || scene >= SCENES_MAX || seen.has(scene)) {
+          throw new StepError("Travail invalide", "duo.clips.scene");
+        }
+        seen.add(scene);
+        if (typeof start !== "number" || typeof end !== "number" || !(start >= 0 && end > start && start < durationSeconds)) {
+          throw new StepError("Travail invalide", "duo.clips.timing");
+        }
+        return { scene, start, end: Math.min(end, durationSeconds) };
+      }),
+    };
+  });
+}
+
 function parseShots(raw, durationSeconds) {
   if (raw === null || raw === undefined) return [];
   if (!Array.isArray(raw) || raw.length > SCENES_MAX) throw new StepError("Travail invalide", "shots");
@@ -478,8 +533,12 @@ async function main() {
     const base = `projects/${job.projectId}`;
 
     log("téléchargement des médias");
+    // Duo : un clip Kling par réplique, nommé par son numéro de scène.
+    const duoClips = job.duo ? job.duo.flatMap((layer) => layer.clips.map((clip) => sceneName(clip.scene))) : [];
     const inputs = [
-      [`${base}/avatar-${slug}.mp4`, "avatar.mp4"],
+      ...(job.duo
+        ? duoClips.map((name) => [`${base}/avatar-${slug}-scene-${name}.mp4`, `avatar-${name}.mp4`])
+        : [[`${base}/avatar-${slug}.mp4`, "avatar.mp4"]]),
       [`${base}/voice.mp3`, "voice.mp3"],
       [`${base}/voice-alignment.json`, "voice-alignment.json"],
     ];
@@ -491,17 +550,23 @@ async function main() {
       await storageStep(`Téléchargement de ${name}`, () => bucket.file(source).download({ destination: join(work, name) }));
     }
 
-    log("détourage du fond vert");
+    log(`détourage du fond vert${job.duo ? ` (${duoClips.length} clips)` : ""}`);
     const keyStart = Date.now();
-    await run("Détourage", "ffmpeg", [
-      "-v", "error", "-y",
-      "-i", join(work, "avatar.mp4"),
-      "-t", String(job.durationSeconds),
-      "-vf", CHROMA_FILTER,
-      "-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-b:v", "0", "-crf", "30",
-      "-auto-alt-ref", "0", "-row-mt", "1", "-deadline", "good", "-cpu-used", "4", "-an",
-      join(work, "avatar.webm"),
-    ]);
+    // Chaque clip est coupé à la durée de sa réplique : la queue muette de Kling ne passe pas le montage.
+    const toKey = job.duo
+      ? job.duo.flatMap((layer) => layer.clips.map((clip) => ({ name: `avatar-${sceneName(clip.scene)}`, seconds: clip.end - clip.start })))
+      : [{ name: "avatar", seconds: job.durationSeconds }];
+    for (const { name, seconds } of toKey) {
+      await run("Détourage", "ffmpeg", [
+        "-v", "error", "-y",
+        "-i", join(work, `${name}.mp4`),
+        "-t", String(seconds),
+        "-vf", CHROMA_FILTER,
+        "-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-b:v", "0", "-crf", "30",
+        "-auto-alt-ref", "0", "-row-mt", "1", "-deadline", "good", "-cpu-used", "4", "-an",
+        join(work, `${name}.webm`),
+      ]);
+    }
     log(`détourage terminé en ${Math.round((Date.now() - keyStart) / 1000)} s`);
 
     if (job.backdrop === "transparent") {
@@ -521,7 +586,14 @@ async function main() {
     const props = {
       format: job.format,
       title: job.title,
-      avatar: `jobs/${renderId}/avatar.webm`,
+      avatar: job.duo ? null : `jobs/${renderId}/avatar.webm`,
+      duo:
+        job.duo?.map(({ speaker, scale, body, clips }) => ({
+          speaker,
+          scale,
+          body,
+          clips: clips.map(({ scene, start, end }) => ({ src: `jobs/${renderId}/avatar-${sceneName(scene)}.webm`, start, end })),
+        })) ?? null,
       audio: `jobs/${renderId}/voice.mp3`,
       alignment: `jobs/${renderId}/voice-alignment.json`,
       durationSeconds: job.durationSeconds,
@@ -546,7 +618,7 @@ async function main() {
     const propsFile = join(work, "props.json");
     await writeFile(propsFile, JSON.stringify(props));
 
-    log(`montage Remotion (${job.format}${job.background ? ", avec fond" : ""}${job.music ? ", avec musique" : ""}${job.inserts.length ? `, ${job.inserts.length} image(s)` : ""}${job.shots.length ? `, ${job.shots.length} plan(s)` : ""}${job.signature ? ", avec signature" : ""})`);
+    log(`montage Remotion (${job.format}${job.background ? ", avec fond" : ""}${job.music ? ", avec musique" : ""}${job.inserts.length ? `, ${job.inserts.length} image(s)` : ""}${job.duo ? `, duo de ${duoClips.length} réplique(s)` : ""}${job.shots.length ? `, ${job.shots.length} plan(s)` : ""}${job.signature ? ", avec signature" : ""})`);
     const renderStart = Date.now();
     // Le paquet n'exporte pas son binaire : on le retrouve à partir de son package.json.
     const cli = join(dirname(createRequire(import.meta.url).resolve("@remotion/cli/package.json")), "remotion-cli.js");
