@@ -20,8 +20,9 @@ async function collect(projectId: string, video: AvatarVideo) {
   try {
     const updated = await refreshAvatar(projectId, video);
     if (updated) {
-      await updateAvatar(projectId, updated);
-      await settleAvatarSpend(projectId, updated);
+      // Seul l'état vraiment enregistré se paie : null veut dire qu'un autre suivi a été plus rapide.
+      const saved = await updateAvatar(projectId, updated);
+      if (saved) await settleAvatarSpend(projectId, saved);
     }
   } catch (error) {
     console.error("[fal-webhook] collect failed", errorCode(error));

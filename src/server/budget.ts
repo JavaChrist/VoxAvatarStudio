@@ -344,13 +344,17 @@ export async function rejectBudgetRequest(user: SessionUser, projectId: string, 
   const project = await ownedProjectOrNull(user.uid, projectId);
   if (!project) return { ok: false as const, error: "not_found" as const, status: 404 };
   const ref = requestsCol(projectId).doc(requestId);
-  const snapshot = await ref.get();
-  if (!snapshot.exists || snapshot.get("ownerUid") !== user.uid || snapshot.get("projectId") !== projectId) {
-    return { ok: false as const, error: "not_found" as const, status: 404 };
-  }
-  await ref.update({ status: "rejected", decidedAt: FieldValue.serverTimestamp(), decidedBy: user.email, decisionReason: reason.slice(0, 500) });
-  await budgetDoc(projectId).set({ pendingRequestCount: FieldValue.increment(-1) }, { merge: true });
-  return { ok: true as const };
+  // Une demande ne se décide qu'une fois : un double clic décomptait deux fois, et un refus pouvait réécrire un accord.
+  return adminDb().runTransaction(async (transaction) => {
+    const snapshot = await transaction.get(ref);
+    if (!snapshot.exists || snapshot.get("ownerUid") !== user.uid || snapshot.get("projectId") !== projectId) {
+      return { ok: false as const, error: "not_found" as const, status: 404 };
+    }
+    if (snapshot.get("status") !== "pending") return { ok: false as const, error: "request_not_pending" as const, status: 409 };
+    transaction.update(ref, { status: "rejected", decidedAt: FieldValue.serverTimestamp(), decidedBy: user.email, decisionReason: reason.slice(0, 500) });
+    transaction.set(budgetDoc(projectId), { pendingRequestCount: FieldValue.increment(-1) }, { merge: true });
+    return { ok: true as const };
+  });
 }
 
 export async function requestBudget(
@@ -475,6 +479,11 @@ export async function settleProjectHold(
     }
     const envelope = readEnvelope(envelopeSnap);
     const holds = [readHold(holdSnap)];
+    // Déjà incertaine : ne pas la recompter ni ajouter une seconde ligne à l'historique.
+    if (decision.kind === "uncertain" && holds[0]!.state === "billing_unknown") {
+      outcome = { ok: true };
+      return;
+    }
     const applied =
       decision.kind === "settle"
         ? settleHold(envelope, holds, holdId, decision.actualMicros)
