@@ -105,7 +105,10 @@ describe("import_media_from_url SSRF", () => {
     assert.equal(message, "private_address");
   });
 
-  it("joint le MP3 allowlisté en Production (HEAD 200, GET audio/mpeg)", async () => {
+  it("joint le MP3 allowlisté en Production (HEAD 200, GET audio/mpeg)", async (t) => {
+    // Poste sans accès au domaine : test sauté et signalé. En intégration continue, l'échec reste un échec.
+    const reachable = await new Promise<boolean>((resolve) => dnsLookup("javachrist.fr", (error) => resolve(!error)));
+    if (!reachable && !process.env.CI) return t.skip("javachrist.fr introuvable depuis ce poste");
     const request = (href: string, method: "HEAD" | "GET") =>
       new Promise<{ status: number; type: string; length: string; location: string; bytes: number }>((resolve, reject) => {
         const req = https.request(

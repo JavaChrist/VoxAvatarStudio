@@ -2,9 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, AudioLines, Check, LoaderCircle, Mic, RefreshCw } from "lucide-react";
+import { AlertTriangle, AudioLines, Captions, Check, LoaderCircle, Mic, RefreshCw } from "lucide-react";
 import { formatDate } from "@/features/projects/ProjectStatusBadge";
 import type { Script } from "@/features/projects/script";
+import { SUBTITLE_FORMATS } from "@/features/projects/subtitles";
 import { CHARACTER_LABELS, type Appearance } from "@/features/projects/appearance";
 import {
   estimateVoiceCostUsd,
@@ -244,6 +245,18 @@ export function VoicePanel({ projectId, script, initialVoice, appearance, partne
           ))}
         </ol>
       )}
+
+      <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted">
+        <span className="inline-flex items-center gap-2">
+          <Captions className="size-4 text-quiet" aria-hidden />
+          Sous-titres à joindre à la vidéo
+        </span>
+        {SUBTITLE_FORMATS.map((format) => (
+          <a key={format} href={`/api/projects/${projectId}/subtitles?format=${format}`} download className="text-ink underline underline-offset-4 hover:text-accent">
+            {format.toUpperCase()}
+          </a>
+        ))}
+      </p>
 
       <p className="text-xs text-quiet">
         {voice.model} · générée le{" "}

@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ChevronRight, Clapperboard, Folder, FolderPlus, MoreHorizontal, Plus, Search, Star } from "lucide-react";
 import { FOLDER_NAME_LIMITS, MAX_FOLDER_DEPTH, canPlaceFolder, levelsBelow, type Folder as ProjectFolder } from "@/features/projects/organization";
+import { ProjectActions } from "@/features/projects/ProjectActions";
 import { ProjectStatusBadge, formatDate } from "@/features/projects/ProjectStatusBadge";
 import { PROJECT_STATUSES, STATUS_LABELS, durationLabel, toneLabel, type ProjectStatus } from "@/features/projects/schema";
 import {
@@ -170,6 +171,7 @@ export function ProjectLibrary({ initialProjects, initialFolders }: { initialPro
   const [railOpen, setRailOpen] = useState(false);
   const [moveTarget, setMoveTarget] = useState<string>("");
   const [moving, setMoving] = useState(false);
+  const [duplicating, setDuplicating] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [drag, setDrag] = useState<{ kind: "projects"; ids: string[] } | { kind: "folder"; id: string } | null>(null);
   const [over, setOver] = useState<string | null>(null);
@@ -364,6 +366,25 @@ export function ProjectLibrary({ initialProjects, initialFolders }: { initialPro
     refresh();
   };
 
+  const duplicateProject = async (id: string) => {
+    if (duplicating) return;
+    setDuplicating(true);
+    try {
+      const response = await fetch(`/api/projects/${id}/duplicate`, { method: "POST" });
+      if (response.status === 401) return router.replace("/connexion");
+      if (!response.ok) {
+        await modal.error({ title: "Copie refusée", body: await apiError(response, "Le projet n'a pas pu être dupliqué.") });
+        return;
+      }
+      const copy = (await response.json()) as { id: string };
+      router.push(`/projets/${copy.id}`);
+    } catch {
+      await modal.error({ title: "Copie impossible", body: "La connexion au serveur a échoué. Vérifie ta connexion et réessaie." });
+    } finally {
+      setDuplicating(false);
+    }
+  };
+
   const removeProjects = async (ids: string[]) => {
     if (ids.length === 0 || deleting) return;
     const topics = ids.map((id) => projects.find((project) => project.id === id)?.topic ?? "projet");
@@ -519,6 +540,18 @@ export function ProjectLibrary({ initialProjects, initialFolders }: { initialPro
         ? `/projets/nouveau?dossier=${view.id}&nom=${encodeURIComponent(title)}`
         : "/projets/nouveau";
 
+  const projectActions = (project: ProjectCard) => (
+    <ProjectActions
+      project={project}
+      duplicating={duplicating}
+      onMove={() => askDestination([project.id])}
+      onDuplicate={() => duplicateProject(project.id)}
+      onArchive={() => applyFlags([project.id], { archived: true }, { title: "Archiver ce projet ?", body: "Il quitte les vues actives. Son dossier est conservé." })}
+      onRestore={() => applyFlags([project.id], { archived: false }, { title: "Restaurer ce projet ?", body: "Il réapparaît dans son dossier d'origine." })}
+      onDelete={() => removeProjects([project.id])}
+    />
+  );
+
   return (
     <div>
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
@@ -646,15 +679,15 @@ export function ProjectLibrary({ initialProjects, initialFolders }: { initialPro
                 <li
                 key={project.id}
                 draggable
-                className="flex items-center gap-3 px-4 py-3"
+                className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3"
                 onDragStart={() => setDrag({ kind: "projects", ids: chosen.includes(project.id) ? chosen : [project.id] })}
                 onDragEnd={endDrag}
               >
                   <input type="checkbox" aria-label={`Sélectionner ${project.topic}`} checked={chosen.includes(project.id)} onChange={() => setSelected(selectionWithin(selected, visibleIds, project.id))} />
-                  <Link href={`/projets/${project.id}`} className="min-w-0 flex-1">
-                    <p className="flex items-center gap-2 truncate text-sm font-medium">
+                  <Link href={`/projets/${project.id}`} className="min-w-0 flex-1 basis-40">
+                    <p className="flex items-center gap-2 text-sm font-medium">
                       {project.favorite ? <Star className="size-3.5 fill-accent text-accent" aria-label="Favori" /> : null}
-                      {project.topic}
+                      <span className="truncate">{project.topic}</span>
                       {project.kind === "montage" ? <span className="rounded-full border border-line px-1.5 text-[10px] font-normal text-muted">Montage</span> : null}
                     </p>
                     <p className="mt-1 truncate text-xs text-muted">{toneLabel(project.tone)} · {durationLabel(project.duration)} · {project.formats.join(", ")} · {formatDate(project.createdAt)}</p>
@@ -666,17 +699,7 @@ export function ProjectLibrary({ initialProjects, initialFolders }: { initialPro
                   <button type="button" className="grid size-8 place-items-center rounded-md text-muted hover:bg-hover hover:text-accent" aria-label={project.favorite ? "Retirer des favoris" : "Ajouter aux favoris"} onClick={() => applyFlags([project.id], { favorite: !project.favorite })}>
                     <Star className={`size-4 ${project.favorite ? "fill-accent text-accent" : ""}`} aria-hidden />
                   </button>
-                  {menu?.kind === "project" && menu.id === project.id ? (
-                    <span className="flex gap-2 text-sm">
-                      <button type="button" className="text-muted hover:text-ink" onClick={() => askDestination([project.id])}>Déplacer</button>
-                      {project.archivedAt ? (
-                        <button type="button" className="text-muted hover:text-ink" onClick={() => applyFlags([project.id], { archived: false }, { title: "Restaurer ce projet ?", body: "Il réapparaît dans son dossier d'origine." })}>Restaurer</button>
-                      ) : (
-                        <button type="button" className="text-muted hover:text-ink" onClick={() => applyFlags([project.id], { archived: true }, { title: "Archiver ce projet ?", body: "Il quitte les vues actives. Son dossier est conservé." })}>Archiver</button>
-                      )}
-                      <button type="button" className="text-danger hover:text-ink" onClick={() => removeProjects([project.id])}>Supprimer</button>
-                    </span>
-                  ) : null}
+                  {menu?.kind === "project" && menu.id === project.id ? <div className="w-full pl-7">{projectActions(project)}</div> : null}
                 </li>
               ))}
             </ul>
@@ -695,17 +718,7 @@ export function ProjectLibrary({ initialProjects, initialFolders }: { initialPro
                         <MoreHorizontal className="size-4" aria-hidden />
                       </button>
                     </div>
-                    {menu?.kind === "project" && menu.id === project.id ? (
-                      <div className="flex gap-2 px-2 pb-1 text-sm">
-                        <button type="button" className="text-muted hover:text-ink" onClick={() => askDestination([project.id])}>Déplacer</button>
-                        {project.archivedAt ? (
-                          <button type="button" className="text-muted hover:text-ink" onClick={() => applyFlags([project.id], { archived: false }, { title: "Restaurer ce projet ?", body: "Il réapparaît dans son dossier d'origine." })}>Restaurer</button>
-                        ) : (
-                          <button type="button" className="text-muted hover:text-ink" onClick={() => applyFlags([project.id], { archived: true }, { title: "Archiver ce projet ?", body: "Il quitte les vues actives. Son dossier est conservé." })}>Archiver</button>
-                        )}
-                        <button type="button" className="text-danger hover:text-ink" onClick={() => removeProjects([project.id])}>Supprimer</button>
-                      </div>
-                    ) : null}
+                    {menu?.kind === "project" && menu.id === project.id ? <div className="px-2 pb-1">{projectActions(project)}</div> : null}
                     <Link href={`/projets/${project.id}`} className="flex h-36 items-end justify-center bg-surface">
                       {picture ? (
                         <Image src={picture} alt="" width={480} height={480} className="h-auto max-h-36 w-auto max-w-full object-contain object-bottom" style={{ width: "auto", height: "auto" }} />

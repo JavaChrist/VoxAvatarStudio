@@ -114,6 +114,9 @@ function toggleOpenId(id: string) {
   for (const listener of openListeners) listener();
 }
 
+/** Même tableau à chaque appel : React compare la valeur du serveur par référence. */
+const NO_OPEN_IDS: string[] = [];
+
 function useOpenIds() {
   return useSyncExternalStore(
     (listener) => {
@@ -121,7 +124,7 @@ function useOpenIds() {
       return () => openListeners.delete(listener);
     },
     readOpenIds,
-    () => [],
+    () => NO_OPEN_IDS,
   );
 }
 

@@ -12,6 +12,7 @@ import {
   type Alignment,
   type Voice,
 } from "@/features/projects/voice";
+import { readAlignment, subtitleCues, type SubtitleCue } from "@/features/projects/subtitles";
 import { adminBucket } from "./firebase-admin";
 import { joinMp3, padMp3, readMp3 } from "./mp3";
 import { elevenLabsFetch, voiceId } from "./providers/elevenlabs";
@@ -138,6 +139,22 @@ export async function voiceUrl(voice: Voice): Promise<{ url: string; expiresAt: 
     responseType: "audio/mpeg",
   });
   return { url, expiresAt: new Date(expires).toISOString() };
+}
+
+/** Sous-titres de la voix enregistrée, lus dans son alignement. Null s'il est absent ou illisible. */
+export async function voiceSubtitles(voice: Voice): Promise<SubtitleCue[] | null> {
+  const file = adminBucket().file(voice.alignmentPath);
+  const [exists] = await file.exists();
+  if (!exists) return null;
+  const [content] = await file.download();
+  let data: unknown;
+  try {
+    data = JSON.parse(content.toString("utf8"));
+  } catch {
+    return null;
+  }
+  const alignment = readAlignment(data);
+  return alignment && subtitleCues(alignment);
 }
 
 /**

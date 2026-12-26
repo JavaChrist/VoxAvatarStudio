@@ -24,6 +24,16 @@ const nextConfig: NextConfig = {
   async headers() {
     const noCache = [{ key: "Cache-Control", value: "no-cache, no-store, must-revalidate" }];
     return [
+      {
+        source: "/:path*",
+        headers: [
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          // Aucune page du studio n'a de raison d'être affichée dans un autre site.
+          { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+          { key: "X-Frame-Options", value: "DENY" },
+        ],
+      },
       { source: "/sw.js", headers: noCache },
       { source: "/version.json", headers: noCache },
       {

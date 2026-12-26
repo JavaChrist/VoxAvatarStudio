@@ -368,6 +368,13 @@ export function setItemTrim(item: TimelineItem, start: number, end: number): Tim
   return { ...item, durationSeconds, trim: { start: startSeconds, end: endSeconds } };
 }
 
+/** Nouveau début d'extrait. S'il dépasse la fin actuelle, l'extrait se décale en gardant sa durée, dans la limite du média. */
+export function setItemTrimStart(item: TimelineItem, start: number): TimelineItem | null {
+  const from = item.trim?.start ?? 0;
+  const end = item.trim?.end ?? item.durationSeconds;
+  return setItemTrim(item, start, start < end ? end : start + (end - from));
+}
+
 export function clipTypeForItem(item: MediaLibraryItem): ClipType | "soundtrack" | "background" | "music" | null {
   if (item.unusableReason) return null;
   if (item.timelineRoles.includes("soundtrack")) return "soundtrack";

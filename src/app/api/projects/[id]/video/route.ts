@@ -166,8 +166,9 @@ export async function GET(_request: Request, { params }: Context) {
         for (const video of [...Object.values(project.avatars), ...Object.values(project.partnerAvatars)]) {
           const updated = await refreshAvatar(id, video);
           if (!updated) continue;
-          await updateAvatar(id, updated);
-          await settleAvatarSpend(id, updated);
+          // Seul l'état vraiment enregistré se paie : null veut dire que le webhook de fal a été plus rapide.
+          const saved = await updateAvatar(id, updated);
+          if (saved) await settleAvatarSpend(id, saved);
           changed = true;
         }
         // Relu : le webhook de fal a pu écrire pendant ce suivi.

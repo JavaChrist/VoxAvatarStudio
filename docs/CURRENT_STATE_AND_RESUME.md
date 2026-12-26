@@ -2,6 +2,18 @@
 
 Dernière mise à jour : 10 décembre 2026. Développement **sur `main` uniquement**. LOT MCP 01D.1 **clôturé**. LOT MCP 01D.2 : execute **activé** ; OAuth ChatGPT : case consentement execute (pas d’élargissement auto). Inès **non lancée**. Aucun 01E. Retour arrière OAuth execute : `e02ada5`.
 
+## Améliorations du 26 décembre 2026 (en attente de validation Christian)
+
+Branche `claude/project-thread-budzqw`, pull request en brouillon. Rien n'est en Production. Retour arrière : `9392983`.
+
+- **Budget** : un verrou laissé par une opération terminée, disparue ou oubliée ne bloque plus le projet. Délai avant reprise : 15 min, 3 h pour une vidéo avatar. Une réserve oubliée devient `billing_unknown`, elle n'est jamais rendue d'office. Un clip donné pour perdu puis livré est imputé à son coût réel. Une demande de budget ne se décide qu'une fois.
+- **Sous-titres** : `GET /api/projects/[id]/subtitles?format=srt|vtt`, tirés de l'alignement de la voix, sans appel fournisseur.
+- **Dupliquer** : `POST /api/projects/[id]/duplicate` copie le script et les réglages, sans média, budget ni tokens déjà payés. Les montages sont refusés.
+- **Interface** : en-tête et liste utilisables à 390 px, pages d'erreur et introuvable, alerte avant de quitter un script non enregistré.
+- **Studio, 1. Importer** : la catégorie Avatars affiche une carte par projet (vignette, titre, personnage, durée, date) et un bouton par format, 8 projets à la fois, archivés repliés. La recherche ignore les accents.
+- **Studio, 3. Propriétés** : position, durée, extrait, X/Y et rognage se tapent librement (`NumberField`). La valeur s'applique à Entrée, Tab ou au clic ailleurs. Un début d'extrait placé après la fin décale l'extrait.
+- **Contrôles** : `.github/workflows/check.yml` à chaque pull request et sur `main`. `npm test` trouve seul les fichiers `src/**/*.test.ts`. En-têtes `nosniff`, `Referrer-Policy` et interdiction d'affichage en cadre sur tout le site.
+
 ## Décisions retenues (LOT 00, validées par Léo, en attente de Christian)
 
 - Collection Firestore `folders` : `ownerUid`, `name`, `parentId`, `createdAt`, `updatedAt`.

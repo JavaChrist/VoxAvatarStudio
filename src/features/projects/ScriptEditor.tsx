@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, Check, FilePen, FileText, Gauge, LoaderCircle, Plus, RefreshCw, Save, Sparkles, Trash2 } from "lucide-react";
 import {
@@ -141,6 +141,14 @@ export function ScriptEditor({
   }, [draft]);
 
   const dirty = Boolean(draft && (!saved || !sameAsSaved(draft, saved)));
+
+  // Fermer l'onglet ou recharger ferait perdre le brouillon : le navigateur demande d'abord.
+  useEffect(() => {
+    if (!dirty) return;
+    const onLeave = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", onLeave);
+    return () => window.removeEventListener("beforeunload", onLeave);
+  }, [dirty]);
 
   const clearError = (field: string) =>
     setErrors((current) => {

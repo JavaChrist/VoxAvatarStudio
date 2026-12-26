@@ -1,5 +1,5 @@
 import "server-only";
-import { FieldPath, FieldValue } from "firebase-admin/firestore";
+import { FieldPath, FieldValue, Timestamp } from "firebase-admin/firestore";
 import { avatarCostUsd } from "@/features/projects/pricing";
 import type { AvatarVideo } from "@/features/projects/video";
 import { usdToMicros } from "@/features/budget/money";
@@ -15,12 +15,59 @@ import {
   type PaidPorts,
 } from "@/features/budget/paid-flow";
 import type { UsdMicros } from "@/features/budget/money";
-import type { Envelope } from "@/features/budget/types";
+import { lockVerdict } from "@/features/budget/spend-lock";
+import type { Envelope, HoldState } from "@/features/budget/types";
 
 const budgetDoc = (projectId: string) => adminDb().collection("projectBudgets").doc(projectId);
 
 /** Chemin de l'entrée d'une opération dans la carte des verrous : le nom contient `:` et `#`, d'où FieldPath. */
 const spendLockField = (operation: string) => new FieldPath("spendLocks", operation);
+
+type ClaimOutcome = { kind: "claimed" } | { kind: "held" } | { kind: "expired"; holdId: string };
+
+/**
+ * Prend le verrou d'une opération. Un verrou n'est respecté que si sa réservation est encore ouverte et récente :
+ * une fonction coupée en route, ou un ancien verrou jamais effacé, bloquerait sinon l'opération pour toujours.
+ */
+async function tryClaimLock(uid: string, projectId: string, operation: string, holdId: string, replay: boolean): Promise<ClaimOutcome> {
+  const ref = budgetDoc(projectId);
+  return adminDb().runTransaction(async (transaction): Promise<ClaimOutcome> => {
+    const snap = await transaction.get(ref);
+    if (snap.exists && snap.get("ownerUid") !== uid) return { kind: "held" };
+    const current = (snap.get("spendLocks") as Record<string, string> | undefined)?.[operation];
+    if (current && current !== holdId && !replay) {
+      const hold = await transaction.get(ref.collection("holds").doc(current));
+      const updatedAt: unknown = hold.get("updatedAt");
+      const verdict = lockVerdict(
+        operation,
+        hold.exists
+          ? { state: hold.get("state") as HoldState, updatedAtMs: updatedAt instanceof Timestamp ? updatedAt.toMillis() : 0 }
+          : null,
+      );
+      if (verdict === "held") return { kind: "held" };
+      if (verdict === "expired") return { kind: "expired", holdId: current };
+      console.warn("[spend] stale lock taken over", { operation });
+    }
+    transaction.set(
+      ref,
+      { ownerUid: uid, projectId, spendLocks: { [operation]: holdId }, updatedAt: FieldValue.serverTimestamp() },
+      { merge: true },
+    );
+    return { kind: "claimed" };
+  });
+}
+
+/** Retire le verrou d'une réservation, sans toucher à celui qu'une autre aurait pris depuis. */
+async function dropLock(projectId: string, holdId: string) {
+  const ref = budgetDoc(projectId);
+  await adminDb().runTransaction(async (transaction) => {
+    const locks = ((await transaction.get(ref)).get("spendLocks") as Record<string, string> | undefined) ?? {};
+    const operation = Object.keys(locks).find((key) => locks[key] === holdId);
+    if (!operation) return;
+    // Un `set` fusionné garderait la clé : seul FieldValue.delete() retire vraiment une entrée de la carte.
+    transaction.update(ref, spendLockField(operation), FieldValue.delete(), "updatedAt", FieldValue.serverTimestamp());
+  });
+}
 
 function firestorePorts(uid: string, projectId: string, actor: BudgetActor): PaidPorts {
   return {
@@ -31,34 +78,16 @@ function firestorePorts(uid: string, projectId: string, actor: BudgetActor): Pai
       return settleProjectHold(uid, projectId, holdId, decision, actor, reason);
     },
     async claimLock(operation, holdId, replay) {
-      const ref = budgetDoc(projectId);
-      let outcome: { ok: true } | { ok: false; error: "in_progress" } = { ok: true };
-      await adminDb().runTransaction(async (transaction) => {
-        const snap = await transaction.get(ref);
-        if (snap.exists && snap.get("ownerUid") !== uid) {
-          outcome = { ok: false, error: "in_progress" };
-          return;
-        }
-        const locks = { ...((snap.get("spendLocks") as Record<string, string> | undefined) ?? {}) };
-        const current = locks[operation];
-        if (current && current !== holdId && !replay) {
-          outcome = { ok: false, error: "in_progress" };
-          return;
-        }
-        locks[operation] = holdId;
-        transaction.set(ref, { ownerUid: uid, projectId, spendLocks: locks, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-      });
-      return outcome;
+      let outcome = await tryClaimLock(uid, projectId, operation, holdId, replay);
+      if (outcome.kind === "expired") {
+        // Personne ne sait si l'appel coupé a été facturé : sa réserve devient incertaine, elle n'est jamais rendue d'office.
+        await settleProjectHold(uid, projectId, outcome.holdId, { kind: "uncertain" }, actor, "lock_expired");
+        outcome = await tryClaimLock(uid, projectId, operation, holdId, replay);
+      }
+      return outcome.kind === "claimed" ? { ok: true } : { ok: false, error: "in_progress" };
     },
-    async releaseLock(operation, holdId) {
-      const ref = budgetDoc(projectId);
-      await adminDb().runTransaction(async (transaction) => {
-        const snap = await transaction.get(ref);
-        const locks = (snap.get("spendLocks") as Record<string, string> | undefined) ?? {};
-        if (locks[operation] !== holdId) return;
-        // Un `set` fusionné garderait la clé : seul FieldValue.delete() retire vraiment une entrée de la carte.
-        transaction.update(ref, spendLockField(operation), FieldValue.delete(), "updatedAt", FieldValue.serverTimestamp());
-      });
+    async releaseLock(_operation, holdId) {
+      await dropLock(projectId, holdId);
     },
   };
 }
@@ -113,19 +142,14 @@ export async function settleStudioHold(
   actor: BudgetActor,
   reason: string,
 ) {
-  const result = await settleProjectHold(uid, projectId, holdId, decision, actor, reason);
-  if (!result.ok && (result.error === "hold_closed" || (decision.kind === "uncertain" && result.error === "billing_unknown"))) {
-    return { ok: true as const };
+  let result: { ok: true } | { ok: false; error: string } = await settleProjectHold(uid, projectId, holdId, decision, actor, reason);
+  // Clip donné pour perdu puis livré par fal : son coût est maintenant connu, il remplace la réserve incertaine.
+  if (!result.ok && result.error === "billing_unknown" && decision.kind === "settle") {
+    result = await settleProjectHold(uid, projectId, holdId, { kind: "impute", actualMicros: decision.actualMicros }, actor, reason);
   }
-  if (result.ok) {
-    const ref = budgetDoc(projectId);
-    const snap = await ref.get();
-    const locks = { ...((snap.get("spendLocks") as Record<string, string> | undefined) ?? {}) };
-    const operation = Object.entries(locks).find(([, id]) => id === holdId)?.[0];
-    if (operation) {
-      await ref.update(spendLockField(operation), FieldValue.delete(), "updatedAt", FieldValue.serverTimestamp());
-    }
-  }
+  // Réservation déjà close par un autre suivi : rien à imputer deux fois, mais le verrou doit partir quand même.
+  if (!result.ok && result.error === "hold_closed") result = { ok: true };
+  if (result.ok) await dropLock(projectId, holdId);
   return result;
 }
 

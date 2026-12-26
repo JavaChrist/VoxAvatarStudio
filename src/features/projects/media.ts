@@ -8,7 +8,7 @@ import { isRenderFilePath, renderContentType } from "./backdrop.ts";
 import type { ProjectRender } from "./render.ts";
 import { VIDEO_FORMATS, type Project } from "./schema.ts";
 import { type ClipType, type MediaRef, readMediaRef } from "./timeline.ts";
-import { CHARACTER_LABELS, appearanceCharacter } from "./appearance.ts";
+import { CHARACTER_LABELS, DEFAULT_APPEARANCE, appearanceCharacter, outfitPose } from "./appearance.ts";
 import { isVoiceStale } from "./voice.ts";
 
 export const MEDIA_LIBRARY_LIMIT = 200;
@@ -66,6 +66,10 @@ export interface MediaLibraryItem {
   /** Nom du projet source, pour les dossiers de la bibliothèque Montage. */
   sourceProjectTopic?: string;
   archived?: boolean;
+  /** Vidéo d'avatar : personnage filmé, vignette publique de sa tenue et date de génération, pour la reconnaître sans la lire. */
+  character?: string;
+  thumbnail?: string;
+  createdAt?: string;
   voiceStale?: boolean;
   durationSeconds?: number | null;
   media?: MediaRef;
@@ -290,10 +294,12 @@ function projectItems(project: Project): MediaLibraryItem[] {
     const avatar = project.avatars[format];
     if (!avatar || avatar.state !== "done" || !avatar.storagePath) continue;
     const ref = declaredRef(project.id, avatar.storagePath);
+    const character = CHARACTER_LABELS[appearanceCharacter({ outfit: avatar.outfit ?? "" })];
+    const thumbnail = outfitPose({ outfit: avatar.outfit ?? DEFAULT_APPEARANCE.outfit, pose: avatar.pose ?? DEFAULT_APPEARANCE.pose })?.thumbnail;
     items.push({
       id: `avatar:${project.id}:${format}`,
       category: "avatar",
-      label: `${CHARACTER_LABELS[appearanceCharacter({ outfit: avatar.outfit ?? "" })]} ${format} · ${topic}`,
+      label: `${character} ${format} · ${topic}`,
       clipTypes: ref.media ? ["video"] : [],
       presence: "declared",
       referenceStability: "replaceable",
@@ -303,7 +309,10 @@ function projectItems(project: Project): MediaLibraryItem[] {
       sourceProjectTopic: topic,
       archived,
       durationSeconds: avatar.durationSeconds,
+      character,
+      createdAt: avatar.completedAt ?? avatar.submittedAt,
       bakedCaptions: true,
+      ...(thumbnail ? { thumbnail } : {}),
       ...ref,
     });
   }
