@@ -11,6 +11,7 @@ Branche `claude/project-thread-budzqw`, pull request en brouillon. Rien n'est en
 - **Dupliquer** : `POST /api/projects/[id]/duplicate` copie le script et les réglages, sans média, budget ni tokens déjà payés. Les montages sont refusés.
 - **Interface** : en-tête et liste utilisables à 390 px, pages d'erreur et introuvable, alerte avant de quitter un script non enregistré.
 - **Studio, 1. Importer** : la catégorie Avatars affiche une carte par projet (vignette, titre, personnage, durée, date) et un bouton par format, 8 projets à la fois, archivés repliés. La recherche ignore les accents.
+- **Studio, 3. Propriétés** : position, durée, extrait, X/Y et rognage se tapent librement (`NumberField`). La valeur s'applique à Entrée, Tab ou au clic ailleurs. Un début d'extrait placé après la fin décale l'extrait.
 - **Contrôles** : `.github/workflows/check.yml` à chaque pull request et sur `main`. `npm test` trouve seul les fichiers `src/**/*.test.ts`. En-têtes `nosniff`, `Referrer-Policy` et interdiction d'affichage en cadre sur tout le site.
 
 ## Décisions retenues (LOT 00, validées par Léo, en attente de Christian)

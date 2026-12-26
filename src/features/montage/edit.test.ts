@@ -42,6 +42,7 @@ import {
   removeItem,
   setItemDuration,
   setItemTrim,
+  setItemTrimStart,
   soundtrackOf,
   splitItem,
   titleItem,
@@ -132,6 +133,10 @@ describe("éléments v2", () => {
     assert.ok(split);
     assert.equal(split.length, 2);
     assert.equal(totalSeconds(split), 4);
+    const source = { ...first, durationSeconds: 5, trim: { start: 0, end: 5 }, sourceSeconds: 14 };
+    assert.deepEqual(setItemTrimStart(source, 2)?.trim, { start: 2, end: 5 });
+    assert.deepEqual(setItemTrimStart(source, 7)?.trim, { start: 7, end: 12 });
+    assert.equal(setItemTrimStart(source, 20), null);
     const trimmed = setItemTrim(first, 1, 3);
     assert.ok(trimmed);
     assert.equal(trimmed.media?.storagePath, first.media.storagePath);

@@ -13,9 +13,10 @@ import {
   type TitlePosition,
 } from "@/features/projects/timeline";
 import { CLIP_CROP_MAX, CLIP_SCALE_MAX, CLIP_SCALE_MIN, DEFAULT_CLIP_LAYOUT } from "@/features/projects/clip-layout";
-import { setItemDuration, setItemTrim, snapStart, type MontageDraft } from "@/features/montage/edit";
+import { setItemDuration, setItemTrim, setItemTrimStart, snapStart, type MontageDraft } from "@/features/montage/edit";
 import { mediaTitle } from "@/features/montage/library-groups";
-import { clock, displaySeconds } from "@/features/montage/time";
+import { NumberField } from "@/features/montage/NumberField";
+import { clock, displaySeconds, parsePercent, parseSeconds } from "@/features/montage/time";
 import { buttonSecondary } from "@/ui/buttons";
 import { inputClass } from "@/ui/fields";
 import { Select } from "@/ui/Select";
@@ -91,7 +92,7 @@ export function MontageInspector({
       <div className="p-3">
         <p className="text-[11px] font-medium tracking-wide text-muted uppercase">Sélection</p>
         {selected ? (
-          <ItemFields item={selected} name={name ?? "Élément"} waveformUrl={waveformUrl} onItem={onItem} onLiveItem={onLiveItem} onLiveEnd={onLiveEnd} onRemove={onRemove} />
+          <ItemFields key={selected.id} item={selected} name={name ?? "Élément"} waveformUrl={waveformUrl} onItem={onItem} onLiveItem={onLiveItem} onLiveEnd={onLiveEnd} onRemove={onRemove} />
         ) : (
           <p className="mt-2 text-xs text-muted">Sélectionne un bloc, ou dépose un média sur une piste.</p>
         )}
@@ -115,31 +116,8 @@ function itemDisplayName(item: TimelineItem, items: MediaLibraryItem[]): string 
   return "Vidéo";
 }
 
-function SecondsField({
-  label,
-  value,
-  onCommit,
-}: {
-  label: string;
-  value: number;
-  onCommit: (seconds: number) => void;
-}) {
-  return (
-    <label className="text-[11px] text-muted">
-      {label}
-      <input
-        type="text"
-        inputMode="decimal"
-        value={displaySeconds(value)}
-        className={`${inputClass} mt-1`}
-        onChange={(event) => {
-          const next = Number(event.target.value.replace(",", "."));
-          if (!Number.isFinite(next)) return;
-          onCommit(next);
-        }}
-      />
-    </label>
-  );
+function SecondsField({ label, value, onCommit }: { label: string; value: number; onCommit: (seconds: number) => string | void }) {
+  return <NumberField label={label} value={value} step={0.1} format={displaySeconds} parse={parseSeconds} onCommit={onCommit} />;
 }
 
 function TitleFields({ item, onItem }: { item: TimelineItem; onItem: (item: TimelineItem) => void }) {
@@ -240,19 +218,7 @@ function TitleFields({ item, onItem }: { item: TimelineItem; onItem: (item: Time
 }
 
 function PercentField({ label, value, onCommit }: { label: string; value: number; onCommit: (value: number) => void }) {
-  return (
-    <label className="text-[11px] text-muted">
-      {label}
-      <input
-        type="number"
-        min={0}
-        max={100}
-        value={value}
-        className={`${inputClass} mt-1`}
-        onChange={(event) => onCommit(Math.max(0, Math.min(100, Math.round(Number(event.target.value) || 0))))}
-      />
-    </label>
-  );
+  return <NumberField label={label} value={value} step={1} format={String} parse={parsePercent} onCommit={onCommit} />;
 }
 
 function LayoutFields({
@@ -329,7 +295,8 @@ function ItemFields({
         value={item.durationSeconds}
         onCommit={(durationSeconds) => {
           const next = setItemDuration(item, durationSeconds);
-          if (next) onItem(next);
+          if (!next) return "Durée impossible pour ce média.";
+          onItem(next);
         }}
       />
       {item.type === "video" || item.type === "audio" || item.type === "music" ? (
@@ -338,9 +305,9 @@ function ItemFields({
             label="Début de l'extrait"
             value={item.trim?.start ?? 0}
             onCommit={(start) => {
-              const end = (item.trim?.end ?? item.durationSeconds);
-              const next = setItemTrim(item, start, end);
-              if (next) onItem(next);
+              const next = setItemTrimStart(item, start);
+              if (!next) return "Début au-delà de la fin du média.";
+              onItem(next);
             }}
           />
           <SecondsField
@@ -349,7 +316,8 @@ function ItemFields({
             onCommit={(end) => {
               const start = item.trim?.start ?? 0;
               const next = setItemTrim(item, start, end);
-              if (next) onItem(next);
+              if (!next) return "La fin doit être après le début.";
+              onItem(next);
             }}
           />
         </div>
