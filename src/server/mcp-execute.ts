@@ -11,7 +11,7 @@ import { VIDEO_FORMATS, type VideoFormat } from "@/features/projects/schema";
 import { isCompositionFormat, usesClassicShort } from "@/features/projects/timeline";
 import { estimateAvatarCostUsd, estimateInsertCostUsd, estimateExportCostUsd, exportIsMetered, conservativeScriptHoldUsd, estimateScriptCostUsd } from "@/features/projects/pricing";
 import { usdToMicros } from "@/features/budget/money";
-import { estimateVoiceCostUsd, isVoiceStale, voiceCharacter, voiceText } from "@/features/projects/voice";
+import { estimateVoiceCostUsd, isVoiceStale, voiceBilledCharacters, voiceCharacter } from "@/features/projects/voice";
 import { cleanImageDescription, parseSceneIndex } from "@/features/projects/inserts";
 import { readAnimationPrompt } from "@/features/projects/animation";
 import { hasEnv, isVoiceConfigured } from "./env";
@@ -253,7 +253,8 @@ export async function toolGenerateVoice(input: { projectId: string; clientOperat
     if (isScriptBusy(input.projectId)) return json({ error: "in_progress" }, true);
     if (isVideoBusy(input.projectId) || hasActiveProjectAvatar(project)) return json({ error: "video_in_progress" }, true);
     if (isRenderBusy(input.projectId) || hasActiveRenderList(project.renderLibrary)) return json({ error: "render_in_progress" }, true);
-    const characters = voiceText(project.script).length;
+    // Réserver ce qui sera facturé : une scène dite à deux voix compte deux fois, comme à la régularisation.
+    const characters = voiceBilledCharacters(project.script, project.partner);
     const estimateMicros = usdToMicros(estimateVoiceCostUsd(characters));
     if (estimateMicros == null || estimateMicros <= 0) return json({ error: "invalid_amount" }, true);
     try {

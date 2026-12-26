@@ -4,6 +4,7 @@ import {
   DEFAULT_SEQUENCE_ATTEMPTS,
   estimateOperation,
   estimateProject,
+  forecastVoiceCharacters,
   productionOperationsFromProject,
 } from "./estimates.ts";
 import { applyBps, DEFAULT_FORECAST_MARGIN_BPS, usdToMicros } from "./money.ts";
@@ -14,6 +15,10 @@ import {
   estimateMontageCostUsd,
   estimateVoiceCostUsd,
 } from "../projects/pricing.ts";
+import { toScene, totals } from "../projects/script.ts";
+import type { Appearance } from "../projects/appearance.ts";
+
+const INES: Appearance = { outfit: "tailleur-noir-et-orange", pose: "standing" };
 
 describe("prévisionnel sans fournisseur", () => {
   it("réutilise les fonctions Studio pour Kling et la voix", () => {
@@ -84,6 +89,16 @@ describe("prévisionnel sans fournisseur", () => {
     assert.equal(forecast.knownMicros, one * 2);
     assert.equal(forecast.recommendedMicros, applyBps(one * 2, DEFAULT_FORECAST_MARGIN_BPS));
     assert.notEqual(forecast.recommendedMicros, applyBps(one, 1000));
+  });
+
+  it("prévoit deux synthèses pour une scène dite à deux voix", () => {
+    const scenes = [toScene("Bonjour", "une image"), toScene("Joyeuses fetes", "une image", undefined, "both")];
+    const script = { title: "Essai", scenes, ...totals(scenes), targetSeconds: 30, model: "test", generatedAt: "2026-12-25T10:00:00.000Z" };
+    const solo = forecastVoiceCharacters({ duration: "15-30", formats: ["9:16"], script });
+    const duo = forecastVoiceCharacters({ duration: "15-30", formats: ["9:16"], script, partner: INES });
+    // La scène à deux voix est synthétisée une fois par personnage : son texte compte deux fois.
+    assert.equal(solo.characters, 23);
+    assert.equal(duo.characters, 23 + 14);
   });
 
   it("met à 0 un média réutilisé et bâtit un prévisionnel depuis la durée, avant génération", () => {

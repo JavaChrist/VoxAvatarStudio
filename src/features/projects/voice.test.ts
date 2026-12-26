@@ -8,11 +8,13 @@ import {
   isVoiceTextStale,
   joinSceneVoices,
   textHash,
+  voiceBilledCharacters,
   voiceCast,
   voiceSceneCharacter,
   voiceSceneCharacters,
   voiceSceneUnisonCharacter,
   voiceSignature,
+  voiceText,
   voiceUnisonCast,
   type Alignment,
   type Voice,
@@ -79,6 +81,14 @@ describe("scène dite à deux voix", () => {
     assert.deepEqual(voiceUnisonCast(ensemble, INES), [null, "ines"]);
     // Sans second personnage choisi, personne ne double la réplique.
     assert.deepEqual(voiceUnisonCast(ensemble, null), [null, null]);
+  });
+
+  it("facture deux fois le texte dit à deux voix", () => {
+    // Le texte lu une fois (7 + 2 séparateurs + 14), plus la seconde synthèse de la scène à deux voix.
+    assert.equal(voiceText(ensemble).length, 23);
+    assert.equal(voiceBilledCharacters(ensemble, INES), 23 + 14);
+    // La réserve se calcule là-dessus : sans second personnage, rien n'est doublé.
+    assert.equal(voiceBilledCharacters(ensemble, null), 23);
   });
 
   it("périme une voix où la scène n'était pas dite à deux", () => {

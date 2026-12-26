@@ -7,7 +7,7 @@ import { isRenderBusy, isScriptBusy, isVideoBusy, withVoiceLock } from "@/server
 import { getSessionUser } from "@/server/session";
 import { VOICE_ERROR_STATUS, VoiceGenerationError, generateVoice, voiceUrl } from "@/server/voice";
 import { runStudioPaid, SpendBusyError, spendErrorResponse } from "@/server/spend";
-import { estimateVoiceCostUsd, voiceCharacter, voiceText } from "@/features/projects/voice";
+import { estimateVoiceCostUsd, voiceBilledCharacters, voiceCharacter } from "@/features/projects/voice";
 import { appearanceCharacter } from "@/features/projects/appearance";
 import { hasPartnerLines } from "@/features/projects/script";
 import { usdToMicros } from "@/features/budget/money";
@@ -48,7 +48,8 @@ export async function POST(_request: Request, { params }: Context) {
     return Response.json({ error: "render_in_progress" }, { status: 409 });
   }
 
-  const characters = voiceText(project.script).length;
+  // Réserver ce qui sera facturé : une scène dite à deux voix compte deux fois, comme à la régularisation.
+  const characters = voiceBilledCharacters(project.script, project.partner);
   const estimateMicros = usdToMicros(estimateVoiceCostUsd(characters));
   if (estimateMicros == null || estimateMicros <= 0) {
     return Response.json({ error: "invalid_amount" }, { status: 400 });

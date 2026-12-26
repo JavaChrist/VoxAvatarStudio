@@ -14,10 +14,11 @@ import {
   SCRIPT_HOLD_INPUT_TOKENS,
   SCRIPT_HOLD_OUTPUT_TOKENS,
 } from "../projects/pricing.ts";
+import type { Appearance } from "../projects/appearance.ts";
 import { WORDS_PER_SECOND, type DurationPreset, type VideoFormat } from "../projects/schema.ts";
 import { targetSecondsOfDuration } from "../projects/script-prompt.ts";
 import type { Script } from "../projects/script.ts";
-import type { Voice } from "../projects/voice.ts";
+import { voiceBilledCharacters, type Voice } from "../projects/voice.ts";
 
 export const BUDGET_OPERATIONS = [
   "generate_avatar_video",
@@ -322,6 +323,7 @@ export type ProductionForecastProject = {
   formats: VideoFormat[];
   kind?: "montage" | null;
   script?: Pick<Script, "model" | "estimatedSeconds" | "scenes" | "usage"> | null;
+  partner?: Appearance | null;
   voice?: Pick<Voice, "characters" | "durationSeconds"> | null;
   inserts?: Record<string, { source?: string }>;
 };
@@ -331,8 +333,11 @@ export function forecastVoiceCharacters(project: ProductionForecastProject): { c
     return { characters: project.voice.characters, source: "voice.characters (projet)" };
   }
   if (project.script) {
-    const spoken = project.script.scenes.map((scene) => scene.spokenText).join("\n\n");
-    return { characters: spoken.length, source: "longueur du texte parlé du script" };
+    // Une scène dite à deux voix est synthétisée deux fois : la prévision compte comme la facture.
+    return {
+      characters: voiceBilledCharacters(project.script, project.partner ?? null),
+      source: "longueur du texte parlé du script",
+    };
   }
   const seconds = targetSecondsOfDuration(project.duration);
   const words = Math.round(seconds * WORDS_PER_SECOND);

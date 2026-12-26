@@ -47,7 +47,7 @@ export { VOICE_PRICE_PER_1K_USD, estimateVoiceCostUsd } from "./pricing.ts";
 export const SCENE_SEPARATOR = "\n\n";
 
 /** Texte lu par la voix : le texte parlé des scènes, dans l'ordre. */
-export const voiceText = (script: Script) => script.scenes.map((scene) => scene.spokenText).join(SCENE_SEPARATOR);
+export const voiceText = (script: Pick<Script, "scenes">) => script.scenes.map((scene) => scene.spokenText).join(SCENE_SEPARATOR);
 
 /**
  * Personnages attendus scène par scène : le second quand la scène lui donne la parole, sinon le principal.
@@ -63,7 +63,7 @@ export function voiceCast(script: Script, appearance: Appearance | null, partner
  * Caractères facturés par ElevenLabs : le texte lu, plus une seconde fois celui des scènes dites à deux voix,
  * synthétisées une fois par personnage. Sans second personnage, personne ne parle à deux voix : c'est le texte lu.
  */
-export const voiceBilledCharacters = (script: Script, partner: Appearance | null = null) =>
+export const voiceBilledCharacters = (script: Pick<Script, "scenes">, partner: Appearance | null = null) =>
   voiceText(script).length +
   voiceUnisonCast(script, partner).reduce(
     (total, character, index) => total + (character ? script.scenes[index]!.spokenText.length : 0),
@@ -71,7 +71,7 @@ export const voiceBilledCharacters = (script: Script, partner: Appearance | null
   );
 
 /** Second personnage attendu scène par scène, seulement sur les scènes dites à deux voix. */
-export function voiceUnisonCast(script: Script, partner: Appearance | null = null): (CharacterId | null)[] {
+export function voiceUnisonCast(script: Pick<Script, "scenes">, partner: Appearance | null = null): (CharacterId | null)[] {
   const second = partner ? appearanceCharacter(partner) : null;
   return script.scenes.map((scene) => (second && isUnison(scene) ? second : null));
 }
