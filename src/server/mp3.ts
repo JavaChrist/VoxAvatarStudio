@@ -102,12 +102,38 @@ export function readMp3(buffer: Buffer): Mp3Part {
   return { audio: Buffer.concat(pieces), frames, seconds: samples / sampleRate };
 }
 
+/** Met bout à bout des parties déjà lues. */
+export const joinMp3 = (parts: readonly Mp3Part[]): Mp3Part => ({
+  audio: Buffer.concat(parts.map((part) => part.audio)),
+  frames: parts.reduce((total, part) => total + part.frames, 0),
+  seconds: parts.reduce((total, part) => total + part.seconds, 0),
+});
+
 /** Met bout à bout plusieurs MP3 et renvoie chaque partie avec sa durée exacte. */
 export function concatMp3(buffers: Buffer[]): { audio: Buffer; parts: Mp3Part[]; seconds: number } {
   const parts = buffers.map(readMp3);
-  return {
-    audio: Buffer.concat(parts.map((part) => part.audio)),
-    parts,
-    seconds: parts.reduce((total, part) => total + part.seconds, 0),
-  };
+  return { ...joinMp3(parts), parts };
 }
+
+/**
+ * Trames muettes au format de ce MP3 : l'en-tête de sa première trame recopié, bit de protection forcé
+ * (donc pas de CRC derrière l'en-tête), et tout le reste à zéro, ce que le décodeur rend en silence.
+ * Arrondi à la trame supérieure : une trame vaut 1152 échantillons, soit 26 ms en 44,1 kHz.
+ */
+export function silenceMp3(part: Mp3Part, seconds: number): Mp3Part {
+  const header = frameHeader(part.audio, 0);
+  if (!header) throw new Mp3Error("MP3 sans trame audio");
+  const frameSeconds = header.samples / header.sampleRate;
+  // Marge d'un millionième de trame : une durée déjà juste ne gagne pas une trame de plus.
+  const frames = seconds > 0 ? Math.ceil(seconds / frameSeconds - 1e-6) : 0;
+  const frame = Buffer.alloc(header.length);
+  part.audio.copy(frame, 0, 0, 4);
+  frame[1] = frame[1]! | 0x01;
+  const audio = Buffer.alloc(header.length * frames);
+  for (let index = 0; index < frames; index += 1) frame.copy(audio, index * header.length);
+  return { audio, frames, seconds: frames * frameSeconds };
+}
+
+/** Complète un MP3 par du silence jusqu'à cette durée ; renvoyé tel quel s'il l'atteint déjà. */
+export const padMp3 = (part: Mp3Part, seconds: number): Mp3Part =>
+  seconds > part.seconds ? joinMp3([part, silenceMp3(part, seconds - part.seconds)]) : part;

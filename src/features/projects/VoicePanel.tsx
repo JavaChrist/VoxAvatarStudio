@@ -13,7 +13,7 @@ import {
   voiceCast,
   voiceCharacter,
   voiceSceneCharacter,
-  voiceText,
+  voiceBilledCharacters,
   type Voice,
 } from "@/features/projects/voice";
 import { buttonPrimary, buttonSecondary } from "@/ui/buttons";
@@ -101,7 +101,7 @@ export function VoicePanel({ projectId, script, initialVoice, appearance, partne
 
   const generate = async () => {
     if (!script) return;
-    const characters = voiceText(script).length;
+    const characters = voiceBilledCharacters(script, partner);
     const stale = voice ? isVoiceStale(voice, script, appearance, partner) : false;
     const ok = await modal.confirm({
       title: voice ? "Régénérer la voix ?" : "Générer la voix ?",
@@ -152,7 +152,7 @@ export function VoicePanel({ projectId, script, initialVoice, appearance, partne
   }
 
   const stale = voice ? isVoiceStale(voice, script, appearance, partner) : false;
-  const characters = voiceText(script).length;
+  const characters = voiceBilledCharacters(script, partner);
   const buttonIcon = busy ? <LoaderCircle className="size-4 animate-spin" aria-hidden /> : voice ? <RefreshCw className="size-4" aria-hidden /> : <Mic className="size-4" aria-hidden />;
   const buttonLabel = busy ? "Génération en cours…" : voice ? "Régénérer la voix" : "Générer la voix";
 

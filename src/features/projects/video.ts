@@ -4,7 +4,7 @@ import { avatarJustFinished } from "./avatar-refresh.ts";
 import { sameAnimationPrompt } from "./animation.ts";
 import { DEFAULT_APPEARANCE, sameAppearance, type Appearance, type Framing, type Pose } from "./appearance.ts";
 import type { VideoFormat } from "./schema";
-import type { Speaker } from "./script";
+import { speakersOf, type SceneSpeaker, type Speaker } from "./script.ts";
 import type { Voice } from "./voice";
 import { estimateAvatarSeconds } from "./pricing.ts";
 
@@ -72,6 +72,11 @@ export interface AvatarVideo {
   scene?: number;
   /** Qui parle dans ce clip. Absent : le personnage principal, comme avant le duo. */
   speaker?: Speaker;
+  /**
+   * Clip du second personnage sur une réplique dite par les deux à la fois : son MP4 prend le suffixe `-duo`,
+   * la scène en ayant deux. Absent : la réplique n'a qu'un locuteur.
+   */
+  unison?: boolean;
   /** Présente seulement entre l'annonce de fal et la fin de la copie. */
   falOutput?: FalOutput;
   /** Hold 01D.2. Absent sur les vidéos d'avant le raccord. */
@@ -91,8 +96,14 @@ export const sceneNumber = (scene: number) => String(scene + 1).padStart(2, "0")
 export const avatarKey = (format: VideoFormat, scene?: number | null) =>
   scene == null ? format : `${format}#${sceneNumber(scene)}`;
 
-/** Clé d'un clip déjà enregistré. */
+/** Clé d'un clip déjà enregistré : son emplacement dans la carte de son personnage. */
 export const videoKey = (video: AvatarVideo) => avatarKey(video.format, video.scene);
+
+/**
+ * Clé de lecture d'un clip : les deux cartes se partagent la même clé, mais une réplique dite à deux voix a un clip
+ * dans chacune. Le clip du second personnage prend donc le suffixe -duo, comme son MP4.
+ */
+export const videoPlaybackKey = (video: AvatarVideo) => `${videoKey(video)}${video.unison === true ? "-duo" : ""}`;
 
 /**
  * Relit une clé reçue d'ailleurs (le webhook fal). Renvoie null si elle n'a pas la forme attendue ; le format
@@ -153,23 +164,25 @@ export interface DuoClip {
 /**
  * Clips à monter pour un duo, une réplique après l'autre, ou null s'il en manque un.
  * `speakers` donne le locuteur de chaque scène (sceneSpeaker du script) ; la voix donne le minutage.
+ * Une réplique dite à deux voix donne deux clips sur la même place : une bouche par personnage.
  * La fraîcheur n'est pas vérifiée ici : isDuoStale s'en charge, apparence par apparence.
  */
 export function duoClips(
   avatars: AvatarVideos,
   partnerAvatars: AvatarVideos,
   format: VideoFormat,
-  speakers: readonly Speaker[],
+  speakers: readonly SceneSpeaker[],
   voice: Voice | null,
 ): DuoClip[] | null {
   if (!voice || voice.scenes.length === 0) return null;
   const clips: DuoClip[] = [];
   for (const [scene, timing] of voice.scenes.entries()) {
-    const speaker = speakers[scene] ?? "main";
-    const video = (speaker === "partner" ? partnerAvatars : avatars)[avatarKey(format, scene)];
-    if (!video || video.state !== "done" || !video.completedAt) return null;
     if (!(timing.end > timing.start)) return null;
-    clips.push({ scene, speaker, video, start: timing.start, end: timing.end });
+    for (const speaker of speakersOf(speakers[scene] ?? "main")) {
+      const video = (speaker === "partner" ? partnerAvatars : avatars)[avatarKey(format, scene)];
+      if (!video || video.state !== "done" || !video.completedAt) return null;
+      clips.push({ scene, speaker, video, start: timing.start, end: timing.end });
+    }
   }
   return clips;
 }
@@ -192,10 +205,16 @@ export const isDuoStale = (
 
 /**
  * Chemin privé du MP4 : `9:16` devient `avatar-9x16.mp4`, et le clip d'une réplique `avatar-9x16-scene-02.mp4`.
- * Une réplique n'a qu'un locuteur : le numéro suffit à distinguer les clips des deux personnages.
+ * Une réplique n'a qu'un locuteur, sauf dite à deux voix : le second clip prend alors le suffixe `-duo`.
  */
-export const avatarStoragePath = (projectId: string, format: VideoFormat, scene?: number | null) =>
-  `projects/${projectId}/avatar-${format.replace(":", "x")}${scene == null ? "" : `-scene-${sceneNumber(scene)}`}.mp4`;
+export const avatarStoragePath = (projectId: string, format: VideoFormat, scene?: number | null, unison = false) =>
+  `projects/${projectId}/avatar-${format.replace(":", "x")}${scene == null ? "" : `-scene-${sceneNumber(scene)}`}${
+    unison ? "-duo" : ""
+  }.mp4`;
+
+/** Chemin du MP4 d'un clip déjà enregistré. */
+export const videoStoragePath = (projectId: string, video: AvatarVideo) =>
+  avatarStoragePath(projectId, video.format, video.scene, video.unison === true);
 
 /** Vrai si une vidéo est en cours chez fal (hors travail bloqué) : la voix et le projet ne doivent pas changer pendant ce temps. */
 export const hasActiveAvatar = (avatars: AvatarVideos, now = Date.now()) =>

@@ -6,12 +6,11 @@ import { ApiError } from "@fal-ai/client";
 import { appearanceCharacter, outfitPose, type Appearance } from "@/features/projects/appearance";
 import { KLING_PROMPT_MAX, klingAvatarPrompt, readAnimationPrompt } from "@/features/projects/animation";
 import type { Project, VideoFormat } from "@/features/projects/schema";
-import { sceneSpeaker, type Speaker } from "@/features/projects/script";
+import { isUnison, sceneSpeakers, type Speaker } from "@/features/projects/script";
 import {
   AVATAR_OUTPUT_KEPT_MS,
   avatarCostUsd,
   avatarKey,
-  avatarStoragePath,
   estimateAvatarCostUsd,
   isAvatarPending,
   isAvatarStalled,
@@ -19,6 +18,7 @@ import {
   type AvatarVideo,
   type FalOutput,
   avatarAppearance,
+  videoStoragePath,
 } from "@/features/projects/video";
 import { contentDisposition, videoFileName } from "./file-name";
 import { adminBucket } from "./firebase-admin";
@@ -53,6 +53,7 @@ export class AvatarGenerationError extends Error {
       | "format_invalid"
       | "scene_invalid"
       | "scene_voice_missing"
+      | "speaker_invalid"
       | "already_running"
       | "reference_missing"
       | "prompt_invalid"
@@ -71,6 +72,7 @@ export const AVATAR_ERROR_STATUS: Record<AvatarGenerationError["code"], number> 
   format_invalid: 422,
   scene_invalid: 422,
   scene_voice_missing: 409,
+  speaker_invalid: 422,
   already_running: 409,
   prompt_invalid: 422,
   reference_missing: 500,
@@ -122,6 +124,7 @@ export async function startAvatar(
   project: Project,
   format: VideoFormat,
   scene: number | null = null,
+  asked: Speaker | null = null,
   hooks?: { onBilledAttempt?: () => void },
 ): Promise<AvatarVideo> {
   const voice = project.voice;
@@ -135,8 +138,21 @@ export async function startAvatar(
   if (scene != null && !timing?.storagePath) {
     throw new AvatarGenerationError("scene_voice_missing", `pas de voix pour la réplique ${scene + 1}`);
   }
-  const speaker: Speaker = line ? sceneSpeaker(line) : "main";
-  const audioPath = timing?.storagePath ?? voice.storagePath;
+
+  // Une réplique dite à deux voix a un clip par personnage : l'appelant dit lequel il lance.
+  const roles = line ? sceneSpeakers(line) : (["main"] as const);
+  if (asked && !roles.includes(asked)) {
+    throw new AvatarGenerationError("speaker_invalid", `la réplique ${(scene ?? 0) + 1} n'est pas dite par ${asked}`);
+  }
+  if (!asked && roles.length > 1) {
+    throw new AvatarGenerationError("speaker_invalid", `réplique ${(scene ?? 0) + 1} dite à deux voix : locuteur à préciser`);
+  }
+  const speaker: Speaker = asked ?? roles[0]!;
+  const unison = speaker === "partner" && line != null && isUnison(line);
+  const audioPath = (unison ? timing?.unisonStoragePath : timing?.storagePath) ?? voice.storagePath;
+  if (unison && !timing?.unisonStoragePath) {
+    throw new AvatarGenerationError("scene_voice_missing", `pas de seconde voix pour la réplique ${scene! + 1}`);
+  }
   const voiceSeconds = timing ? Math.round((timing.end - timing.start) * 1000) / 1000 : voice.durationSeconds;
 
   const siblings = speaker === "partner" ? project.partnerAvatars : project.avatars;
@@ -184,7 +200,7 @@ export async function startAvatar(
   }
 
   const estimatedCostUsd = Math.round(estimateAvatarCostUsd(voiceSeconds) * 1000) / 1000;
-  console.info("[video] submitted", { format, scene, speaker, ...appearance, requestId, voiceSeconds, estimatedCostUsd });
+  console.info("[video] submitted", { format, scene, speaker, unison, ...appearance, requestId, voiceSeconds, estimatedCostUsd });
   return {
     format,
     state: "queued",
@@ -202,6 +218,7 @@ export async function startAvatar(
     pose: appearance.pose,
     // Firestore refuse les valeurs undefined : le champ n'existe que s'il est connu.
     ...(scene == null ? {} : { scene, speaker }),
+    ...(unison ? { unison: true } : {}),
     ...(framing && { framing }),
     ...(instructions ? { animationPrompt: instructions } : {}),
   };
@@ -278,7 +295,7 @@ async function copyToStorage(sourceUrl: string, storagePath: string): Promise<nu
  */
 async function collectAvatar(projectId: string, video: AvatarVideo, output: FalOutput): Promise<AvatarVideo | null> {
   const waiting: AvatarVideo = { ...video, state: "running", falOutput: output };
-  const storagePath = avatarStoragePath(projectId, video.format, video.scene);
+  const storagePath = videoStoragePath(projectId, video);
   try {
     const bytes = await copyToStorage(output.url, storagePath);
     const { durationSeconds } = output;

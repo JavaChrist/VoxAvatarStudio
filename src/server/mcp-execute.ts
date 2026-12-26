@@ -321,7 +321,7 @@ export async function toolGenerateAvatarVideo(input: {
         submit: async ({ markSubmitted, holdId }) => {
           const locked = await withVideoLock(input.projectId, async () => {
             // Par MCP, un seul clip couvrant toute la voix : le découpage par réplique se pilote depuis le studio.
-            const video = await startAvatar(project, format, null, { onBilledAttempt: markSubmitted });
+            const video = await startAvatar(project, format, null, null, { onBilledAttempt: markSubmitted });
             return saveAvatar(input.projectId, { ...video, holdId });
           });
           if (!locked) throw new SpendBusyError();

@@ -183,6 +183,11 @@ export type ShortProps = {
   duoWidthRatio?: number;
   /** Voix ElevenLabs (MP3). */
   audio: string;
+  /**
+   * Secondes voix posées par-dessus la voix principale : une réplique dite par les deux personnages à la fois
+   * a un MP3 de plus, joué au début de sa scène (start en secondes). Absentes : personne ne parle à deux voix.
+   */
+  voices?: { src: string; start: number }[];
   /** Alignement ElevenLabs (JSON), d'où viennent les sous-titres. */
   alignment: string;
   durationSeconds: number;
@@ -483,6 +488,7 @@ export function Short({
   duo = null,
   duoWidthRatio = 1,
   audio,
+  voices = [],
   durationSeconds,
   background = null,
   solidColor = null,
@@ -580,6 +586,15 @@ export function Short({
       <Sequence durationInFrames={voiceEnd} name="Voix">
         <Audio src={resolve(audio)} />
       </Sequence>
+      {voices.map((track) => {
+        // Seconde voix d'une réplique dite à deux : elle démarre avec sa scène et s'arrête avec la voix.
+        const from = Math.min(voiceEnd - 1, Math.max(0, Math.round(track.start * fps)));
+        return (
+          <Sequence key={track.src} from={from} durationInFrames={voiceEnd - from} name="Seconde voix">
+            <Audio src={resolve(track.src)} />
+          </Sequence>
+        );
+      })}
       {music && (
         <Audio
           src={resolve(music.src)}

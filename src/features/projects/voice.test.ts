@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { toScene, totals, type Script } from "./script.ts";
+import { toScene, totals, type SceneSpeaker, type Script } from "./script.ts";
 import type { Appearance } from "./appearance.ts";
 import {
   isVoiceOtherCharacter,
@@ -10,7 +10,9 @@ import {
   textHash,
   voiceCast,
   voiceSceneCharacter,
+  voiceSceneUnisonCharacter,
   voiceSignature,
+  voiceUnisonCast,
   type Alignment,
   type Voice,
 } from "./voice.ts";
@@ -19,7 +21,7 @@ const CHRIS: Appearance = { outfit: "polo-et-jean", pose: "standing" };
 const INES: Appearance = { outfit: "tailleur-noir-et-orange", pose: "standing" };
 
 /** Script de test : chaque entrée est un texte et son locuteur. */
-function script(repliques: [string, "main" | "partner"][]): Script {
+function script(repliques: [string, SceneSpeaker][]): Script {
   const scenes = repliques.map(([texte, locuteur]) => toScene(texte, "une image", undefined, locuteur));
   return {
     title: "Essai",
@@ -62,6 +64,52 @@ describe("locuteurs d'une voix", () => {
     // Scène sans locuteur enregistré, et scène absente : le personnage principal.
     assert.equal(voiceSceneCharacter(voice, 2), "chris");
     assert.equal(voiceSceneCharacter(voice, 9), "chris");
+  });
+});
+
+describe("scène dite à deux voix", () => {
+  const ensemble = script([
+    ["Bonjour", "main"],
+    ["Joyeuses fetes", "both"],
+  ]);
+
+  it("garde le principal dans le casting et ajoute le second à part", () => {
+    assert.deepEqual(voiceCast(ensemble, CHRIS, INES), ["chris", "chris"]);
+    assert.deepEqual(voiceUnisonCast(ensemble, INES), [null, "ines"]);
+    // Sans second personnage choisi, personne ne double la réplique.
+    assert.deepEqual(voiceUnisonCast(ensemble, null), [null, null]);
+  });
+
+  it("périme une voix où la scène n'était pas dite à deux", () => {
+    const solo = script([
+      ["Bonjour", "main"],
+      ["Joyeuses fetes", "main"],
+    ]);
+    assert.notEqual(voiceSignature(ensemble), voiceSignature(solo));
+
+    const voice = {
+      scriptHash: textHash(voiceSignature(ensemble)),
+      character: "chris",
+      scenes: [
+        { start: 0, end: 1, character: "chris" },
+        { start: 1, end: 2, character: "chris" },
+      ],
+    } as Voice;
+    assert.equal(voiceSceneUnisonCharacter(voice, 1), null);
+    assert.equal(isVoiceOtherCharacter(voice, ensemble, CHRIS, INES), true);
+  });
+
+  it("accepte une voix qui porte les deux personnages sur la scène", () => {
+    const voice = {
+      scriptHash: textHash(voiceSignature(ensemble)),
+      character: "chris",
+      scenes: [
+        { start: 0, end: 1, character: "chris" },
+        { start: 1, end: 2, character: "chris", unisonCharacter: "ines" },
+      ],
+    } as Voice;
+    assert.equal(voiceSceneUnisonCharacter(voice, 1), "ines");
+    assert.equal(isVoiceStale(voice, ensemble, CHRIS, INES), false);
   });
 });
 

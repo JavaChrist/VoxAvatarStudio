@@ -21,13 +21,16 @@
 //                "speaker": "main" | "partner" }],
 //     "duo": null | [{ "speaker": "main" | "partner", "scale": 0.86,
 //                      "body": { "x": 0.21, "y": 0.07, "width": 0.58, "height": 0.9 },
-//                      "clips": [{ "scene": 0, "start": 0, "end": 7 }] }] }
+//                      "clips": [{ "scene": 0, "start": 0, "end": 7, "unison": true }] }],
+//     "voices": [{ "scene": 0, "path": "projects/{PROJECT_ID}/voice-scene-01-duo.mp3", "start": 0 }] }
 // Le QR code est dessiné par Remotion à partir de qrUrl ; le logo et le fond, copiés par le serveur, sont téléchargés ici.
 // "duo" absent (ou null) : un seul personnage, avatar-{format}.mp4. Avec "duo", un clip par réplique
 // (avatar-{format}-scene-NN.mp4) et deux calques côte à côte, la boîte de corps en fractions de l'image.
 // "pose", "framing", "backdrop", "solidColor", "background", "music", "inserts" et "shots" peuvent manquer dans les travaux plus anciens : Chris debout
 // cadré à mi-corps, dégradé par défaut, ni musique ni image, cadrage automatique. Une scène absente de "shots" garde le cadrage automatique.
 // "speaker" n'est posé qu'en duo : il dit sur qui porte le gros plan de la scène ; absent, c'est le personnage principal.
+// Réplique dite par les deux personnages à la fois : elle a un clip dans chaque calque, celui du second marqué "unison"
+// (avatar-{format}-scene-NN-duo.mp4), et sa seconde voix est listée dans "voices", posée par-dessus voice.mp3 au début de sa scène.
 // Résultat écrit à la fin dans render-jobs/{RENDER_ID}.result.json :
 //   { "state": "done", "outputPath", "sizeBytes", "renderSeconds", "finishedAt" }
 //   { "state": "failed", "step", "finishedAt" }
@@ -75,6 +78,9 @@ const SHOTS = ["chris", "chris_close", "chris_image", "image_close"];
 const DUO_SPEAKERS = ["main", "partner"];
 // Numéro de réplique dans les noms de fichiers : scène 0 donne 01 (même règle que src/features/projects/video.ts).
 const sceneName = (scene) => String(scene + 1).padStart(2, "0");
+
+/** Nom d'un clip de duo : son numéro de scène, suivi de -duo pour le second personnage d'une réplique dite à deux voix. */
+const clipName = (clip) => `${sceneName(clip.scene)}${clip.unison ? "-duo" : ""}`;
 
 /** Détourage validé au test local du 2026-11-23 sur la vidéo Kling : bords nets, pas de reflet vert. */
 const CHROMA_FILTER = "chromakey=0x00FF00:0.28:0.08,despill=type=green,format=yuva420p";
@@ -160,6 +166,7 @@ function parseJob(raw, renderId) {
     inserts: transparent ? [] : parseInserts(job.inserts, renderId, seconds),
     shots: parseShots(job.shots, seconds, duo !== null),
     duo,
+    voices: duo ? parseVoices(job.voices, job.projectId, seconds) : [],
   };
 }
 
@@ -289,6 +296,31 @@ function parseInserts(raw, renderId, durationSeconds) {
   });
 }
 
+/**
+ * Valide les secondes voix : une réplique dite par les deux personnages a un MP3 de plus, celui du second,
+ * joué au début de sa scène. Liste vide si personne ne parle à deux voix.
+ */
+function parseVoices(raw, projectId, durationSeconds) {
+  if (raw === null || raw === undefined) return [];
+  if (!Array.isArray(raw) || raw.length > SCENES_MAX) throw new StepError("Travail invalide", "voices");
+  const seen = new Set();
+  return raw.map((item) => {
+    if (typeof item !== "object" || item === null) throw new StepError("Travail invalide", "voices");
+    const { scene, path, start } = item;
+    if (!Number.isInteger(scene) || scene < 0 || scene >= SCENES_MAX || seen.has(scene)) {
+      throw new StepError("Travail invalide", "voices.scene");
+    }
+    seen.add(scene);
+    if (path !== `projects/${projectId}/voice-scene-${sceneName(scene)}-duo.mp3`) {
+      throw new StepError("Travail invalide", "voices.path");
+    }
+    if (typeof start !== "number" || !(start >= 0 && start < durationSeconds)) {
+      throw new StepError("Travail invalide", "voices.timing");
+    }
+    return { scene, path, file: `voice-${sceneName(scene)}-duo.mp3`, start };
+  });
+}
+
 /** Valide les plans des scènes ; liste vide si aucun. */
 /**
  * Valide le bloc duo : deux calques, le principal d'abord, un clip par réplique.
@@ -297,8 +329,9 @@ function parseInserts(raw, renderId, durationSeconds) {
 function parseDuo(raw, durationSeconds) {
   if (raw === null || raw === undefined) return null;
   if (!Array.isArray(raw) || raw.length !== DUO_SPEAKERS.length) throw new StepError("Travail invalide", "duo");
-  const seen = new Set();
   return raw.map((item, index) => {
+    // Une réplique n'a qu'un clip par calque, mais dite à deux voix elle en a un dans chacun : le compte est par calque.
+    const seen = new Set();
     if (typeof item !== "object" || item === null) throw new StepError("Travail invalide", "duo");
     const { speaker, scale, body, clips } = item;
     if (speaker !== DUO_SPEAKERS[index]) throw new StepError("Travail invalide", "duo.speaker");
@@ -318,7 +351,7 @@ function parseDuo(raw, durationSeconds) {
       body: box,
       clips: clips.map((clip) => {
         if (typeof clip !== "object" || clip === null) throw new StepError("Travail invalide", "duo.clips");
-        const { scene, start, end } = clip;
+        const { scene, start, end, unison } = clip;
         if (!Number.isInteger(scene) || scene < 0 || scene >= SCENES_MAX || seen.has(scene)) {
           throw new StepError("Travail invalide", "duo.clips.scene");
         }
@@ -326,7 +359,8 @@ function parseDuo(raw, durationSeconds) {
         if (typeof start !== "number" || typeof end !== "number" || !(start >= 0 && end > start && start < durationSeconds)) {
           throw new StepError("Travail invalide", "duo.clips.timing");
         }
-        return { scene, start, end: Math.min(end, durationSeconds) };
+        if (unison !== undefined && typeof unison !== "boolean") throw new StepError("Travail invalide", "duo.clips.unison");
+        return { scene, start, end: Math.min(end, durationSeconds), unison: unison === true };
       }),
     };
   });
@@ -551,13 +585,15 @@ async function main() {
     const base = `projects/${job.projectId}`;
 
     log("téléchargement des médias");
-    // Duo : un clip Kling par réplique, nommé par son numéro de scène.
-    const duoClips = job.duo ? job.duo.flatMap((layer) => layer.clips.map((clip) => sceneName(clip.scene))) : [];
+    // Duo : un clip Kling par réplique, nommé par son numéro de scène ; celui du second personnage sur une
+    // réplique dite à deux voix prend le suffixe -duo, la scène en ayant deux.
+    const duoClips = job.duo ? job.duo.flatMap((layer) => layer.clips.map(clipName)) : [];
     const inputs = [
       ...(job.duo
         ? duoClips.map((name) => [`${base}/avatar-${slug}-scene-${name}.mp4`, `avatar-${name}.mp4`])
         : [[`${base}/avatar-${slug}.mp4`, "avatar.mp4"]]),
       [`${base}/voice.mp3`, "voice.mp3"],
+      ...(job.voices ?? []).map((track) => [track.path, track.file]),
       [`${base}/voice-alignment.json`, "voice-alignment.json"],
     ];
     if (job.signature?.logo) inputs.push([job.signature.logo.path, job.signature.logo.file]);
@@ -572,7 +608,7 @@ async function main() {
     const keyStart = Date.now();
     // Chaque clip est coupé à la durée de sa réplique : la queue muette de Kling ne passe pas le montage.
     const toKey = job.duo
-      ? job.duo.flatMap((layer) => layer.clips.map((clip) => ({ name: `avatar-${sceneName(clip.scene)}`, seconds: clip.end - clip.start })))
+      ? job.duo.flatMap((layer) => layer.clips.map((clip) => ({ name: `avatar-${clipName(clip)}`, seconds: clip.end - clip.start })))
       : [{ name: "avatar", seconds: job.durationSeconds }];
     for (const { name, seconds } of toKey) {
       await run("Détourage", "ffmpeg", [
@@ -612,10 +648,11 @@ async function main() {
           speaker,
           scale,
           body,
-          clips: clips.map(({ scene, start, end }) => ({ src: `jobs/${renderId}/avatar-${sceneName(scene)}.webm`, start, end })),
+          clips: clips.map((clip) => ({ src: `jobs/${renderId}/avatar-${clipName(clip)}.webm`, start: clip.start, end: clip.end })),
         })) ?? null,
       duoWidthRatio: job.duoWidthRatio,
       audio: `jobs/${renderId}/voice.mp3`,
+      voices: (job.voices ?? []).map((track) => ({ src: `jobs/${renderId}/${track.file}`, start: track.start })),
       alignment: `jobs/${renderId}/voice-alignment.json`,
       durationSeconds: job.durationSeconds,
       pose: job.pose,

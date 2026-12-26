@@ -1,6 +1,7 @@
 import { VIDEO_FORMATS, type Project, type VideoFormat } from "@/features/projects/schema";
-import { avatarKey, videoKey, type AvatarVideos } from "@/features/projects/video";
+import { avatarKey, videoPlaybackKey, type AvatarVideos } from "@/features/projects/video";
 import { isVoiceStale } from "@/features/projects/voice";
+import { isSpeaker, isUnison, type Speaker } from "@/features/projects/script";
 import { hasEnv } from "@/server/env";
 import { errorCode } from "@/server/firebase-admin";
 import { readAnimationPrompt } from "@/features/projects/animation";
@@ -37,7 +38,7 @@ async function playbackUrls(topic: string, ...maps: AvatarVideos[]): Promise<Pla
   for (const avatars of maps) {
     for (const video of Object.values(avatars)) {
       const link = await avatarUrl(video, topic);
-      if (link) urls[videoKey(video)] = link;
+      if (link) urls[videoPlaybackKey(video)] = link;
     }
   }
   return urls;
@@ -50,8 +51,17 @@ function readScene(value: unknown): number | null | "invalid" {
 }
 
 /**
- * Lance un clip chez fal : un appel facturé. Corps : { format: "9:16" | "4:5" | "1:1", scene?: 0, animationPrompt?: "" }.
- * Avec scene, le clip ne couvre que cette réplique, avec la voix de son locuteur : jamais de silence envoyé à Kling.
+ * Locuteur reçu du navigateur : obligatoire sur une réplique dite à deux voix, inutile ailleurs.
+ */
+function readSpeaker(value: unknown): Speaker | null | "invalid" {
+  if (value === undefined || value === null) return null;
+  return isSpeaker(value) ? value : "invalid";
+}
+
+/**
+ * Lance un clip chez fal : un appel facturé. Corps : { format: "9:16" | "4:5" | "1:1", scene?: 0, speaker?: "main" | "partner",
+ * animationPrompt?: "" }. Avec scene, le clip ne couvre que cette réplique, avec la voix de son locuteur : jamais de
+ * silence envoyé à Kling. Une réplique dite par les deux personnages a un clip par locuteur, facturé à part.
  */
 export async function POST(request: Request, { params }: Context) {
   const user = await getSessionUser();
@@ -59,11 +69,15 @@ export async function POST(request: Request, { params }: Context) {
   if (!hasEnv("FAL_KEY")) return Response.json({ error: "not_configured" }, { status: 503 });
   const { id } = await params;
 
-  const body = (await request.json().catch(() => null)) as { format?: unknown; scene?: unknown; animationPrompt?: unknown } | null;
+  const body = (await request.json().catch(() => null)) as
+    | { format?: unknown; scene?: unknown; speaker?: unknown; animationPrompt?: unknown }
+    | null;
   if (!isFormat(body?.format)) return Response.json({ error: "format_invalid" }, { status: 422 });
   const format = body.format;
   const scene = readScene(body.scene);
   if (scene === "invalid") return Response.json({ error: "scene_invalid" }, { status: 422 });
+  const speaker = readSpeaker(body.speaker);
+  if (speaker === "invalid") return Response.json({ error: "speaker_invalid" }, { status: 422 });
   const animationPrompt = body.animationPrompt === undefined ? null : readAnimationPrompt(body.animationPrompt);
   if (animationPrompt === null && body.animationPrompt !== undefined) return Response.json({ error: "prompt_invalid" }, { status: 422 });
 
@@ -86,6 +100,10 @@ export async function POST(request: Request, { params }: Context) {
   // Un clip de réplique n'est facturé que sur sa propre durée.
   const timing = scene == null ? null : project.voice.scenes?.[scene];
   if (scene != null && !timing?.storagePath) return Response.json({ error: "scene_voice_missing" }, { status: 409 });
+  // Réplique dite à deux voix : deux clips, donc deux dépenses distinctes sur la même réplique.
+  const line = scene == null ? null : project.script?.scenes[scene];
+  const unison = line ? isUnison(line) : false;
+  if (unison && !speaker) return Response.json({ error: "speaker_invalid" }, { status: 422 });
   const seconds = timing ? timing.end - timing.start : project.voice.durationSeconds;
   const estimateMicros = usdToMicros(estimateAvatarCostUsd(seconds));
   if (estimateMicros == null || estimateMicros <= 0) {
@@ -96,13 +114,13 @@ export async function POST(request: Request, { params }: Context) {
     const paid = await runStudioPaid({
       uid: user.uid,
       projectId: id,
-      operation: `generate_avatar_video:${avatarKey(format, scene)}`,
+      operation: `generate_avatar_video:${avatarKey(format, scene)}${unison ? `:${speaker}` : ""}`,
       estimateMicros,
       actor: { type: "session", id: user.uid },
       settleMode: "deferred",
       submit: async ({ markSubmitted, holdId }) => {
         const locked = await withVideoLock(id, async () => {
-          const video = await startAvatar(project, format, scene, { onBilledAttempt: markSubmitted });
+          const video = await startAvatar(project, format, scene, speaker, { onBilledAttempt: markSubmitted });
           return saveAvatar(id, { ...video, holdId });
         });
         if (!locked) throw new SpendBusyError();

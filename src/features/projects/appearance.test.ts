@@ -17,7 +17,7 @@ import {
   validateAppearanceInput,
   validatePartnerInput,
 } from "./appearance.ts";
-import { hasPartnerLines, sceneSpeaker, toScene, validateScriptEdit } from "./script.ts";
+import { hasPartnerLines, isUnison, sceneSpeaker, sceneSpeakers, toScene, validateScriptEdit } from "./script.ts";
 import { isVoiceStale, isVoiceTextStale, textHash, voiceCharacter, voiceText, type Voice } from "./voice.ts";
 import type { Script } from "./script.ts";
 
@@ -191,18 +191,30 @@ describe("duo", () => {
     assert.equal(hasPartnerLines([toScene("Bonjour.", "")]), false);
   });
 
+  it("retient une réplique dite par les deux personnages", () => {
+    const scene = toScene("Joyeuses fêtes !", "Un bureau", undefined, "both");
+    assert.equal(sceneSpeaker(scene), "both");
+    assert.equal(isUnison(scene), true);
+    assert.deepEqual(sceneSpeakers(scene), ["main", "partner"]);
+    assert.deepEqual(sceneSpeakers(toScene("Bonjour.", "")), ["main"]);
+    // Une réplique à deux voix fait parler le second personnage : le duo a de quoi se monter.
+    assert.equal(hasPartnerLines([toScene("Bonjour.", ""), scene]), true);
+  });
+
   it("valide le locuteur d'une modification manuelle", () => {
     const ok = validateScriptEdit({
       title: "Duo",
       scenes: [
         { spokenText: "Bonjour.", visualIntent: "", speaker: "main" },
         { spokenText: "À moi.", visualIntent: "", speaker: "partner" },
+        { spokenText: "Ensemble !", visualIntent: "", speaker: "both" },
       ],
     });
     assert.equal(ok.ok, true);
     if (ok.ok) {
       assert.equal(ok.value.scenes[0]!.speaker, "main");
       assert.equal(ok.value.scenes[1]!.speaker, "partner");
+      assert.equal(ok.value.scenes[2]!.speaker, "both");
     }
 
     const bad = validateScriptEdit({ title: "Duo", scenes: [{ spokenText: "Bonjour.", visualIntent: "", speaker: "ines" }] });

@@ -7,7 +7,7 @@ import { ANIMATION_GESTURES, ANIMATION_GESTURE_LABELS, ANIMATION_PROMPT_MAX, ani
 import { CHARACTER_LABELS, type Appearance } from "@/features/projects/appearance";
 import { formatDate } from "@/features/projects/ProjectStatusBadge";
 import type { VideoFormat } from "@/features/projects/schema";
-import { hasPartnerLines, sceneSpeaker, type Script, type Speaker } from "@/features/projects/script";
+import { hasPartnerLines, isUnison, sceneSpeakers, type Script, type Speaker } from "@/features/projects/script";
 import {
   avatarAppearance,
   avatarKey,
@@ -62,8 +62,12 @@ const formatSeconds = (seconds: number) => `${seconds.toLocaleString("fr-FR", { 
 type PlaybackUrls = Partial<Record<string, { url: string; expiresAt: string }>>;
 type VideoState = { status: string; avatars: AvatarVideos; partnerAvatars: AvatarVideos; urls: PlaybackUrls };
 
-/** Un clip à générer : tout le texte d'un coup, ou une seule réplique avec son locuteur. */
-type Clip = { key: string; format: VideoFormat; scene: number | null; speaker: Speaker; seconds: number };
+/**
+ * Un clip à générer : tout le texte d'un coup, ou une seule réplique avec son locuteur. Une réplique dite par les deux
+ * personnages en a deux, un par personnage : `key` les range chacun dans la carte de son personnage, `playbackKey` les
+ * distingue à l'écran.
+ */
+type Clip = { key: string; playbackKey: string; format: VideoFormat; scene: number | null; speaker: Speaker; unison: boolean; seconds: number };
 
 /** Suivi gratuit : le serveur interroge fal, copie les vidéos terminées et renvoie des liens de lecture. */
 async function fetchVideoState(projectId: string): Promise<VideoState | "unauthorized" | null> {
@@ -172,12 +176,16 @@ export function VideoPanel({
   /** Lance un clip et renvoie le code d'erreur, ou null si c'est parti. */
   const submit = useCallback(
     async (clip: Clip): Promise<string | null> => {
-      setStarting(clip.key);
+      setStarting(clip.playbackKey);
       try {
         const response = await fetch(`/api/projects/${projectId}/video`, {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ format: clip.format, ...(clip.scene == null ? {} : { scene: clip.scene }), animationPrompt: instructions }),
+          body: JSON.stringify({
+            format: clip.format,
+            ...(clip.scene == null ? {} : { scene: clip.scene, speaker: clip.speaker }),
+            animationPrompt: instructions,
+          }),
         });
         if (response.status === 401) {
           router.replace("/connexion");
@@ -187,7 +195,7 @@ export function VideoPanel({
         if (!response.ok || !data?.project?.avatars) return typeof data?.error === "string" ? data.error : "provider_error";
         setAvatars(data.project.avatars);
         setPartnerAvatars(data.project.partnerAvatars ?? {});
-        retried.current.delete(clip.key);
+        retried.current.delete(clip.playbackKey);
         return null;
       } catch {
         return "network";
@@ -213,10 +221,15 @@ export function VideoPanel({
   const duo = partner !== null && hasPartnerLines(script.scenes) && (voice.scenes?.length ?? 0) === script.scenes.length;
 
   const clipsOf = (format: VideoFormat): Clip[] => {
-    if (!duo) return [{ key: format, format, scene: null, speaker: "main", seconds: voice.durationSeconds }];
-    return script.scenes.map((line, index) => {
+    if (!duo) return [{ key: format, playbackKey: format, format, scene: null, speaker: "main", unison: false, seconds: voice.durationSeconds }];
+    // Réplique dite à deux voix : un clip par personnage, chacun avec sa propre voix.
+    return script.scenes.flatMap((line, index) => {
       const timing = voice.scenes![index]!;
-      return { key: avatarKey(format, index), format, scene: index, speaker: sceneSpeaker(line), seconds: timing.end - timing.start };
+      const key = avatarKey(format, index);
+      return sceneSpeakers(line).map((speaker) => {
+        const unison = speaker === "partner" && isUnison(line);
+        return { key, playbackKey: `${key}${unison ? "-duo" : ""}`, format, scene: index, speaker, unison, seconds: timing.end - timing.start };
+      });
     });
   };
 
@@ -358,17 +371,17 @@ export function VideoPanel({
             <ul className="flex flex-col gap-4">
               {clips.map((clip) => (
                 <ClipRow
-                  key={clip.key}
+                  key={clip.playbackKey}
                   clip={clip}
                   video={clipVideo(clip)}
                   voice={voice}
                   appearance={clipAppearance(clip)}
                   animationPrompt={instructions}
-                  url={urls[clip.key]?.url}
+                  url={urls[clip.playbackKey]?.url}
                   disabled={!clipAppearance(clip) || voiceStale || starting !== null}
-                  starting={starting === clip.key}
+                  starting={starting === clip.playbackKey}
                   onStart={() => start(clip)}
-                  onVideoError={() => onVideoError(clip.key)}
+                  onVideoError={() => onVideoError(clip.playbackKey)}
                 />
               ))}
             </ul>
@@ -379,6 +392,7 @@ export function VideoPanel({
       <p className="text-xs text-quiet">
         Kling AI Avatar v2 Pro via fal.ai · fond vert, le détourage viendra au montage · lien de lecture privé, valable 15 min.
         {duo && " Un clip par réplique : chacun ne contient que la voix de son personnage, le montage recollera le tout."}
+        {duo && script.scenes.some(isUnison) && " Une réplique dite à deux voix compte deux clips, un par personnage."}
       </p>
     </section>
   );
@@ -405,7 +419,9 @@ function ClipRow({ clip, video, voice, appearance, animationPrompt, url, disable
   const title =
     clip.scene == null
       ? clip.format
-      : `${clip.format} · réplique ${sceneNumber(clip.scene)} · ${CHARACTER_LABELS[voiceCharacter(appearance)]}`;
+      : `${clip.format} · réplique ${sceneNumber(clip.scene)} · ${CHARACTER_LABELS[voiceCharacter(appearance)]}${
+          clip.unison ? " · à deux voix" : ""
+        }`;
 
   const button = (
     <button type="button" onClick={onStart} disabled={!canStart} className={!video || stale || video.state === "failed" || stalled ? buttonPrimary : buttonSecondary}>

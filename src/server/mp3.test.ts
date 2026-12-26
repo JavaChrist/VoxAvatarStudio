@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { Mp3Error, concatMp3, readMp3 } from "./mp3.ts";
+import { Mp3Error, concatMp3, padMp3, readMp3, silenceMp3 } from "./mp3.ts";
 
 // Trame MPEG-1 Layer III, 128 kbit/s, 44,1 kHz, stéréo : 417 octets, 1152 échantillons.
 const FRAME_BYTES = 417;
@@ -79,5 +79,36 @@ describe("recollage de plusieurs MP3", () => {
     const recolle = concatMp3([]);
     assert.equal(recolle.audio.length, 0);
     assert.equal(recolle.seconds, 0);
+  });
+});
+
+describe("silence de remplissage", () => {
+  it("rend des trames muettes au format du MP3, arrondi à la trame supérieure", () => {
+    const part = readMp3(Buffer.concat([frame(1), frame(2)]));
+    const silence = silenceMp3(part, 2.5 * FRAME_SECONDS);
+
+    assert.equal(silence.frames, 3);
+    assert.equal(silence.audio.length, 3 * FRAME_BYTES);
+    // En-tête recopié, bit de protection posé, et plus rien derrière : le décodeur ne rend aucun son.
+    assert.deepEqual([...silence.audio.subarray(0, 4)], [0xff, 0xfb, 0x90, 0x00]);
+    assert.ok(silence.audio.subarray(4, FRAME_BYTES).every((octet) => octet === 0));
+  });
+
+  it("ne rend aucune trame pour une durée nulle ou négative", () => {
+    const part = readMp3(frame(1));
+    assert.equal(silenceMp3(part, 0).frames, 0);
+    assert.equal(silenceMp3(part, -1).frames, 0);
+  });
+
+  it("complète une piste jusqu'à la durée voulue et laisse tranquille celle qui l'atteint", () => {
+    const part = readMp3(Buffer.concat([frame(1), frame(2)]));
+    const complete = padMp3(part, 4 * FRAME_SECONDS);
+
+    assert.equal(complete.frames, 4);
+    assert.ok(Math.abs(complete.seconds - 4 * FRAME_SECONDS) < 1e-9);
+    // Les trames d'origine restent en tête.
+    assert.deepEqual([complete.audio[4], complete.audio[FRAME_BYTES + 4]], [1, 2]);
+    assert.equal(padMp3(part, 2 * FRAME_SECONDS), part);
+    assert.equal(padMp3(part, FRAME_SECONDS), part);
   });
 });

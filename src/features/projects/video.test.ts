@@ -9,6 +9,7 @@ import {
   readAvatarKey,
   sceneNumber,
   videoKey,
+  videoStoragePath,
   type AvatarVideo,
 } from "./video.ts";
 import type { Voice } from "./voice.ts";
@@ -67,6 +68,8 @@ describe("clé d'un clip", () => {
   it("range chaque réplique dans son propre fichier", () => {
     assert.equal(avatarStoragePath("proj1", "9:16"), "projects/proj1/avatar-9x16.mp4");
     assert.equal(avatarStoragePath("proj1", "9:16", 0), "projects/proj1/avatar-9x16-scene-01.mp4");
+    assert.equal(avatarStoragePath("proj1", "9:16", 1, true), "projects/proj1/avatar-9x16-scene-02-duo.mp4");
+    assert.equal(videoStoragePath("proj1", clip({ scene: 1, speaker: "partner", unison: true })), "projects/proj1/avatar-9x16-scene-02-duo.mp4");
   });
 });
 
@@ -112,6 +115,21 @@ describe("clips d'un duo", () => {
     assert.equal(duoClips(main, {}, "9:16", ["main", "partner"], voice(timings)), null);
     assert.equal(duoClips(main, partner, "4:5", ["main", "partner"], voice(timings)), null);
     assert.equal(duoClips(main, partner, "9:16", ["main", "partner"], null), null);
+  });
+
+  it("met deux clips sur une r\u00e9plique dite \u00e0 deux voix", () => {
+    const ensemble = { ...partner, "9:16#01": ready({ scene: 0, speaker: "partner", unison: true, outfit: "tailleur-noir-et-orange" }) };
+    const clips = duoClips(main, ensemble, "9:16", ["both", "partner"], voice(timings));
+    assert.deepEqual(
+      clips?.map(({ scene, speaker, start, end }) => ({ scene, speaker, start, end })),
+      [
+        { scene: 0, speaker: "main", start: 0, end: 4 },
+        { scene: 0, speaker: "partner", start: 0, end: 4 },
+        { scene: 1, speaker: "partner", start: 4, end: 9 },
+      ],
+    );
+    // Sans le clip du second personnage, la r\u00e9plique \u00e0 deux voix ne se monte pas.
+    assert.equal(duoClips(main, partner, "9:16", ["both", "partner"], voice(timings)), null);
   });
 
   it("compare chaque clip \u00e0 l'apparence de son propre locuteur", () => {

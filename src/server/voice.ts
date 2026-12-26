@@ -7,12 +7,13 @@ import {
   voiceCast,
   voiceCharacter,
   voiceSignature,
-  voiceText,
+  voiceBilledCharacters,
+  voiceUnisonCast,
   type Alignment,
   type Voice,
 } from "@/features/projects/voice";
 import { adminBucket } from "./firebase-admin";
-import { concatMp3 } from "./mp3";
+import { joinMp3, padMp3, readMp3 } from "./mp3";
 import { elevenLabsFetch, voiceId } from "./providers/elevenlabs";
 
 // Synthèse de la voix off avec ElevenLabs (text-to-speech with timestamps), puis stockage privé dans Firebase Storage.
@@ -117,6 +118,10 @@ async function requestSpeech(
 export const voiceScenePath = (projectId: string, index: number) =>
   `projects/${projectId}/voice-scene-${String(index + 1).padStart(2, "0")}.mp3`;
 
+/** MP3 du second personnage sur une scène dite à deux voix : sa propre piste, et son propre clip. */
+export const voiceUnisonScenePath = (projectId: string, index: number) =>
+  `projects/${projectId}/voice-scene-${String(index + 1).padStart(2, "0")}-duo.mp3`;
+
 /** Durée de validité d'un lien d'écoute. */
 export const VOICE_URL_TTL_SECONDS = 15 * 60;
 
@@ -145,25 +150,32 @@ export async function generateVoice(
 ): Promise<Voice> {
   const script = project.script;
   if (!script || script.scenes.length === 0) throw new VoiceGenerationError("script_missing", "pas de script");
-  const text = voiceText(script);
-  if (text.length > MAX_VOICE_CHARACTERS) {
-    throw new VoiceGenerationError("text_too_long", `${text.length} caractères`);
-  }
-
   // Une voix par scène : chaque réplique a son propre MP3, nécessaire pour le duo (une voix par locuteur)
   // et pour l'avatar, qui ne doit recevoir que la parole du personnage qu'il anime.
   const cast = voiceCast(script, project.appearance, project.partner);
+  // Scènes dites à deux voix : le second personnage dit le même texte, dans sa propre piste.
+  const unisonCast = voiceUnisonCast(script, project.partner);
+  // Caractères facturés : une scène dite à deux voix est synthétisée deux fois.
+  const characters = voiceBilledCharacters(script, project.partner);
+  if (characters > MAX_VOICE_CHARACTERS) {
+    throw new VoiceGenerationError("text_too_long", `${characters} caractères`);
+  }
+
   hooks?.onBilledAttempt?.();
 
-  const parts: { audio: Buffer; alignment: Alignment }[] = [];
+  const parts: { audio: Buffer; alignment: Alignment; unison: Buffer | null }[] = [];
   for (const [index, scene] of script.scenes.entries()) {
+    const context = {
+      previous: script.scenes[index - 1]?.spokenText,
+      next: script.scenes[index + 1]?.spokenText,
+    };
     try {
       // Une scène à la fois : chaque appel est facturé et le suivant doit pouvoir être abandonné.
-      const part = await requestSpeech(scene.spokenText, cast[index]!, {
-        previous: script.scenes[index - 1]?.spokenText,
-        next: script.scenes[index + 1]?.spokenText,
-      });
-      parts.push(part);
+      const part = await requestSpeech(scene.spokenText, cast[index]!, context);
+      const second = unisonCast[index];
+      // Même phrase par le second personnage : deux pistes parallèles, une par bouche à animer.
+      const unison = second ? (await requestSpeech(scene.spokenText, second, context)).audio : null;
+      parts.push({ ...part, unison });
     } catch (error) {
       // Les scènes déjà synthétisées restent facturées : on les trace avant de remonter l'erreur.
       console.info("[voice] partiel", { model: VOICE_MODEL, scenes: parts.length, total: script.scenes.length });
@@ -172,12 +184,19 @@ export async function generateVoice(
   }
 
   // Recollage sans réencodage : la durée exacte de chaque MP3 donne le décalage de l'alignement suivant.
-  const glued = concatMp3(parts.map((part) => part.audio));
-  const joined = joinSceneVoices(parts.map((part, index) => ({ alignment: part.alignment, seconds: glued.parts[index]!.seconds })));
-  const characters = script.scenes.reduce((total, scene) => total + scene.spokenText.length, 0);
+  const tracks = parts.map((part) => readMp3(part.audio));
+  const unison = parts.map((part) => (part.unison ? readMp3(part.unison) : null));
+  // Une scène dite à deux voix dure le plus long des deux enregistrements : la piste principale est complétée par du silence.
+  const padded = tracks.map((track, index) => {
+    const second = unison[index];
+    return second ? padMp3(track, second.seconds) : track;
+  });
+  const glued = joinMp3(padded);
+  const joined = joinSceneVoices(parts.map((part, index) => ({ alignment: part.alignment, seconds: padded[index]!.seconds })));
   console.info("[voice] usage", {
     model: VOICE_MODEL,
     scenes: parts.length,
+    unison: unison.filter(Boolean).length,
     characters,
     seconds: joined.durationSeconds,
     bytes: glued.audio.length,
@@ -192,16 +211,24 @@ export async function generateVoice(
   await Promise.all([
     save(storagePath, glued.audio, "audio/mpeg"),
     save(alignmentPath, JSON.stringify(joined.alignment), "application/json"),
-    ...glued.parts.map((part, index) => save(voiceScenePath(project.id, index), part.audio, "audio/mpeg")),
+    // Clips Kling : la scène sans son silence de remplissage, jamais une bouche à animer sur du blanc.
+    ...tracks.map((track, index) => save(voiceScenePath(project.id, index), track.audio, "audio/mpeg")),
+    ...unison.flatMap((track, index) =>
+      track ? [save(voiceUnisonScenePath(project.id, index), track.audio, "audio/mpeg")] : [],
+    ),
   ]);
 
   // Scènes d'une génération précédente devenues inutiles : on les retire pour ne pas laisser d'audio orphelin.
-  const before = project.voice?.scenes.length ?? 0;
-  await Promise.all(
-    Array.from({ length: Math.max(0, before - glued.parts.length) }, (_unused, i) =>
-      bucket.file(voiceScenePath(project.id, glued.parts.length + i)).delete({ ignoreNotFound: true }),
+  const previous = project.voice?.scenes ?? [];
+  await Promise.all([
+    ...Array.from({ length: Math.max(0, previous.length - parts.length) }, (_unused, i) =>
+      bucket.file(voiceScenePath(project.id, parts.length + i)).delete({ ignoreNotFound: true }),
     ),
-  );
+    // Second MP3 d'une scène qui n'est plus dite à deux voix, ou qui a disparu.
+    ...previous.flatMap((timing, index) =>
+      timing.unisonStoragePath && !unison[index] ? [bucket.file(timing.unisonStoragePath).delete({ ignoreNotFound: true })] : [],
+    ),
+  ]);
 
   return {
     storagePath,
@@ -209,7 +236,15 @@ export async function generateVoice(
     durationSeconds: joined.durationSeconds,
     characters,
     model: VOICE_MODEL,
-    scenes: joined.scenes.map((timing, index) => ({ ...timing, character: cast[index]!, storagePath: voiceScenePath(project.id, index) })),
+    // Champ absent plutôt qu'undefined : Firestore refuse undefined.
+    scenes: joined.scenes.map((timing, index) => ({
+      ...timing,
+      character: cast[index]!,
+      storagePath: voiceScenePath(project.id, index),
+      ...(unisonCast[index]
+        ? { unisonCharacter: unisonCast[index]!, unisonStoragePath: voiceUnisonScenePath(project.id, index) }
+        : {}),
+    })),
     scriptHash: textHash(voiceSignature(script)),
     character: voiceCharacter(project.appearance),
     generatedAt: new Date().toISOString(),

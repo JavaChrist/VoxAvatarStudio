@@ -203,9 +203,22 @@ function renderShots(project: Project, voice: Voice, duo: boolean): RenderShot[]
     const start = scene === 0 ? 0 : voice.scenes[scene]!.start;
     const end = scene === scenes.length - 1 ? voice.durationSeconds : voice.scenes[scene + 1]!.start;
     if (!(end > start)) return [];
-    return [duo ? { scene, shot, start, end, speaker: sceneSpeaker(item) } : { scene, shot, start, end }];
+    if (!duo) return [{ scene, shot, start, end }];
+    const speaker = sceneSpeaker(item);
+    // Réplique dite à deux voix : les deux bouches bougent, un gros plan sur l'une d'elles ne veut rien dire.
+    if (speaker === "both") return shot === "chris_close" ? [] : [{ scene, shot, start, end }];
+    return [{ scene, shot, start, end, speaker }];
   });
 }
+
+/**
+ * Secondes voix à poser en parallèle de voice.mp3 : une réplique dite à deux voix a un MP3 de plus,
+ * joué au début de sa scène. La voix principale, elle, est déjà recollée dans voice.mp3.
+ */
+const unisonVoices = (voice: Voice) =>
+  voice.scenes.flatMap((timing, scene) =>
+    timing.unisonStoragePath ? [{ scene, path: timing.unisonStoragePath, start: timing.start }] : [],
+  );
 
 const resultPath = (renderId: string) => `render-jobs/${renderId}.result.json`;
 
@@ -264,7 +277,8 @@ function duoJob(main: Appearance, partner: Appearance, format: VideoFormat, clip
       },
       clips: clips
         .filter((clip) => clip.speaker === speaker)
-        .map(({ scene, start, end }) => ({ scene, start, end })),
+        // Sur une réplique dite à deux voix, le clip du second personnage porte le suffixe -duo.
+        .map(({ scene, start, end, video }) => ({ scene, start, end, ...(video.unison === true ? { unison: true } : {}) })),
     };
   });
 }
@@ -351,6 +365,7 @@ export async function startRender(
       // Le duo transparent passe par le montage Remotion : ses gros plans survivent. Le solo est exporté tel quel.
       shots: transparent && !duo ? [] : renderShots(project, voice, duo !== null),
       duo,
+      voices: duo ? unisonVoices(voice) : [],
       outputPath: renderArchivePath(project.id, renderId, backdrop.mode),
     };
     await adminBucket()

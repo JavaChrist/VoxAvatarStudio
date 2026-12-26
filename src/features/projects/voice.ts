@@ -1,6 +1,6 @@
 // Voix off d'un projet. Partagé entre le serveur et le navigateur : aucun secret ici.
 import { appearanceCharacter, type Appearance, type CharacterId } from "./appearance.ts";
-import { sceneSpeaker, type Script } from "./script.ts";
+import { isUnison, sceneSpeaker, type SceneSpeaker, type Script } from "./script.ts";
 
 /** Début et fin d'une scène dans l'audio, en secondes. */
 export interface SceneTiming {
@@ -10,6 +10,10 @@ export interface SceneTiming {
   character?: CharacterId;
   /** MP3 de cette seule scène, gardé pour l'avatar : un clip par réplique. Absent sur les voix d'avant le duo. */
   storagePath?: string;
+  /** Second personnage quand la scène est dite à deux voix ; absent sinon. */
+  unisonCharacter?: CharacterId;
+  /** MP3 du second personnage sur une scène dite à deux voix : posé en parallèle au montage, et dit son clip. */
+  unisonStoragePath?: string;
 }
 
 /** Alignement caractère par caractère renvoyé par la synthèse vocale. */
@@ -45,7 +49,10 @@ export const SCENE_SEPARATOR = "\n\n";
 /** Texte lu par la voix : le texte parlé des scènes, dans l'ordre. */
 export const voiceText = (script: Script) => script.scenes.map((scene) => scene.spokenText).join(SCENE_SEPARATOR);
 
-/** Personnages attendus scène par scène : le second quand la scène lui donne la parole, sinon le principal. */
+/**
+ * Personnages attendus scène par scène : le second quand la scène lui donne la parole, sinon le principal.
+ * Une scène dite à deux voix porte ici le principal ; le second vient de voiceUnisonCast.
+ */
 export function voiceCast(script: Script, appearance: Appearance | null, partner: Appearance | null = null): CharacterId[] {
   const main = voiceCharacter(appearance);
   const second = partner ? appearanceCharacter(partner) : null;
@@ -53,11 +60,31 @@ export function voiceCast(script: Script, appearance: Appearance | null, partner
 }
 
 /**
+ * Caractères facturés par ElevenLabs : le texte lu, plus une seconde fois celui des scènes dites à deux voix,
+ * synthétisées une fois par personnage. Sans second personnage, personne ne parle à deux voix : c'est le texte lu.
+ */
+export const voiceBilledCharacters = (script: Script, partner: Appearance | null = null) =>
+  voiceText(script).length +
+  voiceUnisonCast(script, partner).reduce(
+    (total, character, index) => total + (character ? script.scenes[index]!.spokenText.length : 0),
+    0,
+  );
+
+/** Second personnage attendu scène par scène, seulement sur les scènes dites à deux voix. */
+export function voiceUnisonCast(script: Script, partner: Appearance | null = null): (CharacterId | null)[] {
+  const second = partner ? appearanceCharacter(partner) : null;
+  return script.scenes.map((scene) => (second && isUnison(scene) ? second : null));
+}
+
+/** Marque du locuteur dans la signature : une réplique échangée ou mise à deux voix périme la voix. */
+const SPEAKER_MARKS: Record<SceneSpeaker, string> = { main: "", partner: "\u0001", both: "\u0002" };
+
+/**
  * Texte signé par scriptHash : le texte parlé, marqué du locuteur.
  * Échanger deux répliques entre les personnages périme la voix ; sur un projet solo la signature est le texte lu.
  */
 export const voiceSignature = (script: Script) =>
-  script.scenes.map((scene) => (sceneSpeaker(scene) === "partner" ? `\u0001${scene.spokenText}` : scene.spokenText)).join(SCENE_SEPARATOR);
+  script.scenes.map((scene) => `${SPEAKER_MARKS[sceneSpeaker(scene)]}${scene.spokenText}`).join(SCENE_SEPARATOR);
 
 /** Empreinte FNV-1a 32 bits (pas cryptographique) : suffit pour détecter une modification du texte. */
 export function textHash(text: string): string {
@@ -117,6 +144,10 @@ export const voiceCharacter = (appearance: Appearance | null): CharacterId => (a
 export const voiceSceneCharacter = (voice: Voice, index: number): CharacterId =>
   voice.scenes?.[index]?.character ?? voice.character ?? "chris";
 
+/** Second personnage qui dit cette scène dans la voix enregistrée, null si elle n'est pas dite à deux voix. */
+export const voiceSceneUnisonCharacter = (voice: Voice, index: number): CharacterId | null =>
+  voice.scenes?.[index]?.unisonCharacter ?? null;
+
 /** Vrai si la voix n'est plus celle des personnages du projet, scène par scène. */
 export function isVoiceOtherCharacter(
   voice: Voice,
@@ -125,7 +156,10 @@ export function isVoiceOtherCharacter(
   partner: Appearance | null = null,
 ): boolean {
   if (!script) return (voice.character ?? "chris") !== voiceCharacter(appearance);
-  return voiceCast(script, appearance, partner).some((character, index) => character !== voiceSceneCharacter(voice, index));
+  return (
+    voiceCast(script, appearance, partner).some((character, index) => character !== voiceSceneCharacter(voice, index)) ||
+    voiceUnisonCast(script, partner).some((character, index) => character !== voiceSceneUnisonCharacter(voice, index))
+  );
 }
 
 /** Vrai si la voix est à refaire : le texte parlé, le locuteur ou le personnage a changé. */

@@ -7,8 +7,8 @@ import {
   SCRIPT_LIMITS,
   SHOTS,
   shotLabel,
-  SPEAKERS,
-  SPEAKER_LABELS,
+  SCENE_SPEAKERS,
+  SCENE_SPEAKER_LABELS,
   countWords,
   durationFit,
   estimateSeconds,
@@ -16,7 +16,7 @@ import {
   validateScriptEdit,
   type Script,
   type Shot,
-  type Speaker,
+  type SceneSpeaker,
 } from "@/features/projects/script";
 import { WORDS_PER_SECOND } from "@/features/projects/schema";
 import { parseScriptMode, scriptPersistMethod, type ScriptMode } from "@/features/projects/script-prompt";
@@ -33,7 +33,7 @@ interface DraftScene {
   /** Vide = automatique. */
   shot: Shot | "";
   /** Qui parle : le personnage principal, sauf duo. */
-  speaker: Speaker;
+  speaker: SceneSpeaker;
 }
 
 interface Draft {
@@ -546,12 +546,12 @@ export function ScriptEditor({
                     <Select
                       id={`${fieldId}-scene-${index}-speaker`}
                       value={scene.speaker}
-                      onChange={(event) => updateScene(index, { speaker: event.target.value as Speaker })}
+                      onChange={(event) => updateScene(index, { speaker: event.target.value as SceneSpeaker })}
                       disabled={disabled}
                     >
-                      {SPEAKERS.map((speaker) => (
+                      {SCENE_SPEAKERS.map((speaker) => (
                         <option key={speaker} value={speaker}>
-                          {SPEAKER_LABELS[speaker]}
+                          {SCENE_SPEAKER_LABELS[speaker]}
                         </option>
                       ))}
                     </Select>
