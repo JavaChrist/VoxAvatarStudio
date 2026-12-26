@@ -1,6 +1,7 @@
 import "server-only";
 import { FieldPath, FieldValue, Timestamp, type DocumentSnapshot } from "firebase-admin/firestore";
 import { outfitPose, readAppearance, readPartner, type Appearance } from "@/features/projects/appearance";
+import { duplicateFields } from "@/features/projects/duplicate";
 import type { ProjectCard } from "@/features/projects/library";
 import { planNewProjectFolder, planProjectFlags, planProjectMove, readPlacement, type OwnedFolder, type PlacedProject } from "@/features/projects/organization";
 import { VIDEO_FORMATS, type Project, type ProjectInput } from "@/features/projects/schema";
@@ -130,6 +131,25 @@ export async function createProject(
     });
   });
   return toProject(await ref.get());
+}
+
+export type DuplicateResult = { ok: true; id: string } | { ok: false; error: string; message: string; status: number };
+
+/** Copie un projet dans le même dossier. Un montage est refusé : sa timeline pointe vers les fichiers de l'original. */
+export async function duplicateProject(uid: string, id: string): Promise<DuplicateResult> {
+  const project = await getProject(uid, id);
+  if (!project) return { ok: false, error: "not_found", message: "Ce projet n'existe plus.", status: 404 };
+  if (project.kind === "montage") {
+    return { ok: false, error: "montage_not_supported", message: "Un montage ne se duplique pas encore.", status: 422 };
+  }
+  const ref = projects().doc();
+  await ref.set({
+    ...duplicateFields(project),
+    ownerUid: uid,
+    createdAt: FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+  return { ok: true, id: ref.id };
 }
 
 /**
@@ -539,12 +559,9 @@ export async function deleteProject(uid: string, id: string, removeFiles: Projec
   const ref = projects().doc(id);
   const snapshot = await ref.get();
   if (!snapshot.exists || snapshot.get("ownerUid") !== uid) return false;
-  const renders = [
-    ...Object.values((snapshot.get("renders") ?? {}) as Record<string, { renderId?: unknown }>),
-    ...Object.values((snapshot.get("transparentRenders") ?? {}) as Record<string, { renderId?: unknown }>),
-  ];
-  const renderIds = renders.flatMap(({ renderId }) => (typeof renderId === "string" ? [renderId] : []));
   const project = toProject(snapshot);
+  // Bibliothèque comprise : les rendus récents ne sont plus dans renders ni transparentRenders.
+  const renderIds = project.renderLibrary.map((render) => render.renderId);
   const budgetRef = adminDb().collection("projectBudgets").doc(id);
   const budgetSnap = await budgetRef.get();
   const rawCleared = budgetSnap.get("expensesClearedAt");
