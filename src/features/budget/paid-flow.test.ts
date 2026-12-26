@@ -344,4 +344,38 @@ describe("paid-flow", () => {
     if (!second.ok) assert.equal(second.error, "in_progress");
     assert.equal(mem.submits(), 1);
   });
+  it("rend la réservation quand le verrou de l'opération est déjà pris", async () => {
+    const mem = memoryPorts(granted(usd(5)));
+    const operation = "generate_avatar_video:9:16#09:partner";
+    const first = await runPaidFlow({
+      ports: mem.ports,
+      envelope: granted(usd(5)),
+      operation,
+      estimateMicros: usd(1),
+      clientOperationId: "a",
+      submit: async () => true,
+      actualMicros: () => null,
+      settleMode: "deferred",
+    });
+    assert.equal(first.ok, true);
+    const reserved = mem.envelope().reservedMicros;
+    const blocked = await runPaidFlow({
+      ports: mem.ports,
+      envelope: mem.envelope(),
+      operation,
+      estimateMicros: usd(1),
+      clientOperationId: "b",
+      submit: async () => {
+        mem.bumpSubmit();
+        return true;
+      },
+      actualMicros: () => null,
+      settleMode: "deferred",
+    });
+    assert.equal(blocked.ok, false);
+    if (!blocked.ok) assert.equal(blocked.error, "in_progress");
+    assert.equal(mem.submits(), 0);
+    assert.equal(mem.envelope().reservedMicros, reserved);
+    assert.equal(mem.hold("h-b")?.state, "released");
+  });
 });

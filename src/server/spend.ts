@@ -1,5 +1,5 @@
 import "server-only";
-import { FieldValue } from "firebase-admin/firestore";
+import { FieldPath, FieldValue } from "firebase-admin/firestore";
 import { avatarCostUsd } from "@/features/projects/pricing";
 import type { AvatarVideo } from "@/features/projects/video";
 import { usdToMicros } from "@/features/budget/money";
@@ -18,6 +18,9 @@ import type { UsdMicros } from "@/features/budget/money";
 import type { Envelope } from "@/features/budget/types";
 
 const budgetDoc = (projectId: string) => adminDb().collection("projectBudgets").doc(projectId);
+
+/** Chemin de l'entrée d'une opération dans la carte des verrous : le nom contient `:` et `#`, d'où FieldPath. */
+const spendLockField = (operation: string) => new FieldPath("spendLocks", operation);
 
 function firestorePorts(uid: string, projectId: string, actor: BudgetActor): PaidPorts {
   return {
@@ -51,10 +54,10 @@ function firestorePorts(uid: string, projectId: string, actor: BudgetActor): Pai
       const ref = budgetDoc(projectId);
       await adminDb().runTransaction(async (transaction) => {
         const snap = await transaction.get(ref);
-        const locks = { ...((snap.get("spendLocks") as Record<string, string> | undefined) ?? {}) };
+        const locks = (snap.get("spendLocks") as Record<string, string> | undefined) ?? {};
         if (locks[operation] !== holdId) return;
-        delete locks[operation];
-        transaction.set(ref, { spendLocks: locks, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+        // Un `set` fusionné garderait la clé : seul FieldValue.delete() retire vraiment une entrée de la carte.
+        transaction.update(ref, spendLockField(operation), FieldValue.delete(), "updatedAt", FieldValue.serverTimestamp());
       });
     },
   };
@@ -120,8 +123,7 @@ export async function settleStudioHold(
     const locks = { ...((snap.get("spendLocks") as Record<string, string> | undefined) ?? {}) };
     const operation = Object.entries(locks).find(([, id]) => id === holdId)?.[0];
     if (operation) {
-      delete locks[operation];
-      await ref.set({ spendLocks: locks, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      await ref.update(spendLockField(operation), FieldValue.delete(), "updatedAt", FieldValue.serverTimestamp());
     }
   }
   return result;

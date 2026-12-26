@@ -35,6 +35,13 @@ const videoLock = createProjectLock();
 export const isVideoBusy = videoLock.isBusy;
 export const withVideoLock = videoLock.run;
 
+/**
+ * Suivi des clips chez fal : un seul relevé à la fois par projet, mais distinct du verrou de lancement.
+ * Un relevé peut durer le temps d'une copie de vidéo : il ne doit pas faire croire qu'une génération est en cours.
+ */
+const videoPollLock = createProjectLock();
+export const withVideoPollLock = videoPollLock.run;
+
 /** Rendu final en cours de lancement ou de suivi sur GitHub Actions. */
 const renderLock = createProjectLock();
 export const isRenderBusy = renderLock.isBusy;

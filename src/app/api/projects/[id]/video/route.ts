@@ -6,7 +6,7 @@ import { hasEnv } from "@/server/env";
 import { errorCode } from "@/server/firebase-admin";
 import { readAnimationPrompt } from "@/features/projects/animation";
 import { getProject, saveAnimationPrompt, saveAvatar, updateAvatar } from "@/server/projects";
-import { isVoiceBusy, withVideoLock } from "@/server/script-lock";
+import { isVoiceBusy, withVideoLock, withVideoPollLock } from "@/server/script-lock";
 import { getSessionUser } from "@/server/session";
 import { estimateAvatarCostUsd } from "@/features/projects/pricing";
 import { usdToMicros } from "@/features/budget/money";
@@ -161,7 +161,7 @@ export async function GET(_request: Request, { params }: Context) {
   try {
     if (hasEnv("FAL_KEY")) {
       // Si un autre suivi tourne déjà sur ce projet, on renvoie simplement l'état enregistré.
-      await withVideoLock(id, async () => {
+      await withVideoPollLock(id, async () => {
         let changed = false;
         for (const video of [...Object.values(project.avatars), ...Object.values(project.partnerAvatars)]) {
           const updated = await refreshAvatar(id, video);

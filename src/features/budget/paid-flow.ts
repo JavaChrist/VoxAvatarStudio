@@ -101,6 +101,8 @@ export async function runPaidFlow<T>(input: {
 
   const locked = await input.ports.claimLock(input.operation, reserved.hold.id, reserved.replay);
   if (!locked.ok) {
+    // La réservation qu'on vient de poser ne servira pas : on la rend tout de suite, sinon l'enveloppe la garde pour rien.
+    if (!reserved.replay) await input.ports.settle(reserved.hold.id, { kind: "release" }, "lock_busy");
     return { ok: false, error: "in_progress", status: 409 };
   }
 
