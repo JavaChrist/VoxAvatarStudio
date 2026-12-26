@@ -12,7 +12,8 @@ import {
   isVoiceStale,
   voiceCast,
   voiceCharacter,
-  voiceSceneCharacter,
+  voiceSceneCharacters,
+  voiceUnisonCast,
   voiceBilledCharacters,
   type Voice,
 } from "@/features/projects/voice";
@@ -96,7 +97,10 @@ export function VoicePanel({ projectId, script, initialVoice, appearance, partne
 
   const speaker = CHARACTER_LABELS[voiceCharacter(appearance)];
   // Noms des personnages qui lisent le script, dans l'ordre d'apparition : un seul hors duo.
-  const cast = script ? [...new Set(voiceCast(script, appearance, partner))] : [];
+  // Une scène dite à deux voix ajoute le second personnage, même s'il ne parle nulle part ailleurs.
+  const cast = script
+    ? [...new Set([...voiceCast(script, appearance, partner), ...voiceUnisonCast(script, partner).filter((character) => character !== null)])]
+    : [];
   const speakers = cast.length > 1 ? cast.map((character) => CHARACTER_LABELS[character]).join(" et ") : speaker;
 
   const generate = async () => {
@@ -152,6 +156,8 @@ export function VoicePanel({ projectId, script, initialVoice, appearance, partne
   }
 
   const stale = voice ? isVoiceStale(voice, script, appearance, partner) : false;
+  // Nommer le personnage de chaque scène dès que la voix en fait parler plusieurs.
+  const named = cast.length > 1 || (voice?.scenes ?? []).some((timing) => timing.unisonCharacter);
   const characters = voiceBilledCharacters(script, partner);
   const buttonIcon = busy ? <LoaderCircle className="size-4 animate-spin" aria-hidden /> : voice ? <RefreshCw className="size-4" aria-hidden /> : <Mic className="size-4" aria-hidden />;
   const buttonLabel = busy ? "Génération en cours…" : voice ? "Régénérer la voix" : "Générer la voix";
@@ -229,7 +235,7 @@ export function VoicePanel({ projectId, script, initialVoice, appearance, partne
             <li key={index} className="flex justify-between gap-3 bg-black px-4 py-2 tabular-nums">
               <span className="text-quiet">
                 Scène {index + 1}
-                {cast.length > 1 ? ` · ${CHARACTER_LABELS[voiceSceneCharacter(voice, index)]}` : ""}
+                {named ? ` · ${voiceSceneCharacters(voice, index).map((character) => CHARACTER_LABELS[character]).join(" & ")}` : ""}
               </span>
               <span>
                 {formatSeconds(timing.start)} → {formatSeconds(timing.end)}

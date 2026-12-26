@@ -148,6 +148,15 @@ export const voiceSceneCharacter = (voice: Voice, index: number): CharacterId =>
 export const voiceSceneUnisonCharacter = (voice: Voice, index: number): CharacterId | null =>
   voice.scenes?.[index]?.unisonCharacter ?? null;
 
+/**
+ * Personnages qui disent cette scène dans la voix enregistrée : deux sur une scène dite à deux voix,
+ * le principal d'abord.
+ */
+export function voiceSceneCharacters(voice: Voice, index: number): CharacterId[] {
+  const unison = voiceSceneUnisonCharacter(voice, index);
+  return unison ? [voiceSceneCharacter(voice, index), unison] : [voiceSceneCharacter(voice, index)];
+}
+
 /** Vrai si la voix n'est plus celle des personnages du projet, scène par scène. */
 export function isVoiceOtherCharacter(
   voice: Voice,

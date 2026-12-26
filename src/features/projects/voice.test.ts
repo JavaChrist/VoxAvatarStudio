@@ -10,6 +10,7 @@ import {
   textHash,
   voiceCast,
   voiceSceneCharacter,
+  voiceSceneCharacters,
   voiceSceneUnisonCharacter,
   voiceSignature,
   voiceUnisonCast,
@@ -110,6 +111,8 @@ describe("scène dite à deux voix", () => {
     } as Voice;
     assert.equal(voiceSceneUnisonCharacter(voice, 1), "ines");
     assert.equal(isVoiceStale(voice, ensemble, CHRIS, INES), false);
+    assert.deepEqual(voiceSceneCharacters(voice, 0), ["chris"]);
+    assert.deepEqual(voiceSceneCharacters(voice, 1), ["chris", "ines"]);
   });
 });
 
