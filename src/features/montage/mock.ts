@@ -1,4 +1,5 @@
 import type { MediaLibraryItem, MediaLibraryResponse } from "../projects/media.ts";
+import { DEFAULT_APPEARANCE, outfitPose } from "../projects/appearance.ts";
 import type { Project } from "../projects/schema.ts";
 
 const topics = [
@@ -10,7 +11,7 @@ const topics = [
   "Capsule campagne",
   "Tutoriel signature",
   "Voix off archive",
-  "Lancement boutique",
+  "Lancement boutique : pourquoi vos clients abandonnent leur panier et comment les faire revenir",
   "Webinaire clients",
   "Portrait Chris 01",
   "Portrait Chris 02",
@@ -24,6 +25,12 @@ export function mockMontageLibrary(): MediaLibraryResponse {
   const items: MediaLibraryItem[] = [];
   topics.forEach((topic, index) => {
     const id = `proj${index + 1}abcdefghijklmn`;
+    const avatarInfo = {
+      character: "Chris",
+      thumbnail: outfitPose(DEFAULT_APPEARANCE)?.thumbnail,
+      createdAt: `2026-12-${String(20 - index).padStart(2, "0")}T10:00:00.000Z`,
+      archived: topic === "Voix off archive",
+    };
     items.push({
       id: `avatar:${id}:9:16`,
       category: "avatar",
@@ -36,6 +43,7 @@ export function mockMontageLibrary(): MediaLibraryResponse {
       sourceProjectId: id,
       sourceProjectTopic: topic,
       durationSeconds: 8 + index,
+      ...avatarInfo,
       bakedCaptions: true,
       media: media(id, "avatar-9x16.mp4"),
     });
@@ -51,6 +59,7 @@ export function mockMontageLibrary(): MediaLibraryResponse {
       sourceProjectId: id,
       sourceProjectTopic: topic,
       durationSeconds: 7,
+      ...avatarInfo,
       media: media(id, "avatar-1x1.mp4"),
     });
     items.push({

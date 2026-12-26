@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { MediaLibraryItem } from "../projects/media.ts";
-import { filterLibraryItems, groupMediaLibrary, mediaTitle } from "./library-groups.ts";
+import { avatarMeta, filterLibraryItems, groupAvatars, groupMediaLibrary, mediaMeta, mediaTitle } from "./library-groups.ts";
 
 const item = (patch: Partial<MediaLibraryItem> & Pick<MediaLibraryItem, "id" | "category" | "label">): MediaLibraryItem => ({
   clipTypes: [],
@@ -41,6 +41,29 @@ describe("bibliothèque par dossiers", () => {
     ];
     const filtered = filterLibraryItems(items, { query: "piano", category: "all", origin: "all", currentProjectId: "p1" });
     assert.deepEqual(filtered.map((row) => row.id), ["b"]);
+  });
+
+  it("réunit les formats d'un avatar par projet, montage courant d'abord, puis dans l'ordre reçu", () => {
+    const avatar = (projectId: string, topic: string, format: string, patch: Partial<MediaLibraryItem> = {}) =>
+      item({ id: `avatar:${projectId}:${format}`, category: "avatar", label: `Inès ${format} · ${topic}`, sourceProjectId: projectId, sourceProjectTopic: topic, clipTypes: ["video"], ...patch });
+    const items = [
+      avatar("p3", "Zoo", "9:16", { character: "Inès", durationSeconds: 12, createdAt: "2026-12-14T10:00:00.000Z" }),
+      avatar("p3", "Zoo", "1:1"),
+      avatar("p2", "Abeilles", "9:16", { archived: true }),
+      avatar("p1", "Montage", "9:16"),
+    ];
+    const groups = groupAvatars(items, "p1");
+    assert.deepEqual(groups.map((group) => [group.name, group.variants.length]), [["Montage", 1], ["Zoo", 2], ["Abeilles", 1]]);
+    assert.equal(avatarMeta(groups[1]!), "Inès · 12 s · 14 déc. 2026");
+    assert.equal(groups[2]!.archived, true);
+    const found = filterLibraryItems(items, { query: "ines zoo", category: "avatar", origin: "all", currentProjectId: "p1" });
+    assert.equal(found.length, 2);
+  });
+
+  it("ne répète pas le nom du projet dans son dossier", () => {
+    const voice = item({ id: "v", category: "voice", label: "Voix", sourceProjectTopic: "Zoo", durationSeconds: 12 });
+    assert.equal(mediaMeta(voice), "Zoo · 12 s");
+    assert.equal(mediaMeta(voice, true), "12 s");
   });
 
   it("masque les imports du montage courant avec le filtre Autres projets", () => {

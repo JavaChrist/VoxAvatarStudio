@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { ChevronRight, Folder, Image as ImageIcon, Music, PanelLeftClose, Search, Type, Upload, Video } from "lucide-react";
 import type { MediaCategory, MediaLibraryItem } from "@/features/projects/media";
 import { clipTypeForItem } from "@/features/montage/edit";
+import { AvatarCards } from "@/features/montage/AvatarCards";
 import { PROJECT_BUCKETS, filterLibraryItems, groupMediaLibrary, mediaMeta, mediaTitle, type LibraryFolder } from "@/features/montage/library-groups";
 import type { ImportProgress } from "@/features/montage/upload-client";
 import { inputClass } from "@/ui/fields";
@@ -32,11 +33,13 @@ function KindIcon({ item }: { item: MediaLibraryItem }) {
 
 function MediaRow({
   item,
+  inFolder = false,
   highlighted,
   onAdd,
   onInspect,
 }: {
   item: MediaLibraryItem;
+  inFolder?: boolean;
   highlighted: boolean;
   onAdd: (item: MediaLibraryItem) => void;
   onInspect: (item: MediaLibraryItem) => void;
@@ -54,8 +57,8 @@ function MediaRow({
     >
       <KindIcon item={item} />
       <button type="button" className="min-w-0 flex-1 text-left" onClick={() => onInspect(item)}>
-        <p className="truncate text-xs font-medium text-ink">{mediaTitle(item)}</p>
-        <p className="truncate text-[11px] text-quiet">{item.unusableReason ?? mediaMeta(item)}</p>
+        <p className="line-clamp-2 text-xs font-medium break-words text-ink">{mediaTitle(item)}</p>
+        <p className="line-clamp-2 text-[11px] text-quiet">{item.unusableReason ?? mediaMeta(item, inFolder)}</p>
       </button>
       {usable ? (
         <button type="button" className={`${buttonSecondary} min-h-8 px-2 text-xs`} onClick={() => onAdd(item)}>
@@ -164,7 +167,7 @@ export function MontageLibraryPanel({
           <Search className="pointer-events-none absolute top-2.5 left-2 size-3.5 text-quiet" aria-hidden />
           <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Rechercher" className={`${inputClass} pl-7`} />
         </label>
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))] gap-2">
           <Select value={category} aria-label="Catégorie" onChange={(event) => setCategory(event.target.value as (typeof CATEGORIES)[number]["id"])}>
             {CATEGORIES.map((row) => (
               <option key={row.id} value={row.id}>
@@ -181,21 +184,29 @@ export function MontageLibraryPanel({
         {truncated ? <p className="text-[11px] text-accent">Liste tronquée : affine la recherche.</p> : null}
       </div>
       <div ref={listRef} className="scrollbar-none min-h-0 flex-1 overflow-y-auto overscroll-contain p-2">
-        {folders.length === 0 ? <p className="px-2 py-6 text-center text-xs text-muted">Aucun média pour l&apos;instant. Importe un fichier ou ouvre un projet source.</p> : null}
+        {folders.length === 0 ? (
+          <p className="px-2 py-6 text-center text-xs text-muted">
+            {query.trim() ? "Aucun résultat dans cette catégorie." : "Aucun média pour l'instant. Importe un fichier ou ouvre un projet source."}
+          </p>
+        ) : null}
         {origin === "others" ? (
           <p className="mb-2 px-2 text-[11px] text-quiet">Le filtre « Autres projets » masque les médias importés de ce montage.</p>
         ) : null}
-        {folders.map((folder) => (
-          <FolderBlock
-            key={folder.id}
-            folder={folder}
-            open={isOpen(folder.id)}
-            highlightedIds={highlightedIds ?? []}
-            onToggle={() => toggle(folder.id)}
-            onAdd={onAdd}
-            onInspect={onInspect}
-          />
-        ))}
+        {category === "avatar" && visible.length > 0 ? (
+          <AvatarCards key={`${query}|${origin}`} items={visible} currentProjectId={currentProjectId} searching={query.trim() !== ""} onAdd={onAdd} onInspect={onInspect} />
+        ) : (
+          folders.map((folder) => (
+            <FolderBlock
+              key={folder.id}
+              folder={folder}
+              open={isOpen(folder.id)}
+              highlightedIds={highlightedIds ?? []}
+              onToggle={() => toggle(folder.id)}
+              onAdd={onAdd}
+              onInspect={onInspect}
+            />
+          ))
+        )}
       </div>
     </aside>
   );
@@ -221,7 +232,7 @@ function FolderBlock({
       <button type="button" className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs font-medium hover:bg-hover" onClick={onToggle}>
         <ChevronRight className={`size-3.5 shrink-0 text-quiet transition-transform ${open ? "rotate-90" : ""}`} aria-hidden />
         <Folder className="size-3.5 text-muted" aria-hidden />
-        <span className="min-w-0 flex-1 truncate">{folder.name}</span>
+        <span className="line-clamp-2 min-w-0 flex-1 break-words" title={folder.name}>{folder.name}</span>
         <span className="text-[10px] text-quiet">{folder.count}</span>
       </button>
       {open && folder.kind === "project" ? (
@@ -232,7 +243,7 @@ function FolderBlock({
                 <p className="px-2 text-[10px] tracking-wide text-quiet uppercase">{bucket.label}</p>
                 <ul>
                   {folder.buckets[bucket.id].map((item) => (
-                    <MediaRow key={item.id} item={item} highlighted={highlightedIds.includes(item.id)} onAdd={onAdd} onInspect={onInspect} />
+                    <MediaRow key={item.id} item={item} inFolder highlighted={highlightedIds.includes(item.id)} onAdd={onAdd} onInspect={onInspect} />
                   ))}
                 </ul>
               </div>

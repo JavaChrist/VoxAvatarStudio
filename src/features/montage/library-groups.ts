@@ -49,18 +49,20 @@ export function projectBucket(category: MediaCategory): ProjectBucketId | null {
   return null;
 }
 
+/** Recherche sans tenir compte de la casse ni des accents. */
+const searchable = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
 export function filterLibraryItems(
   items: readonly MediaLibraryItem[],
   options: { query: string; category: "all" | MediaCategory; origin: "all" | "current" | "others"; currentProjectId: string },
 ): MediaLibraryItem[] {
-  const needle = options.query.trim().toLowerCase();
+  const words = searchable(options.query).split(/\s+/).filter(Boolean);
   return items.filter((item) => {
     if (options.category !== "all" && item.category !== options.category) return false;
     if (options.origin === "current" && item.sourceProjectId !== options.currentProjectId) return false;
     if (options.origin === "others" && (!item.sourceProjectId || item.sourceProjectId === options.currentProjectId)) return false;
-    if (!needle) return true;
-    const hay = `${item.label} ${item.sourceProjectTopic ?? ""}`.toLowerCase();
-    return hay.includes(needle);
+    const hay = searchable(`${item.label} ${item.sourceProjectTopic ?? ""}`);
+    return words.every((word) => hay.includes(word));
   });
 }
 
@@ -143,9 +145,58 @@ export function mediaTitle(item: MediaLibraryItem): string {
   return item.label;
 }
 
-export function mediaMeta(item: MediaLibraryItem): string {
+/** Projets affichés d'un coup dans la liste des avatars. */
+export const AVATAR_PAGE = 8;
+
+export interface AvatarGroup {
+  id: string;
+  name: string;
+  current: boolean;
+  archived: boolean;
+  /** Une vidéo par format. */
+  variants: MediaLibraryItem[];
+}
+
+/** Vidéos d'avatar par projet : celui du montage d'abord, puis l'ordre reçu du serveur (modifiés récemment en tête). */
+export function groupAvatars(items: readonly MediaLibraryItem[], currentProjectId: string): AvatarGroup[] {
+  const groups = new Map<string, AvatarGroup>();
+  for (const item of items) {
+    if (item.category !== "avatar") continue;
+    const id = item.sourceProjectId ?? item.id;
+    const group = groups.get(id) ?? {
+      id,
+      name: item.sourceProjectTopic ?? item.label,
+      current: id === currentProjectId,
+      archived: item.archived === true,
+      variants: [],
+    };
+    group.variants.push(item);
+    groups.set(id, group);
+  }
+  return [...groups.values()].sort((a, b) => Number(b.current) - Number(a.current));
+}
+
+/** « Inès · 12 s · 14 déc. 2026 ». */
+export function avatarMeta(group: AvatarGroup): string {
+  const first = group.variants[0];
+  const created = first?.createdAt ? new Date(first.createdAt) : null;
+  return [
+    first?.character,
+    first?.durationSeconds ? formatDuration(first.durationSeconds) : null,
+    created && !Number.isNaN(created.getTime())
+      ? created.toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric", timeZone: "Europe/Paris" })
+      : null,
+    group.current ? "ce montage" : null,
+    group.archived ? "archivé" : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/** `inFolder` : le nom du projet est déjà écrit sur son dossier, inutile de le répéter. */
+export function mediaMeta(item: MediaLibraryItem, inFolder = false): string {
   const parts: string[] = [];
-  if (item.sourceProjectTopic && item.category !== "import") parts.push(item.sourceProjectTopic);
+  if (!inFolder && item.sourceProjectTopic && item.category !== "import") parts.push(item.sourceProjectTopic);
   if (item.durationSeconds && item.durationSeconds > 0) parts.push(formatDuration(item.durationSeconds));
   if (item.archived) parts.push("archivé");
   if (item.voiceStale) parts.push("voix périmée");
@@ -166,7 +217,7 @@ export function formatDuration(seconds: number): string {
   return m > 0 ? `${m} min ${s} s` : `${s} s`;
 }
 
-function formatHint(item: MediaLibraryItem): string {
+export function formatHint(item: MediaLibraryItem): string {
   const match = item.label.match(/(9:16|4:5|1:1|16:9)/);
   return match?.[1] ?? "vidéo";
 }
