@@ -123,7 +123,8 @@ export interface DuoCloseUp {
  * `fullBodyScale` est l'agrandissement d'un gros plan sur un personnage seul en pied, et le duo le
  * montre deja plus petit : l'ecart entre `avatarHeight` et la hauteur de son cadre le rattrape.
  *
- * `group` borne le cadrage : si le groupe entier tient dans le cadre agrandi, personne n'en sort.
+ * `group` borne le cadrage horizontal : si le groupe tient dans le cadre agrandi, personne n'en sort sur les côtés.
+ * `neighbors` : les autres personnages. Un gros plan sur le plus petit ne doit pas faire sortir leur tête du haut.
  */
 export function duoCloseUp(
   box: DuoBox,
@@ -132,12 +133,21 @@ export function duoCloseUp(
   fullBodyScale: number,
   headTop: number,
   group?: DuoSpan,
+  neighbors: readonly { box: DuoBox; body: DuoBody }[] = [],
 ): DuoCloseUp {
-  const scale = (fullBodyScale * avatarHeight) / box.height;
+  const desired = (fullBodyScale * avatarHeight) / box.height;
+  const speakerHead = box.top + box.height * body.y;
+  // Tête d'un voisin après agrandissement qui pose la tête du locuteur à `headTop` :
+  // headTop + scale * (voisin − locuteur). Si le voisin est plus grand, trop zoomer le coupe en haut.
+  let scale = desired;
+  for (const other of neighbors) {
+    const otherHead = other.box.top + other.box.height * other.body.y;
+    const rise = speakerHead - otherHead;
+    if (rise > 1e-6) scale = Math.min(scale, headTop / rise);
+  }
   // Sans agrandissement, le point fixe ne veut rien dire : le cadrage ne bouge pas.
   if (!(scale > 1 + 1e-6)) return { scale: 1, originX: 0.5, originY: 0.5 };
   const center = box.left + box.width * (body.x + body.width / 2);
-  const head = box.top + box.height * body.y;
   let originX = (scale * center - 0.5) / (scale - 1);
   // Un point p arrive en scale * p - (scale - 1) * originX : on fait glisser le cadrage
   // juste assez pour ramener le groupe dans l'image, quand il peut y tenir.
@@ -150,6 +160,6 @@ export function duoCloseUp(
   return {
     scale,
     originX,
-    originY: (scale * head - headTop) / (scale - 1),
+    originY: (scale * speakerHead - headTop) / (scale - 1),
   };
 }

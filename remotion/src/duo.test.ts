@@ -136,4 +136,19 @@ describe("duo dans un cadre 16:9", () => {
       close(scale * places[index]!.height * body.height, fullBodyScale * avatarHeight * body.height, `hauteur du corps de ${who}`);
     }
   });
+
+  it("ne coupe pas la tete de l'adulte pendant un gros plan sur l'enfant", () => {
+    const child: DuoLayer[] = [
+      { speaker: "main", scale: 1, body: CHRIS, clips: [] },
+      { speaker: "partner", scale: 0.62, body: INES, clips: [] },
+    ];
+    const places = duoBoxes(child, avatarHeight, WIDE_RATIO);
+    const span = duoSpan(child, places);
+    const neighbors = [{ box: places[0]!, body: CHRIS }];
+    const { scale, originY } = duoCloseUp(places[1]!, INES, avatarHeight, fullBodyScale, headTop, span, neighbors);
+    const chrisHead = places[0]!.top + places[0]!.height * CHRIS.y;
+    const mapped = originY + scale * (chrisHead - originY);
+    assert.ok(scale <= 1 + 1e-9, `gros plan sur l'enfant : ${scale}`);
+    assert.ok(mapped >= -1e-9, `tete de Chris pendant le gros plan sur l'enfant : ${mapped}`);
+  });
 });

@@ -557,6 +557,7 @@ export function Short({
       FULL_BODY_CLOSE_UP_SCALE[format],
       CLOSE_UP_HEAD_TOP[format],
       duoGroup,
+      duoLayers.flatMap((layer, other) => (other === index ? [] : [{ box: duoPlaces[other]!, body: layer.body }])),
     );
     return [{ from, until, ...place }];
   });
