@@ -3,7 +3,7 @@ import { parseGuestVoicePut } from "@/features/projects/guest-voice";
 import { clearCharacterVoice, getCharacterVoice, saveCharacterVoice } from "@/server/character-voices";
 import { hasEnv } from "@/server/env";
 import { errorCode } from "@/server/firebase-admin";
-import { deleteAccountVoice, hostStudioVoices, listAccountVoices, mergeVoiceLists } from "@/server/providers/elevenlabs";
+import { deleteAccountVoice, ElevenLabsVoiceError, hostStudioVoices, listAccountVoices, mergeVoiceLists } from "@/server/providers/elevenlabs";
 import { getSessionUser } from "@/server/session";
 
 type Context = { params: Promise<{ id: string }> };
@@ -16,11 +16,7 @@ const guestId = (raw: string) => {
 
 async function releaseIvc(previous: { source: string; voiceId: string } | null) {
   if (previous?.source !== "ivc") return;
-  try {
-    await deleteAccountVoice(previous.voiceId);
-  } catch (error) {
-    console.error("[guest-voice] previous ivc not deleted", errorCode(error));
-  }
+  await deleteAccountVoice(previous.voiceId);
 }
 
 export async function GET(_request: Request, { params }: Context) {
@@ -60,7 +56,13 @@ export async function PUT(request: Request, { params }: Context) {
       voiceName: chosen?.name ?? parsed.voiceId,
       source: "library",
     });
-    if (previous && previous.voiceId !== assignment.voiceId) await releaseIvc(previous);
+    if (previous && previous.voiceId !== assignment.voiceId) {
+      try {
+        await releaseIvc(previous);
+      } catch (error) {
+        console.error("[guest-voice] previous ivc not deleted", errorCode(error));
+      }
+    }
     return Response.json({ assignment }, { headers: NO_STORE });
   } catch (error) {
     console.error("[guest-voice] assign failed", errorCode(error));
@@ -74,8 +76,16 @@ export async function DELETE(_request: Request, { params }: Context) {
   const id = guestId((await params).id);
   if (!id) return Response.json({ error: "not_a_guest" }, { status: 400 });
   try {
-    const previous = await clearCharacterVoice(id);
-    await releaseIvc(previous);
+    const previous = await getCharacterVoice(id);
+    try {
+      await releaseIvc(previous);
+    } catch (error) {
+      if (error instanceof ElevenLabsVoiceError) {
+        return Response.json({ error: error.code }, { status: error.code === "provider_busy" ? 503 : 502 });
+      }
+      throw error;
+    }
+    await clearCharacterVoice(id);
     return Response.json({ assignment: null, character: characterLabel(id) }, { headers: NO_STORE });
   } catch (error) {
     console.error("[guest-voice] clear failed", errorCode(error));

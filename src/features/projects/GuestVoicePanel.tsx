@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AudioLines, LoaderCircle, Mic, Square } from "lucide-react";
+import { AudioLines, LoaderCircle, Mic, Pause, Play, Square, Trash2 } from "lucide-react";
 import { characterLabel, type CharacterId } from "@/features/projects/appearance";
 import type { GuestVoiceAssignment, GuestVoiceLibraryItem } from "@/features/projects/guest-voice";
 import { GUEST_VOICE_MAX_BYTES, GUEST_VOICE_READING_TEXT } from "@/features/projects/guest-voice";
@@ -15,10 +15,10 @@ import {
   mixToMono,
   recordingSecondsOk,
 } from "@/features/projects/guest-voice-wav";
-import { buttonSecondary } from "@/ui/buttons";
+import { buttonDanger, buttonSecondary } from "@/ui/buttons";
 import { inputClass, textareaClass } from "@/ui/fields";
 import { Select } from "@/ui/Select";
-import { quietPlayer } from "@/ui/media";
+import { DEFAULT_PLAYER_VOLUME, quietPlayer } from "@/ui/media";
 import { useModal } from "@/ui/modal/ModalProvider";
 
 const ERRORS: Record<string, string> = {
@@ -39,6 +39,7 @@ const ERRORS: Record<string, string> = {
     "La clé API ElevenLabs n'a pas le droit de créer des voix. Dans elevenlabs.io → API Keys, passe Voices en Write (Instant Voice Clone) sur la clé de Vox, puis réessaie. En attendant, tu peux associer une voix déjà dans la liste.",
   slots: "Plus de place pour une voix custom sur le compte ElevenLabs. Supprime une voix dans My Voices, puis réessaie.",
   plan: "Ce forfait ElevenLabs n'inclut pas le clone depuis un extrait. Associe une voix déjà dans la liste, ou change de forfait.",
+  preview_unavailable: "ElevenLabs n'a pas d'extrait pour cette voix. Tu peux l'associer quand même.",
 };
 
 async function blobToWavFile(blob: Blob): Promise<File> {
@@ -83,6 +84,8 @@ export function GuestVoicePanel({ characterId }: Props) {
   const startedAtRef = useRef(0);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const previewUrlRef = useRef<string | null>(null);
+  const listenRef = useRef<HTMLAudioElement | null>(null);
+  const [listening, setListening] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -199,10 +202,13 @@ export function GuestVoicePanel({ characterId }: Props) {
   };
 
   const unlink = async () => {
+    const cloned = assignment?.source === "ivc";
     const ok = await modal.destructive({
-      title: `Retirer la voix de ${name} ?`,
-      body: "Les projets avec cet invité ne pourront plus générer de voix tant qu'une autre n'est pas associée. Si la voix venait d'un extrait, le clone sera aussi retiré du compte ElevenLabs.",
-      confirmLabel: "Retirer",
+      title: `Supprimer la voix de ${name} ?`,
+      body: cloned
+        ? "Le clone sera retiré d'ElevenLabs. Tu pourras ensuite enregistrer un nouvel extrait et recréer la voix."
+        : "Les projets avec cet invité ne pourront plus générer de voix tant qu'une autre n'est pas associée.",
+      confirmLabel: "Supprimer",
       cancelLabel: "Annuler",
     });
     if (!ok) return;
@@ -212,8 +218,12 @@ export function GuestVoicePanel({ characterId }: Props) {
       if (response.status === 401) return router.replace("/connexion");
       const data = await response.json().catch(() => null);
       if (!response.ok) return fail(data?.error);
+      const removedId = assignment?.voiceId;
       setAssignment(null);
       setSelected("");
+      if (cloned && removedId) {
+        setVoices((current) => current.filter((voice) => voice.id !== removedId));
+      }
     } finally {
       setBusy(false);
     }
@@ -235,12 +245,49 @@ export function GuestVoicePanel({ characterId }: Props) {
     setPreviewFile(null);
   };
 
+  const stopListen = () => {
+    listenRef.current?.pause();
+    listenRef.current = null;
+    setListening(false);
+  };
+
+  const toggleListen = async () => {
+    if (!selected) return;
+    if (listening) {
+      stopListen();
+      return;
+    }
+    const voice = voices.find((item) => item.id === selected);
+    const src = voice?.previewUrl ?? `/api/characters/voices/${encodeURIComponent(selected)}/preview`;
+    const audio = new Audio(src);
+    audio.volume = DEFAULT_PLAYER_VOLUME;
+    listenRef.current = audio;
+    audio.onended = () => {
+      listenRef.current = null;
+      setListening(false);
+    };
+    audio.onerror = () => {
+      listenRef.current = null;
+      setListening(false);
+      void fail("preview_unavailable");
+    };
+    setListening(true);
+    try {
+      await audio.play();
+    } catch {
+      listenRef.current = null;
+      setListening(false);
+      await fail("preview_unavailable");
+    }
+  };
+
   useEffect(
     () => () => {
       if (recorderRef.current?.state === "recording") recorderRef.current.stop();
       streamRef.current?.getTracks().forEach((track) => track.stop());
       if (timerRef.current) clearInterval(timerRef.current);
       if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
+      listenRef.current?.pause();
     },
     [],
   );
@@ -325,11 +372,19 @@ export function GuestVoicePanel({ characterId }: Props) {
         </p>
       ) : (
         <div className="mt-3 flex flex-col gap-4">
-          <p className="text-sm text-muted">
-            {assignment
-              ? `Voix actuelle : ${assignment.voiceName}${assignment.source === "ivc" ? " (créée depuis un extrait)" : " (compte ElevenLabs)"}.`
-              : "Aucune voix associée : la synthèse restera bloquée tant que tu n'en choisis pas une."}
-          </p>
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-sm text-muted">
+              {assignment
+                ? `Voix actuelle : ${assignment.voiceName}${assignment.source === "ivc" ? " (créée depuis un extrait)" : " (compte ElevenLabs)"}.`
+                : "Aucune voix associée : la synthèse restera bloquée tant que tu n'en choisis pas une."}
+            </p>
+            {assignment && (
+              <button type="button" className={buttonDanger} disabled={busy} onClick={() => void unlink()}>
+                <Trash2 className="size-4" aria-hidden />
+                Supprimer cette voix
+              </button>
+            )}
+          </div>
 
           {listError && <p className="text-sm text-danger">{ERRORS[listError] ?? ERRORS.provider_error}</p>}
 
@@ -337,7 +392,15 @@ export function GuestVoicePanel({ characterId }: Props) {
             <label className="flex min-w-0 flex-1 flex-col gap-1 text-sm">
               <span className="text-muted">Voix du compte</span>
               {options.length > 0 ? (
-                <Select value={selected} disabled={busy} onChange={(event) => setSelected(event.target.value)} aria-label={`Voix ElevenLabs pour ${name}`}>
+                <Select
+                  value={selected}
+                  disabled={busy}
+                  onChange={(event) => {
+                    stopListen();
+                    setSelected(event.target.value);
+                  }}
+                  aria-label={`Voix ElevenLabs pour ${name}`}
+                >
                   <option value="">Choisir une voix</option>
                   {options.map((voice) => (
                     <option key={voice.id} value={voice.id}>
@@ -351,11 +414,18 @@ export function GuestVoicePanel({ characterId }: Props) {
                   value={selected}
                   disabled={busy}
                   placeholder="Colle un identifiant de voix ElevenLabs"
-                  onChange={(event) => setSelected(event.target.value.trim())}
+                  onChange={(event) => {
+                    stopListen();
+                    setSelected(event.target.value.trim());
+                  }}
                   aria-label={`Identifiant de voix ElevenLabs pour ${name}`}
                 />
               )}
             </label>
+            <button type="button" className={buttonSecondary} disabled={busy || !selected} onClick={() => void toggleListen()}>
+              {listening ? <Pause className="size-4" aria-hidden /> : <Play className="size-4" aria-hidden />}
+              {listening ? "Arrêter" : "Écouter"}
+            </button>
             <button type="button" className={buttonSecondary} disabled={busy || !selected} onClick={() => void assignLibrary()}>
               Associer
             </button>
@@ -425,16 +495,6 @@ export function GuestVoicePanel({ characterId }: Props) {
             </div>
           </div>
 
-          {assignment && (
-            <button
-              type="button"
-              className="inline-flex cursor-pointer items-center self-start rounded-md px-1 py-0.5 text-xs text-quiet transition-colors duration-150 hover:text-danger focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-40"
-              disabled={busy}
-              onClick={() => void unlink()}
-            >
-              Retirer la voix
-            </button>
-          )}
         </div>
       )}
     </div>

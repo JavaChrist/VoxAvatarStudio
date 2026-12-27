@@ -61,6 +61,35 @@ describe("voix des invités", () => {
     assert.deepEqual(parseElevenLabsVoiceList({}), []);
   });
 
+  it("garde l'extrait https et ignore une URL dangereuse", () => {
+    assert.deepEqual(
+      parseElevenLabsVoiceList({
+        voices: [
+          {
+            voice_id: "c38kUX8pkfYO2kHyqfFy",
+            name: "Chris",
+            preview_url: "https://cdn.example/chris.mp3",
+            samples: [{ sample_id: "sampleA1" }],
+          },
+        ],
+      }),
+      [
+        {
+          id: "c38kUX8pkfYO2kHyqfFy",
+          name: "Chris",
+          previewUrl: "https://cdn.example/chris.mp3",
+          sampleId: "sampleA1",
+        },
+      ],
+    );
+    assert.deepEqual(
+      parseElevenLabsVoiceList({
+        voices: [{ voice_id: "c38kUX8pkfYO2kHyqfFy", name: "Chris", preview_url: "javascript:alert(1)" }],
+      }),
+      [{ id: "c38kUX8pkfYO2kHyqfFy", name: "Chris" }],
+    );
+  });
+
   it("ne confond plus un 401 de droits avec un quota", () => {
     assert.equal(
       mapElevenLabsVoiceFailure(401, {

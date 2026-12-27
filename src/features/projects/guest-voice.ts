@@ -16,6 +16,32 @@ export interface GuestVoiceAssignment {
 export interface GuestVoiceLibraryItem {
   id: string;
   name: string;
+  previewUrl?: string;
+  sampleId?: string;
+}
+
+const SAMPLE_ID_PATTERN = /^[a-zA-Z0-9_-]{6,80}$/;
+
+/** URL d'extrait audio https uniquement (pas de javascript: ni http). */
+export function parseHttpsAudioUrl(value: unknown): string | undefined {
+  if (typeof value !== "string" || value.length > 2048) return undefined;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:") return undefined;
+    return url.href;
+  } catch {
+    return undefined;
+  }
+}
+
+function firstSampleId(samples: unknown): string | undefined {
+  if (!Array.isArray(samples)) return undefined;
+  for (const entry of samples) {
+    if (!entry || typeof entry !== "object") continue;
+    const sampleId = (entry as Record<string, unknown>).sample_id;
+    if (typeof sampleId === "string" && SAMPLE_ID_PATTERN.test(sampleId)) return sampleId;
+  }
+  return undefined;
 }
 
 export function parseElevenLabsVoiceList(body: unknown): GuestVoiceLibraryItem[] {
@@ -26,7 +52,11 @@ export function parseElevenLabsVoiceList(body: unknown): GuestVoiceLibraryItem[]
     const voice = entry as Record<string, unknown>;
     const id = typeof voice.voice_id === "string" ? voice.voice_id : "";
     const name = typeof voice.name === "string" ? voice.name.trim() : "";
-    return id ? [{ id, name: name || id }] : [];
+    if (!id) return [];
+    const sharing = voice.sharing && typeof voice.sharing === "object" ? (voice.sharing as Record<string, unknown>) : {};
+    const previewUrl = parseHttpsAudioUrl(voice.preview_url) ?? parseHttpsAudioUrl(sharing.preview_url);
+    const sampleId = firstSampleId(voice.samples);
+    return [{ id, name: name || id, ...(previewUrl ? { previewUrl } : {}), ...(sampleId ? { sampleId } : {}) }];
   });
 }
 

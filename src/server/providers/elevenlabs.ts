@@ -61,16 +61,19 @@ export function hostStudioVoices(): GuestVoiceLibraryItem[] {
 }
 
 export function mergeVoiceLists(...lists: GuestVoiceLibraryItem[][]): GuestVoiceLibraryItem[] {
-  const seen = new Set<string>();
-  const out: GuestVoiceLibraryItem[] = [];
+  const byId = new Map<string, GuestVoiceLibraryItem>();
   for (const list of lists) {
     for (const voice of list) {
-      if (seen.has(voice.id)) continue;
-      seen.add(voice.id);
-      out.push(voice);
+      const previous = byId.get(voice.id);
+      if (!previous) {
+        byId.set(voice.id, { ...voice });
+        continue;
+      }
+      if (!previous.previewUrl && voice.previewUrl) previous.previewUrl = voice.previewUrl;
+      if (!previous.sampleId && voice.sampleId) previous.sampleId = voice.sampleId;
     }
   }
-  return out;
+  return [...byId.values()];
 }
 
 export async function listAccountVoices(): Promise<GuestVoiceLibraryItem[]> {
@@ -104,6 +107,41 @@ export async function createInstantVoiceClone(input: {
   const body = (await response.json()) as { voice_id?: unknown; requires_verification?: unknown };
   if (typeof body.voice_id !== "string" || !body.voice_id) throw new ElevenLabsVoiceError("voice_invalid", "ivc sans voice_id");
   return { voiceId: body.voice_id, requiresVerification: body.requires_verification === true };
+}
+
+/** Extrait public ou premier sample du compte — pas de synthèse TTS. */
+export async function fetchVoicePreviewAudio(voiceId: string): Promise<Response> {
+  const response = await elevenLabsFetch(`/voices/${encodeURIComponent(voiceId)}`, {
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!response.ok) await throwFromElevenLabs(response, "preview");
+  const listed = parseElevenLabsVoiceList({ voices: [await response.json()] });
+  const item = listed[0];
+  if (item?.previewUrl) {
+    const audio = await fetch(item.previewUrl, { signal: AbortSignal.timeout(20_000) });
+    if (audio.ok && audio.body) {
+      return new Response(audio.body, {
+        headers: {
+          "Content-Type": audio.headers.get("content-type") || "audio/mpeg",
+          "Cache-Control": "private, max-age=3600",
+        },
+      });
+    }
+  }
+  if (item?.sampleId) {
+    const sample = await elevenLabsFetch(
+      `/voices/${encodeURIComponent(voiceId)}/samples/${encodeURIComponent(item.sampleId)}/audio`,
+      { signal: AbortSignal.timeout(20_000) },
+    );
+    if (!sample.ok) await throwFromElevenLabs(sample, "preview-sample");
+    return new Response(sample.body, {
+      headers: {
+        "Content-Type": sample.headers.get("content-type") || "audio/mpeg",
+        "Cache-Control": "private, max-age=3600",
+      },
+    });
+  }
+  throw new ElevenLabsVoiceError("voice_invalid", "preview missing");
 }
 
 /** Retire un clone du compte ElevenLabs. Les voix de bibliothèque ne sont pas touchées ici. */
