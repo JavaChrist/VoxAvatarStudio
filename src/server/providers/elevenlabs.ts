@@ -1,8 +1,13 @@
 import "server-only";
 import { isHostCharacter, type CharacterId } from "@/features/projects/appearance";
-import { mapElevenLabsVoiceFailure, type GuestVoiceLibraryItem, type GuestVoiceProviderCode } from "@/features/projects/guest-voice";
+import {
+  mapElevenLabsVoiceFailure,
+  parseElevenLabsVoiceList,
+  type GuestVoiceLibraryItem,
+  type GuestVoiceProviderCode,
+} from "@/features/projects/guest-voice";
 import { getCharacterVoice } from "../character-voices";
-import { requireEnv, requireVoiceId } from "../env";
+import { hasEnv, requireEnv, requireVoiceId, voiceEnvKey } from "../env";
 
 const API = "https://api.elevenlabs.io/v1";
 
@@ -43,19 +48,42 @@ export async function resolveVoiceId(character: CharacterId): Promise<string> {
   return assigned.voiceId;
 }
 
+/** Voix Chris et Inès déjà au coffre : utilisables même si la liste du compte est illisible. */
+export function hostStudioVoices(): GuestVoiceLibraryItem[] {
+  const hosts: GuestVoiceLibraryItem[] = [];
+  if (hasEnv("ELEVENLABS_API_KEY") && process.env[voiceEnvKey("chris")]?.trim()) {
+    hosts.push({ id: requireVoiceId("chris"), name: "Chris" });
+  }
+  if (hasEnv("ELEVENLABS_API_KEY") && process.env[voiceEnvKey("ines")]?.trim()) {
+    hosts.push({ id: requireVoiceId("ines"), name: "Inès" });
+  }
+  return hosts;
+}
+
+export function mergeVoiceLists(...lists: GuestVoiceLibraryItem[][]): GuestVoiceLibraryItem[] {
+  const seen = new Set<string>();
+  const out: GuestVoiceLibraryItem[] = [];
+  for (const list of lists) {
+    for (const voice of list) {
+      if (seen.has(voice.id)) continue;
+      seen.add(voice.id);
+      out.push(voice);
+    }
+  }
+  return out;
+}
+
 export async function listAccountVoices(): Promise<GuestVoiceLibraryItem[]> {
-  const response = await fetch("https://api.elevenlabs.io/v2/voices?page_size=100", {
-    headers: { "xi-api-key": requireEnv("ELEVENLABS_API_KEY") },
-    signal: AbortSignal.timeout(20_000),
-  });
-  if (!response.ok) await throwFromElevenLabs(response, "list");
-  const body = (await response.json()) as { voices?: { voice_id?: unknown; name?: unknown }[] };
-  const voices = Array.isArray(body.voices) ? body.voices : [];
-  return voices.flatMap((voice) => {
-    const id = typeof voice.voice_id === "string" ? voice.voice_id : "";
-    const name = typeof voice.name === "string" ? voice.name.trim() : "";
-    return id ? [{ id, name: name || id }] : [];
-  });
+  const key = requireEnv("ELEVENLABS_API_KEY");
+  const urls = ["https://api.elevenlabs.io/v2/voices?page_size=100", "https://api.elevenlabs.io/v1/voices"];
+  let last: Response | null = null;
+  for (const url of urls) {
+    const response = await fetch(url, { headers: { "xi-api-key": key }, signal: AbortSignal.timeout(20_000) });
+    if (response.ok) return parseElevenLabsVoiceList(await response.json());
+    last = response;
+  }
+  if (last) await throwFromElevenLabs(last, "list");
+  return [];
 }
 
 export async function createInstantVoiceClone(input: {

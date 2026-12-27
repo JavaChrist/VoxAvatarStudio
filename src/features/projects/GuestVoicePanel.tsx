@@ -16,7 +16,7 @@ import {
   recordingSecondsOk,
 } from "@/features/projects/guest-voice-wav";
 import { buttonSecondary } from "@/ui/buttons";
-import { textareaClass } from "@/ui/fields";
+import { inputClass, textareaClass } from "@/ui/fields";
 import { Select } from "@/ui/Select";
 import { quietPlayer } from "@/ui/media";
 import { useModal } from "@/ui/modal/ModalProvider";
@@ -67,6 +67,7 @@ export function GuestVoicePanel({ characterId }: Props) {
   const name = characterLabel(characterId);
   const [assignment, setAssignment] = useState<GuestVoiceAssignment | null>(null);
   const [voices, setVoices] = useState<GuestVoiceLibraryItem[]>([]);
+  const [listError, setListError] = useState<string | null>(null);
   const [selected, setSelected] = useState("");
   const [consent, setConsent] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -103,8 +104,8 @@ export function GuestVoicePanel({ characterId }: Props) {
         setAssignment(next);
         setSelected(next?.voiceId ?? "");
       }
-      if (library.ok) setVoices(Array.isArray(libraryBody?.voices) ? libraryBody.voices : []);
-      else if (libraryBody?.error === "not_configured") setVoices([]);
+      setVoices(Array.isArray(libraryBody?.voices) ? libraryBody.voices : []);
+      setListError(typeof libraryBody?.listError === "string" ? libraryBody.listError : library.ok ? null : (libraryBody?.error ?? "provider_error"));
       setLoading(false);
     })();
     return () => {
@@ -330,17 +331,30 @@ export function GuestVoicePanel({ characterId }: Props) {
               : "Aucune voix associée : la synthèse restera bloquée tant que tu n'en choisis pas une."}
           </p>
 
+          {listError && <p className="text-sm text-danger">{ERRORS[listError] ?? ERRORS.provider_error}</p>}
+
           <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
             <label className="flex min-w-0 flex-1 flex-col gap-1 text-sm">
               <span className="text-muted">Voix du compte</span>
-              <Select value={selected} disabled={busy || options.length === 0} onChange={(event) => setSelected(event.target.value)} aria-label={`Voix ElevenLabs pour ${name}`}>
-                <option value="">{options.length === 0 ? "Aucune voix listée" : "Choisir une voix"}</option>
-                {options.map((voice) => (
-                  <option key={voice.id} value={voice.id}>
-                    {voice.name}
-                  </option>
-                ))}
-              </Select>
+              {options.length > 0 ? (
+                <Select value={selected} disabled={busy} onChange={(event) => setSelected(event.target.value)} aria-label={`Voix ElevenLabs pour ${name}`}>
+                  <option value="">Choisir une voix</option>
+                  {options.map((voice) => (
+                    <option key={voice.id} value={voice.id}>
+                      {voice.name}
+                    </option>
+                  ))}
+                </Select>
+              ) : (
+                <input
+                  className={inputClass}
+                  value={selected}
+                  disabled={busy}
+                  placeholder="Colle un identifiant de voix ElevenLabs"
+                  onChange={(event) => setSelected(event.target.value.trim())}
+                  aria-label={`Identifiant de voix ElevenLabs pour ${name}`}
+                />
+              )}
             </label>
             <button type="button" className={buttonSecondary} disabled={busy || !selected} onClick={() => void assignLibrary()}>
               Associer

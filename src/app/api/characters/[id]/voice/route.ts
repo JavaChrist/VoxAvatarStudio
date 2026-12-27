@@ -3,7 +3,7 @@ import { parseGuestVoicePut } from "@/features/projects/guest-voice";
 import { clearCharacterVoice, getCharacterVoice, saveCharacterVoice } from "@/server/character-voices";
 import { hasEnv } from "@/server/env";
 import { errorCode } from "@/server/firebase-admin";
-import { deleteAccountVoice, ElevenLabsVoiceError, listAccountVoices } from "@/server/providers/elevenlabs";
+import { deleteAccountVoice, hostStudioVoices, listAccountVoices, mergeVoiceLists } from "@/server/providers/elevenlabs";
 import { getSessionUser } from "@/server/session";
 
 type Context = { params: Promise<{ id: string }> };
@@ -47,17 +47,22 @@ export async function PUT(request: Request, { params }: Context) {
   if (!parsed.ok) return Response.json({ error: parsed.error }, { status: 400 });
 
   try {
-    const voices = await listAccountVoices();
-    const chosen = voices.find((voice) => voice.id === parsed.voiceId);
-    if (!chosen) return Response.json({ error: "voice_unknown" }, { status: 400 });
+    let listed = hostStudioVoices();
+    try {
+      listed = mergeVoiceLists(listed, await listAccountVoices());
+    } catch (error) {
+      console.error("[guest-voice] list skipped on assign", errorCode(error));
+    }
+    const chosen = listed.find((voice) => voice.id === parsed.voiceId);
     const previous = await getCharacterVoice(id);
-    const assignment = await saveCharacterVoice(user, id, { voiceId: chosen.id, voiceName: chosen.name, source: "library" });
+    const assignment = await saveCharacterVoice(user, id, {
+      voiceId: parsed.voiceId,
+      voiceName: chosen?.name ?? parsed.voiceId,
+      source: "library",
+    });
     if (previous && previous.voiceId !== assignment.voiceId) await releaseIvc(previous);
     return Response.json({ assignment }, { headers: NO_STORE });
   } catch (error) {
-    if (error instanceof ElevenLabsVoiceError) {
-      return Response.json({ error: error.code }, { status: error.code === "provider_busy" ? 503 : 502 });
-    }
     console.error("[guest-voice] assign failed", errorCode(error));
     return Response.json({ error: "server_error" }, { status: 500 });
   }

@@ -4,6 +4,7 @@ import {
   guestIdsOnProject,
   isElevenLabsVoiceId,
   mapElevenLabsVoiceFailure,
+  parseElevenLabsVoiceList,
   parseGuestVoiceAssignment,
   parseGuestVoicePut,
 } from "./guest-voice.ts";
@@ -51,6 +52,13 @@ describe("voix des invités", () => {
     });
     assert.equal(stereo[0], 0.5);
     assert.equal(downsample(new Float32Array([1, 1, 0, 0]), 4, 2).length, 2);
+  });
+
+  it("lit la liste v1 ou v2 d'ElevenLabs", () => {
+    assert.deepEqual(parseElevenLabsVoiceList({ voices: [{ voice_id: "c38kUX8pkfYO2kHyqfFy", name: "Chris" }] }), [
+      { id: "c38kUX8pkfYO2kHyqfFy", name: "Chris" },
+    ]);
+    assert.deepEqual(parseElevenLabsVoiceList({}), []);
   });
 
   it("ne confond plus un 401 de droits avec un quota", () => {

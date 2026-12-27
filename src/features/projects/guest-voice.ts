@@ -18,6 +18,18 @@ export interface GuestVoiceLibraryItem {
   name: string;
 }
 
+export function parseElevenLabsVoiceList(body: unknown): GuestVoiceLibraryItem[] {
+  const root = body && typeof body === "object" ? (body as Record<string, unknown>) : {};
+  const voices = Array.isArray(root.voices) ? root.voices : [];
+  return voices.flatMap((entry) => {
+    if (!entry || typeof entry !== "object") return [];
+    const voice = entry as Record<string, unknown>;
+    const id = typeof voice.voice_id === "string" ? voice.voice_id : "";
+    const name = typeof voice.name === "string" ? voice.name.trim() : "";
+    return id ? [{ id, name: name || id }] : [];
+  });
+}
+
 /** Plafond de l'extrait (limite d'entrée d'une fonction Vercel ~4,5 Mo). Préférer un MP3 d'1 à 2 min. */
 export const GUEST_VOICE_MAX_BYTES = 4 * 1024 * 1024;
 
