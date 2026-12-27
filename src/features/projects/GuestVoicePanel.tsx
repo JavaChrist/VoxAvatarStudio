@@ -34,7 +34,11 @@ const ERRORS: Record<string, string> = {
   record_too_short: `Lis au moins ${GUEST_VOICE_RECORD_MIN_SECONDS} secondes, d'une traite, dans un endroit calme.`,
   provider_busy: "ElevenLabs est saturé pour le moment. Réessaie dans une minute.",
   provider_error: "ElevenLabs n'a pas pu créer ou lister la voix. Réessaie.",
-  quota: "Le compte ElevenLabs refuse l'opération (quota, slots de voix, ou droits).",
+  quota: "Le quota ElevenLabs (crédits ou opérations voix) est épuisé. Vérifie l'abonnement, puis réessaie.",
+  permission:
+    "La clé API ElevenLabs n'a pas le droit de créer des voix. Dans elevenlabs.io → API Keys, passe Voices en Write (Instant Voice Clone) sur la clé de Vox, puis réessaie. En attendant, tu peux associer une voix déjà dans la liste.",
+  slots: "Plus de place pour une voix custom sur le compte ElevenLabs. Supprime une voix dans My Voices, puis réessaie.",
+  plan: "Ce forfait ElevenLabs n'inclut pas le clone depuis un extrait. Associe une voix déjà dans la liste, ou change de forfait.",
 };
 
 async function blobToWavFile(blob: Blob): Promise<File> {

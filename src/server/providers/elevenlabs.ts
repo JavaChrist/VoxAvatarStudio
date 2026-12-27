@@ -1,6 +1,6 @@
 import "server-only";
 import { isHostCharacter, type CharacterId } from "@/features/projects/appearance";
-import type { GuestVoiceLibraryItem } from "@/features/projects/guest-voice";
+import { mapElevenLabsVoiceFailure, type GuestVoiceLibraryItem, type GuestVoiceProviderCode } from "@/features/projects/guest-voice";
 import { getCharacterVoice } from "../character-voices";
 import { requireEnv, requireVoiceId } from "../env";
 
@@ -15,17 +15,24 @@ export function elevenLabsFetch(path: string, init: RequestInit = {}): Promise<R
 
 export class ElevenLabsVoiceError extends Error {
   constructor(
-    readonly code: "provider_busy" | "provider_error" | "voice_invalid" | "quota" | "needs_verification",
+    readonly code: GuestVoiceProviderCode,
     detail: string,
   ) {
     super(detail);
   }
 }
 
-function mapStatus(status: number): ElevenLabsVoiceError["code"] {
-  if (status === 429) return "provider_busy";
-  if (status === 401 || status === 403) return "quota";
-  return "provider_error";
+async function throwFromElevenLabs(response: Response, action: string): Promise<never> {
+  const text = await response.text();
+  let body: unknown = null;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    body = null;
+  }
+  const mapped = mapElevenLabsVoiceFailure(response.status, body);
+  console.error("[guest-voice]", action, mapped.log);
+  throw new ElevenLabsVoiceError(mapped.code, mapped.log);
 }
 
 /** Identifiant ElevenLabs utilisé pour la synthèse : coffre pour Chris/Inès, fiche invité sinon. */
@@ -41,7 +48,7 @@ export async function listAccountVoices(): Promise<GuestVoiceLibraryItem[]> {
     headers: { "xi-api-key": requireEnv("ELEVENLABS_API_KEY") },
     signal: AbortSignal.timeout(20_000),
   });
-  if (!response.ok) throw new ElevenLabsVoiceError(mapStatus(response.status), `list voices ${response.status}`);
+  if (!response.ok) await throwFromElevenLabs(response, "list");
   const body = (await response.json()) as { voices?: { voice_id?: unknown; name?: unknown }[] };
   const voices = Array.isArray(body.voices) ? body.voices : [];
   return voices.flatMap((voice) => {
@@ -59,13 +66,13 @@ export async function createInstantVoiceClone(input: {
 }): Promise<{ voiceId: string; requiresVerification: boolean }> {
   const form = new FormData();
   form.set("name", input.name);
-  form.set("files", new Blob([new Uint8Array(input.bytes)], { type: input.contentType }), input.fileName);
+  form.append("files", new Blob([new Uint8Array(input.bytes)], { type: input.contentType }), input.fileName);
   const response = await elevenLabsFetch("/voices/add", {
     method: "POST",
     body: form,
     signal: AbortSignal.timeout(60_000),
   });
-  if (!response.ok) throw new ElevenLabsVoiceError(mapStatus(response.status), `ivc ${response.status}`);
+  if (!response.ok) await throwFromElevenLabs(response, "ivc");
   const body = (await response.json()) as { voice_id?: unknown; requires_verification?: unknown };
   if (typeof body.voice_id !== "string" || !body.voice_id) throw new ElevenLabsVoiceError("voice_invalid", "ivc sans voice_id");
   return { voiceId: body.voice_id, requiresVerification: body.requires_verification === true };
@@ -78,5 +85,5 @@ export async function deleteAccountVoice(voiceId: string): Promise<void> {
     signal: AbortSignal.timeout(20_000),
   });
   if (response.status === 404) return;
-  if (!response.ok) throw new ElevenLabsVoiceError(mapStatus(response.status), `delete voice ${response.status}`);
+  if (!response.ok) await throwFromElevenLabs(response, "delete");
 }

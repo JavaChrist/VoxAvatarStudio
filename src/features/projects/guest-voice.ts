@@ -64,3 +64,45 @@ export function guestIdsOnProject(appearance: Appearance | null, partner: Appear
   return [...new Set(ids)];
 }
 
+export type GuestVoiceProviderCode =
+  | "provider_busy"
+  | "provider_error"
+  | "voice_invalid"
+  | "quota"
+  | "permission"
+  | "slots"
+  | "plan"
+  | "sample_invalid";
+
+function elevenLabsDetail(body: unknown): { code: string; status: string; message: string; requestId: string } {
+  const root = body && typeof body === "object" ? (body as Record<string, unknown>) : {};
+  const detail = root.detail;
+  const fields = detail && typeof detail === "object" && !Array.isArray(detail) ? (detail as Record<string, unknown>) : {};
+  const text = typeof detail === "string" ? detail : typeof fields.message === "string" ? fields.message : "";
+  return {
+    code: typeof fields.code === "string" ? fields.code : "",
+    status: typeof fields.status === "string" ? fields.status : "",
+    message: text,
+    requestId: typeof fields.request_id === "string" ? fields.request_id : "",
+  };
+}
+
+/** Traduit une erreur ElevenLabs en code UI, sans coller le corps brut à l'écran. */
+export function mapElevenLabsVoiceFailure(httpStatus: number, body: unknown): { code: GuestVoiceProviderCode; log: string } {
+  const detail = elevenLabsDetail(body);
+  const token = `${detail.status} ${detail.code} ${detail.message}`.toLowerCase();
+  const log = `http ${httpStatus} status=${detail.status || "-"} code=${detail.code || "-"} req=${detail.requestId || "-"}`;
+  if (httpStatus === 429) return { code: "provider_busy", log };
+  if (token.includes("missing_permissions") || token.includes("insufficient_permissions") || token.includes("voices_write")) {
+    return { code: "permission", log };
+  }
+  if (token.includes("voice_limit_reached")) return { code: "slots", log };
+  if (token.includes("can_not_use_instant_voice_cloning")) return { code: "plan", log };
+  if (token.includes("quota_exceeded") || token.includes("insufficient_credits")) return { code: "quota", log };
+  if (token.includes("audio_too_short") || token.includes("too short")) return { code: "sample_invalid", log };
+  if (token.includes("invalid_api_key") || httpStatus === 401) return { code: "permission", log };
+  if (httpStatus === 403) return { code: "permission", log };
+  if (httpStatus === 422) return { code: "sample_invalid", log };
+  return { code: "provider_error", log };
+}
+

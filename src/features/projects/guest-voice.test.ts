@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { guestIdsOnProject, isElevenLabsVoiceId, parseGuestVoiceAssignment, parseGuestVoicePut } from "./guest-voice.ts";
+import {
+  guestIdsOnProject,
+  isElevenLabsVoiceId,
+  mapElevenLabsVoiceFailure,
+  parseGuestVoiceAssignment,
+  parseGuestVoicePut,
+} from "./guest-voice.ts";
 import { downsample, encodeMonoWav, mixToMono, recordingSecondsOk } from "./guest-voice-wav.ts";
 
 describe("voix des invités", () => {
@@ -45,6 +51,18 @@ describe("voix des invités", () => {
     });
     assert.equal(stereo[0], 0.5);
     assert.equal(downsample(new Float32Array([1, 1, 0, 0]), 4, 2).length, 2);
+  });
+
+  it("ne confond plus un 401 de droits avec un quota", () => {
+    assert.equal(
+      mapElevenLabsVoiceFailure(401, {
+        detail: { status: "missing_permissions", code: "unauthorized", message: "missing the permission voices_write", request_id: "abc" },
+      }).code,
+      "permission",
+    );
+    assert.equal(mapElevenLabsVoiceFailure(400, { detail: { status: "voice_limit_reached" } }).code, "slots");
+    assert.equal(mapElevenLabsVoiceFailure(400, { detail: { status: "can_not_use_instant_voice_cloning" } }).code, "plan");
+    assert.equal(mapElevenLabsVoiceFailure(401, { detail: { status: "quota_exceeded" } }).code, "quota");
   });
 
   it("liste les invités du projet, une fois chacun", () => {
