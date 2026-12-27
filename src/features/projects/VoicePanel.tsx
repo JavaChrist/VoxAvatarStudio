@@ -6,7 +6,7 @@ import { AlertTriangle, AudioLines, Captions, Check, LoaderCircle, Mic, RefreshC
 import { formatDate } from "@/features/projects/ProjectStatusBadge";
 import type { Script } from "@/features/projects/script";
 import { SUBTITLE_FORMATS } from "@/features/projects/subtitles";
-import { CHARACTER_LABELS, type Appearance } from "@/features/projects/appearance";
+import { characterLabel, type Appearance } from "@/features/projects/appearance";
 import {
   estimateVoiceCostUsd,
   isVoiceOtherCharacter,
@@ -26,7 +26,8 @@ import { SPEND_MESSAGES } from "@/features/budget/spend-messages";
 /** Messages affichés pour chaque code d'erreur renvoyé par l'API. */
 const VOICE_ERRORS: Record<string, string> = {
   ...SPEND_MESSAGES,
-  not_configured: "La clé ElevenLabs ou la voix de ce personnage n'est pas configurée sur le serveur.",
+  not_configured:
+    "La clé ElevenLabs ou la voix de ce personnage n'est pas configurée. Pour un invité, associe une voix dans Personnage (liste du compte ou extrait).",
   in_progress: "Une génération est déjà en cours pour ce projet (voix ou script). Patiente quelques secondes.",
   video_in_progress: "Une vidéo utilise cette voix chez fal. Attends qu'elle soit terminée avant de régénérer la voix.",
   script_missing: "Ce projet n'a pas encore de script. Génère-le d'abord.",
@@ -96,13 +97,13 @@ export function VoicePanel({ projectId, script, initialVoice, appearance, partne
     void loadAudio();
   };
 
-  const speaker = CHARACTER_LABELS[voiceCharacter(appearance)];
+  const speaker = characterLabel(voiceCharacter(appearance));
   // Noms des personnages qui lisent le script, dans l'ordre d'apparition : un seul hors duo.
   // Une scène dite à deux voix ajoute le second personnage, même s'il ne parle nulle part ailleurs.
   const cast = script
     ? [...new Set([...voiceCast(script, appearance, partner), ...voiceUnisonCast(script, partner).filter((character) => character !== null)])]
     : [];
-  const speakers = cast.length > 1 ? cast.map((character) => CHARACTER_LABELS[character]).join(" et ") : speaker;
+  const speakers = cast.length > 1 ? cast.map((character) => characterLabel(character)).join(" et ") : speaker;
 
   const generate = async () => {
     if (!script) return;
@@ -236,7 +237,7 @@ export function VoicePanel({ projectId, script, initialVoice, appearance, partne
             <li key={index} className="flex justify-between gap-3 bg-black px-4 py-2 tabular-nums">
               <span className="text-quiet">
                 Scène {index + 1}
-                {named ? ` · ${voiceSceneCharacters(voice, index).map((character) => CHARACTER_LABELS[character]).join(" & ")}` : ""}
+                {named ? ` · ${voiceSceneCharacters(voice, index).map((character) => characterLabel(character)).join(" & ")}` : ""}
               </span>
               <span>
                 {formatSeconds(timing.start)} → {formatSeconds(timing.end)}

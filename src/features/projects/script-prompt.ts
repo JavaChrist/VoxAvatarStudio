@@ -1,4 +1,4 @@
-import { CHARACTER_LABELS, type CharacterId } from "./appearance.ts";
+import { characterLabel, type CharacterId } from "./appearance.ts";
 import { DURATION_PRESETS, WORDS_PER_SECOND, toneLabel, type DurationPreset, type Project } from "./schema.ts";
 import { DURATION_TOLERANCE, isScriptMode, type Script, type ScriptMode } from "./script.ts";
 
@@ -21,10 +21,13 @@ const FACT_RULE = `N'invente aucun fait, chiffre, durée d'expérience, nom, off
 
 Les notes peuvent contenir des consignes de réalisation (ton, interdits, public, cadrage). Ce ne sont pas automatiquement le texte parlé : ne les recopie pas mot à mot sauf en mode Adaptation, où le texte source est le discours à respecter.`;
 
-const PRESENTERS: Record<CharacterId, string> = {
+const PRESENTERS: Record<string, string> = {
   chris: "Chris, un avatar 3D masculin au ton naturel et direct",
   ines: "Inès, une avatar féminine d'apparence réaliste, au ton naturel, chaleureux et professionnel. Quand elle parle d'elle, tout s'accorde au féminin",
 };
+
+const presenterOf = (character: CharacterId) =>
+  PRESENTERS[character] ?? `${characterLabel(character)}, un invité au ton naturel`;
 
 /** Tous les personnages vouvoient (décision de Christian, 25 déc. 2026). L'interface de l'app, elle, tutoie Christian. */
 const ADDRESS_RULE =
@@ -34,24 +37,24 @@ const ADDRESS_RULE =
  * Regles du dialogue, ajoutees seulement quand le projet a un second personnage.
  * Une scene = une seule replique : c'est l'unite envoyee a Kling, qui ne sait pas filmer deux personnes.
  */
-const duoRule = (main: CharacterId, partner: CharacterId) => `Deux personnages dialoguent : ${CHARACTER_LABELS[main]} (locuteur « main ») et ${CHARACTER_LABELS[partner]} (locuteur « partner »).
+const duoRule = (main: CharacterId, partner: CharacterId) => `Deux personnages dialoguent : ${characterLabel(main)} (locuteur « main ») et ${characterLabel(partner)} (locuteur « partner »).
 
 Règles du dialogue :
-- Indique pour chaque scène qui parle, avec le champ speaker : « main » pour ${CHARACTER_LABELS[main]}, « partner » pour ${CHARACTER_LABELS[partner]}.
+- Indique pour chaque scène qui parle, avec le champ speaker : « main » pour ${characterLabel(main)}, « partner » pour ${characterLabel(partner)}.
 - Une scène = une seule réplique, dite par une seule personne. Si les deux parlent, fais-en deux scènes.
 - C'est une vraie conversation, pas deux monologues : chaque réplique rebondit sur la précédente.
 - Alterne : jamais plus de deux scènes d'affilée pour la même personne.
-- ${CHARACTER_LABELS[main]} ouvre la vidéo avec l'accroche.
+- ${characterLabel(main)} ouvre la vidéo avec l'accroche.
 - Chaque réplique fait au moins une phrase complète : pas d'interjection isolée (« Exactement ! »), chacune est tournée séparément.
-- N'écris jamais le nom du locuteur dans le texte parlé (pas de « ${CHARACTER_LABELS[main]} : »). Les deux peuvent se nommer dans la conversation, mais rarement.`;
+- N'écris jamais le nom du locuteur dans le texte parlé (pas de « ${characterLabel(main)} : »). Les deux peuvent se nommer dans la conversation, mais rarement.`;
 
 export const systemPrompt = (character: CharacterId, partner: CharacterId | null = null) => `Tu écris des scripts de vidéos courtes pour les réseaux sociaux (TikTok, Reels, Shorts, LinkedIn).
 ${
   partner
-    ? `La vidéo est présentée face caméra par deux personnes : ${PRESENTERS[character]} ; et ${PRESENTERS[partner]}. Le texte est en français.
+    ? `La vidéo est présentée face caméra par deux personnes : ${presenterOf(character)} ; et ${presenterOf(partner)}. Le texte est en français.
 
 ${duoRule(character, partner)}`
-    : `La vidéo est présentée face caméra par ${PRESENTERS[character]}. Le texte est en français.`
+    : `La vidéo est présentée face caméra par ${presenterOf(character)}. Le texte est en français.`
 }
 
 ${ADDRESS_RULE}
@@ -66,7 +69,7 @@ Règles du texte parlé (spokenText) :
 Règles de l'intention visuelle (visualIntent) :
 - Écris-la pour chaque scène : elle sert à créer l'image fixe de la scène.
 - Une phrase courte en français qui décrit uniquement cette illustration : un sujet concret (objet, lieu, personnes en situation), facile à lire en petit.
-- Ne parle ni ${partner ? `des personnes qui présentent (${CHARACTER_LABELS[character]}, ${CHARACTER_LABELS[partner]})` : `du personnage qui présente (${CHARACTER_LABELS[character]})`}, ni de cadrage ou de caméra, ni de texte, de chiffres ou de logo à l'écran, ni d'animation.
+- Ne parle ni ${partner ? `des personnes qui présentent (${characterLabel(character)}, ${characterLabel(partner)})` : `du personnage qui présente (${characterLabel(character)})`}, ni de cadrage ou de caméra, ni de texte, de chiffres ou de logo à l'écran, ni d'animation.
 
 Longueur : respecte le nombre de mots demandé, à 10 % près. Le rythme de lecture est de ${WORDS_PER_SECOND} mots par seconde.
 

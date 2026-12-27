@@ -1,6 +1,6 @@
 import { hasActiveRenderList } from "@/features/projects/render";
 import { hasActiveProjectAvatar } from "@/features/projects/video";
-import { isVoiceConfigured } from "@/server/env";
+import { isVoiceReady } from "@/server/character-voices";
 import { errorCode } from "@/server/firebase-admin";
 import { getProject, saveVoice } from "@/server/projects";
 import { isRenderBusy, isScriptBusy, isVideoBusy, withVoiceLock } from "@/server/script-lock";
@@ -33,10 +33,10 @@ export async function POST(_request: Request, { params }: Context) {
   }
   if (!project) return Response.json({ error: "not_found" }, { status: 404 });
   // Chaque personnage a sa voix : sans la sienne, on refuse plutôt que d'en prendre une autre.
-  if (!isVoiceConfigured(voiceCharacter(project.appearance))) return Response.json({ error: "not_configured" }, { status: 503 });
+  if (!(await isVoiceReady(voiceCharacter(project.appearance)))) return Response.json({ error: "not_configured" }, { status: 503 });
   if (!project.script) return Response.json({ error: "script_missing" }, { status: 409 });
   // Duo : le second personnage lit ses propres répliques, il lui faut sa voix.
-  if (project.partner && hasPartnerLines(project.script.scenes) && !isVoiceConfigured(appearanceCharacter(project.partner))) {
+  if (project.partner && hasPartnerLines(project.script.scenes) && !(await isVoiceReady(appearanceCharacter(project.partner)))) {
     return Response.json({ error: "not_configured" }, { status: 503 });
   }
   // Le script ne doit pas changer pendant la synthèse.

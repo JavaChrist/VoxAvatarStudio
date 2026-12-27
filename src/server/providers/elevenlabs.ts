@@ -1,6 +1,8 @@
 import "server-only";
-import type { CharacterId } from "@/features/projects/appearance";
-import { VOICE_ID_KEYS, requireEnv } from "../env";
+import { isHostCharacter, type CharacterId } from "@/features/projects/appearance";
+import type { GuestVoiceLibraryItem } from "@/features/projects/guest-voice";
+import { getCharacterVoice } from "../character-voices";
+import { requireEnv, requireVoiceId } from "../env";
 
 const API = "https://api.elevenlabs.io/v1";
 
@@ -11,4 +13,70 @@ export function elevenLabsFetch(path: string, init: RequestInit = {}): Promise<R
   return fetch(`${API}${path}`, { ...init, headers });
 }
 
-export const voiceId = (character: CharacterId) => requireEnv(VOICE_ID_KEYS[character]);
+export class ElevenLabsVoiceError extends Error {
+  constructor(
+    readonly code: "provider_busy" | "provider_error" | "voice_invalid" | "quota" | "needs_verification",
+    detail: string,
+  ) {
+    super(detail);
+  }
+}
+
+function mapStatus(status: number): ElevenLabsVoiceError["code"] {
+  if (status === 429) return "provider_busy";
+  if (status === 401 || status === 403) return "quota";
+  return "provider_error";
+}
+
+/** Identifiant ElevenLabs utilisé pour la synthèse : coffre pour Chris/Inès, fiche invité sinon. */
+export async function resolveVoiceId(character: CharacterId): Promise<string> {
+  if (isHostCharacter(character)) return requireVoiceId(character);
+  const assigned = await getCharacterVoice(character);
+  if (!assigned?.voiceId) throw new Error(`Voix invitée manquante : ${character}`);
+  return assigned.voiceId;
+}
+
+export async function listAccountVoices(): Promise<GuestVoiceLibraryItem[]> {
+  const response = await fetch("https://api.elevenlabs.io/v2/voices?page_size=100", {
+    headers: { "xi-api-key": requireEnv("ELEVENLABS_API_KEY") },
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!response.ok) throw new ElevenLabsVoiceError(mapStatus(response.status), `list voices ${response.status}`);
+  const body = (await response.json()) as { voices?: { voice_id?: unknown; name?: unknown }[] };
+  const voices = Array.isArray(body.voices) ? body.voices : [];
+  return voices.flatMap((voice) => {
+    const id = typeof voice.voice_id === "string" ? voice.voice_id : "";
+    const name = typeof voice.name === "string" ? voice.name.trim() : "";
+    return id ? [{ id, name: name || id }] : [];
+  });
+}
+
+export async function createInstantVoiceClone(input: {
+  name: string;
+  bytes: Buffer;
+  fileName: string;
+  contentType: string;
+}): Promise<{ voiceId: string; requiresVerification: boolean }> {
+  const form = new FormData();
+  form.set("name", input.name);
+  form.set("files", new Blob([new Uint8Array(input.bytes)], { type: input.contentType }), input.fileName);
+  const response = await elevenLabsFetch("/voices/add", {
+    method: "POST",
+    body: form,
+    signal: AbortSignal.timeout(60_000),
+  });
+  if (!response.ok) throw new ElevenLabsVoiceError(mapStatus(response.status), `ivc ${response.status}`);
+  const body = (await response.json()) as { voice_id?: unknown; requires_verification?: unknown };
+  if (typeof body.voice_id !== "string" || !body.voice_id) throw new ElevenLabsVoiceError("voice_invalid", "ivc sans voice_id");
+  return { voiceId: body.voice_id, requiresVerification: body.requires_verification === true };
+}
+
+/** Retire un clone du compte ElevenLabs. Les voix de bibliothèque ne sont pas touchées ici. */
+export async function deleteAccountVoice(voiceId: string): Promise<void> {
+  const response = await elevenLabsFetch(`/voices/${encodeURIComponent(voiceId)}`, {
+    method: "DELETE",
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (response.status === 404) return;
+  if (!response.ok) throw new ElevenLabsVoiceError(mapStatus(response.status), `delete voice ${response.status}`);
+}

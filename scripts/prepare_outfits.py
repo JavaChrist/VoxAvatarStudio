@@ -1,10 +1,15 @@
-"""Build every reference image of a character (Chris or Inès), one per outfit, pose and output format, on pure green.
+"""Build every reference image of a character (Chris, Inès or a guest), one per outfit, pose and output format, on pure green.
 
 Sources live in Personnage/Tenues/<outfit name>/ for Chris and Personnage/Inès/Tenues/<outfit name>/ for Inès,
 one image per pose:
   debout.png  standing, full body, facing the viewer
   assis.png   seated on a chair, full body, nothing in front of the character
   bureau.png  seated behind a desk, the whole scene (desk, chair, floor) in the image
+Guests: Personnage/Invité/<name>/debout.png (and optional assis.png / bureau.png), or a single
+Personnage/Invité/<name>.png treated as standing. Drop a folder or a file, then run
+`python scripts/prepare_outfits.py --character guests`. Removing the folder (or file) and running
+again drops the guest from characters/invites.json. An optional guest.json next to the poses sets
+name, relative_height and identity.
 Every source is one cut-out subject on a plain or transparent backdrop: the script never adds scenery.
 The folder name is the name shown in the app. A missing pose image just means that pose is not offered.
 An optional retouches.json fixes what the cut got wrong, as polygons in source pixels, for example
@@ -15,13 +20,14 @@ Characters are cut out locally with rembg and never redrawn, so their identity s
 If Windows application control blocks rembg (numba DLL), cutout_plain.py does the cut with the same model.
 Kling AI Avatar keeps the input image's aspect ratio, so each format gets its own image.
 
-Usage: add --character ines for Inès (Chris by default).
+Usage: add --character ines for Inès (Chris by default), --character guests for Personnage/Invité.
        python scripts/prepare_outfits.py              (needs python -m pip install "rembg[cpu]")
        python scripts/prepare_outfits.py --missing    (only builds the outfits and poses not built yet)
        python scripts/prepare_outfits.py --recompose  (also recomposes the standing images from their cutout.png)
 Output, with <c> the character: characters/<c>/tenues/<id>/<pose>/<c>-<format>.png, <c>-full-<format>.png when standing (+ cutout.png),
         public/characters/<c>/<id>-<pose>.webp (thumbnail for the app),
-        characters/<c>/tenues.json (catalog read by the app and the upload script)
+        characters/<c>/tenues.json (catalog read by the app and the upload script),
+        characters/invites.json (guest index read by the app)
 """
 
 import argparse
@@ -43,6 +49,9 @@ CHARACTERS = {
     "chris": {"sources": ROOT / "Personnage" / "Tenues", "default_outfit": "polo-et-jean", "height": 1.0},
     "ines": {"sources": ROOT / "Personnage" / "Inès" / "Tenues", "default_outfit": "tailleur-noir-et-orange", "height": 0.95},
 }
+INVITES = ROOT / "Personnage" / "Invité"
+INVITES_INDEX = ROOT / "characters" / "invites.json"
+POSE_IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
 
 
 def select_character(character: str) -> None:
@@ -232,69 +241,128 @@ def box_keys(pose: str, boxes: dict[str, list[int]] | None) -> dict[str, object]
     return {"body_boxes": boxes, "framing": FULL_BODY} if pose == "standing" and boxes else {}
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Build the reference images of a character.")
-    parser.add_argument("--character", choices=sorted(CHARACTERS), default="chris")
-    parser.add_argument("--missing", action="store_true", help="keep the images already built")
-    parser.add_argument("--recompose", action="store_true", help="rebuild the reference images from their saved cutouts")
-    args = parser.parse_args()
-    select_character(args.character)
-    cutter = None
-    THUMBS.mkdir(parents=True, exist_ok=True)
-    outfits = []
-    for folder in sorted(p for p in SOURCES.iterdir() if p.is_dir()):
-        outfit_id = slug(folder.name)
-        poses = {}
-        for pose, file_name in POSE_FILES.items():
-            source_path = folder / file_name
-            if not source_path.exists():
-                continue
-            out = OUT / outfit_id / pose
-            entry = built(outfit_id, pose) if args.missing or args.recompose else None
-            if entry:
-                entry = {**entry, "source": rel(source_path)}
-                # A standing entry built before the body box was recorded is recomposed from its saved
-                # cutout, which costs nothing, rather than cut again.
-                stale = pose == "standing" and "body_boxes" not in entry
-                if args.recompose or stale:
-                    print(f"{folder.name} / {pose} ({'recomposed' if args.recompose else 'body box added'})")
-                    cutout = Image.open(out / "cutout.png").convert("RGBA")
-                    if pose == "desk":
-                        refs, boxes = at_desk(cutout, out), None
-                    else:
-                        refs, boxes = compose(cutout, out, pose)
-                    entry = {**entry, "reference_images": refs, **box_keys(pose, boxes)}
-                poses[pose] = entry
-                continue
-            print(f"{folder.name} / {pose}")
-            out.mkdir(parents=True, exist_ok=True)
-            original = Image.open(source_path).convert("RGBA")
-            source = original.convert("RGB")
-            if original.getchannel("A").getextrema()[0] < 255:
-                cutout = original  # Preserve an existing transparent cutout.
-            else:
-                cutter = cutter or load_cutter()
-                cutout = cutter(source)
-            retouches = folder / "retouches.json"
-            if retouches.exists():
-                cutout = retouch(source, cutout, json.loads(retouches.read_text(encoding="utf-8")).get(pose, {}))
-            cutout.save(out / "cutout.png")
-            if pose == "desk":
-                refs, boxes = at_desk(cutout, out), None
-            else:
-                refs, boxes = compose(cutout, out, pose)
-            poses[pose] = {
-                "source": rel(source_path),
-                "thumbnail": thumbnail(cutout, THUMBS / f"{outfit_id}-{pose}.webp"),
-                "reference_images": refs,
-                **box_keys(pose, boxes),
-            }
-        if poses:
-            outfits.append({"id": outfit_id, "name": folder.name, "poses": poses})
+def bind_character(character: str, *, default_outfit: str, height: float) -> None:
+    """Points the paths below at one character, hosts or guests."""
+    global CHARACTER, SOURCES, OUT, THUMBS, CATALOG, DEFAULT_OUTFIT, HEIGHT
+    CHARACTER = character
+    SOURCES = CHARACTERS[character]["sources"] if character in CHARACTERS else INVITES
+    DEFAULT_OUTFIT = default_outfit
+    HEIGHT = height
+    OUT = ROOT / "characters" / character / "tenues"
+    THUMBS = ROOT / "public" / "characters" / character
+    CATALOG = ROOT / "characters" / character / "tenues.json"
 
+
+def load_guest_meta(folder: Path | None) -> dict:
+    path = folder / "guest.json" if folder else None
+    if not path or not path.exists():
+        return {}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return data if isinstance(data, dict) else {}
+
+
+def guest_pose_sources(folder: Path | None, loose: Path | None) -> dict[str, Path]:
+    if loose is not None:
+        return {"standing": loose}
+    found: dict[str, Path] = {}
+    if folder is None:
+        return found
+    for pose, file_name in POSE_FILES.items():
+        path = folder / file_name
+        if path.exists():
+            found[pose] = path
+    return found
+
+
+def discover_guests() -> list[dict]:
+    """Folders and loose images in Personnage/Invité, except files already covered by a folder."""
+    if not INVITES.exists():
+        return []
+    guests: list[dict] = []
+    seen: set[str] = set()
+    compact: set[str] = set()
+    reserved = set(CHARACTERS) | {"guests"}
+
+    def register(character_id: str, name: str, folder: Path | None, loose: Path | None, meta: dict) -> None:
+        if character_id in reserved:
+            raise SystemExit(f"guest id {character_id} is reserved for a host character")
+        if character_id in seen:
+            raise SystemExit(f"duplicate guest id {character_id}")
+        poses = guest_pose_sources(folder, loose)
+        if "standing" not in poses:
+            print(f"skip {name}: no standing image (debout.png)")
+            return
+        seen.add(character_id)
+        compact.add(character_id.replace("-", ""))
+        guests.append({
+            "id": character_id,
+            "name": str(meta.get("name") or name),
+            "relative_height": float(meta.get("relative_height") or 0.62),
+            "identity": str(meta.get("identity") or "").strip() or None,
+            "folder": folder,
+            "loose": loose,
+            "poses": poses,
+        })
+
+    for folder in sorted(p for p in INVITES.iterdir() if p.is_dir() and not p.name.startswith(".")):
+        register(slug(folder.name), folder.name, folder, None, load_guest_meta(folder))
+    for path in sorted(p for p in INVITES.iterdir() if p.is_file() and p.suffix.lower() in POSE_IMAGE_SUFFIXES):
+        character_id = slug(path.stem)
+        if character_id.replace("-", "") in compact:
+            continue
+        register(character_id, path.stem, None, path, {})
+    return guests
+
+
+def process_poses(outfit_id: str, display_name: str, pose_paths: dict[str, Path], args: argparse.Namespace, cutter):
+    """One outfit's poses. Returns (poses, cutter)."""
+    poses = {}
+    retouch_dir = next(iter(pose_paths.values())).parent
+    for pose, source_path in pose_paths.items():
+        out = OUT / outfit_id / pose
+        entry = built(outfit_id, pose) if args.missing or args.recompose else None
+        if entry:
+            entry = {**entry, "source": rel(source_path)}
+            stale = pose == "standing" and "body_boxes" not in entry
+            if args.recompose or stale:
+                print(f"{display_name} / {pose} ({'recomposed' if args.recompose else 'body box added'})")
+                cutout = Image.open(out / "cutout.png").convert("RGBA")
+                if pose == "desk":
+                    refs, boxes = at_desk(cutout, out), None
+                else:
+                    refs, boxes = compose(cutout, out, pose)
+                entry = {**entry, "reference_images": refs, **box_keys(pose, boxes)}
+            poses[pose] = entry
+            continue
+        print(f"{display_name} / {pose}")
+        out.mkdir(parents=True, exist_ok=True)
+        original = Image.open(source_path).convert("RGBA")
+        source = original.convert("RGB")
+        if original.getchannel("A").getextrema()[0] < 255:
+            cutout = original  # Preserve an existing transparent cutout.
+        else:
+            cutter = cutter or load_cutter()
+            cutout = cutter(source)
+        retouches = retouch_dir / "retouches.json"
+        if retouches.exists():
+            cutout = retouch(source, cutout, json.loads(retouches.read_text(encoding="utf-8")).get(pose, {}))
+        cutout.save(out / "cutout.png")
+        if pose == "desk":
+            refs, boxes = at_desk(cutout, out), None
+        else:
+            refs, boxes = compose(cutout, out, pose)
+        poses[pose] = {
+            "source": rel(source_path),
+            "thumbnail": thumbnail(cutout, THUMBS / f"{outfit_id}-{pose}.webp"),
+            "reference_images": refs,
+            **box_keys(pose, boxes),
+        }
+    return poses, cutter
+
+
+def write_catalog(outfits: list[dict], extra: dict | None = None) -> None:
     if not any(o["id"] == DEFAULT_OUTFIT and "standing" in o["poses"] for o in outfits):
         raise SystemExit(f"default outfit {DEFAULT_OUTFIT} needs a standing image")
-    # The default outfit first, then the others in alphabetical order.
     outfits.sort(key=lambda o: (o["id"] != DEFAULT_OUTFIT, o["name"].lower()))
     catalog = {
         "character": CHARACTER,
@@ -302,9 +370,62 @@ def main() -> None:
         "default_outfit": DEFAULT_OUTFIT,
         "default_pose": "standing",
         "outfits": outfits,
+        **(extra or {}),
     }
+    CATALOG.parent.mkdir(parents=True, exist_ok=True)
     CATALOG.write_text(json.dumps(catalog, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"{rel(CATALOG)}: {len(outfits)} outfits")
+
+
+def build_host(args: argparse.Namespace) -> None:
+    cutter = None
+    THUMBS.mkdir(parents=True, exist_ok=True)
+    outfits = []
+    for folder in sorted(p for p in SOURCES.iterdir() if p.is_dir()):
+        outfit_id = slug(folder.name)
+        pose_paths = {pose: folder / name for pose, name in POSE_FILES.items() if (folder / name).exists()}
+        poses, cutter = process_poses(outfit_id, folder.name, pose_paths, args, cutter)
+        if poses:
+            outfits.append({"id": outfit_id, "name": folder.name, "poses": poses})
+    write_catalog(outfits)
+
+
+def build_guests(args: argparse.Namespace) -> None:
+    cutter = None
+    guests = discover_guests()
+    index = []
+    for guest in guests:
+        bind_character(guest["id"], default_outfit=guest["id"], height=guest["relative_height"])
+        THUMBS.mkdir(parents=True, exist_ok=True)
+        poses, cutter = process_poses(guest["id"], guest["name"], guest["poses"], args, cutter)
+        outfits = [{"id": guest["id"], "name": guest["name"], "poses": poses}]
+        extra = {"guest": True, "label": guest["name"]}
+        if guest["identity"]:
+            extra["identity"] = guest["identity"]
+        write_catalog(outfits, extra)
+        index.append({
+            "id": guest["id"],
+            "name": guest["name"],
+            "relative_height": guest["relative_height"],
+            "outfits": outfits,
+            **({"identity": guest["identity"]} if guest["identity"] else {}),
+        })
+    INVITES_INDEX.parent.mkdir(parents=True, exist_ok=True)
+    INVITES_INDEX.write_text(json.dumps({"guests": index}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(f"{rel(INVITES_INDEX)}: {len(index)} guests")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Build the reference images of a character.")
+    parser.add_argument("--character", choices=[*sorted(CHARACTERS), "guests"], default="chris")
+    parser.add_argument("--missing", action="store_true", help="keep the images already built")
+    parser.add_argument("--recompose", action="store_true", help="rebuild the reference images from their saved cutouts")
+    args = parser.parse_args()
+    if args.character == "guests":
+        build_guests(args)
+        return
+    select_character(args.character)
+    build_host(args)
 
 
 if __name__ == "__main__":

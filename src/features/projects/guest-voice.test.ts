@@ -1,0 +1,57 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { guestIdsOnProject, isElevenLabsVoiceId, parseGuestVoiceAssignment, parseGuestVoicePut } from "./guest-voice.ts";
+import { downsample, encodeMonoWav, mixToMono, recordingSecondsOk } from "./guest-voice-wav.ts";
+
+describe("voix des invités", () => {
+  it("refuse un identifiant ElevenLabs trop court ou orné", () => {
+    assert.equal(isElevenLabsVoiceId("abc"), false);
+    assert.equal(isElevenLabsVoiceId("c38kUX8pkfYO2kHyqfFy"), true);
+    assert.equal(isElevenLabsVoiceId("voice id"), false);
+  });
+
+  it("n'accepte une association que pour un invité du catalogue", () => {
+    assert.deepEqual(parseGuestVoicePut({ voiceId: "c38kUX8pkfYO2kHyqfFy" }, "chris"), { ok: false, error: "not_a_guest" });
+    assert.equal(parseGuestVoicePut({ voiceId: "short" }, "jules-1er").ok, false);
+    assert.deepEqual(parseGuestVoicePut({ voiceId: "c38kUX8pkfYO2kHyqfFy" }, "jules-1er"), {
+      ok: true,
+      voiceId: "c38kUX8pkfYO2kHyqfFy",
+    });
+  });
+
+  it("relit une fiche enregistrée et ignore un hôte", () => {
+    const raw = { voiceId: "c38kUX8pkfYO2kHyqfFy", voiceName: "Jules", source: "ivc", updatedAt: "2026-12-27T12:00:00.000Z" };
+    assert.equal(parseGuestVoiceAssignment(raw, "chris"), null);
+    assert.deepEqual(parseGuestVoiceAssignment(raw, "jules-1er"), {
+      characterId: "jules-1er",
+      voiceId: "c38kUX8pkfYO2kHyqfFy",
+      voiceName: "Jules",
+      source: "ivc",
+      updatedAt: "2026-12-27T12:00:00.000Z",
+    });
+  });
+
+  it("encode un WAV mono que le clone peut sniff", () => {
+    const wav = new Uint8Array(encodeMonoWav(new Float32Array([0, 0.5, -0.5]), 16_000));
+    const ascii = (from: number, to: number) => String.fromCharCode(...wav.subarray(from, to));
+    assert.equal(ascii(0, 4), "RIFF");
+    assert.equal(ascii(8, 12), "WAVE");
+    assert.equal(recordingSecondsOk(3), false);
+    assert.equal(recordingSecondsOk(12), true);
+    const stereo = mixToMono({
+      numberOfChannels: 2,
+      length: 2,
+      getChannelData: (channel) => (channel === 0 ? new Float32Array([1, 0]) : new Float32Array([0, 1])),
+    });
+    assert.equal(stereo[0], 0.5);
+    assert.equal(downsample(new Float32Array([1, 1, 0, 0]), 4, 2).length, 2);
+  });
+
+  it("liste les invités du projet, une fois chacun", () => {
+    const jules = { outfit: "jules-1er", pose: "standing" as const };
+    const chris = { outfit: "polo-et-jean", pose: "standing" as const };
+    assert.deepEqual(guestIdsOnProject(jules, chris), ["jules-1er"]);
+    assert.deepEqual(guestIdsOnProject(jules, jules), ["jules-1er"]);
+    assert.deepEqual(guestIdsOnProject(chris, null), []);
+  });
+});

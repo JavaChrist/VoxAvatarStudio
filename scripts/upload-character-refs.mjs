@@ -5,12 +5,23 @@
 //         npm run upload:character -- --check   (vérifie sans rien envoyer)
 // N'affiche aucune variable d'environnement.
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { cert, initializeApp } from "firebase-admin/app";
 import { getStorage } from "firebase-admin/storage";
 
 const checkOnly = process.argv.includes("--check");
-const catalogs = ["chris", "ines"].map((id) => JSON.parse(readFileSync(`characters/${id}/tenues.json`, "utf8")));
+const catalogs = readdirSync("characters", { withFileTypes: true })
+  .filter((entry) => entry.isDirectory())
+  .map((entry) => `characters/${entry.name}/tenues.json`)
+  .filter((path) => {
+    try {
+      readFileSync(path);
+      return true;
+    } catch {
+      return false;
+    }
+  })
+  .map((path) => JSON.parse(readFileSync(path, "utf8")));
 const outfits = catalogs.flatMap((catalog) => catalog.outfits);
 const paths = outfits.flatMap((outfit) => Object.values(outfit.poses).flatMap((pose) => Object.values(pose.reference_images)));
 if (paths.length === 0) throw new Error("Catalogue des tenues vide");

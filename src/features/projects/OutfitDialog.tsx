@@ -5,11 +5,13 @@ import Image from "next/image";
 import { Check, LoaderCircle, X } from "lucide-react";
 import {
   CHARACTERS,
-  CHARACTER_LABELS,
+  GUEST_CHARACTERS,
+  HOST_CHARACTERS,
   OUTFITS,
   POSES,
   POSE_LABELS,
   appearanceCharacter,
+  characterLabel,
   sameAppearance,
   type Appearance,
   type CharacterId,
@@ -95,22 +97,42 @@ export function OutfitDialog({ current, saving, onPick, onClose, title = "Choisi
           </div>
           <div className="flex flex-wrap gap-3">
             {characters.length > 1 && (
-              <div role="radiogroup" aria-label="Personnage" className="inline-flex rounded-lg border border-line p-0.5">
-                {characters.map((option) => (
-                  <button
-                    key={option}
-                    type="button"
-                    role="radio"
-                    aria-checked={character === option}
-                    onClick={() => chooseCharacter(option)}
-                    className={`${segment} ${character === option ? "bg-hover text-ink" : "text-muted hover:text-ink"}`}
-                  >
-                    {CHARACTER_LABELS[option]}
-                  </button>
-                ))}
-              </div>
+              <>
+                {HOST_CHARACTERS.some((option) => option !== exclude) && (
+                <div role="radiogroup" aria-label="Personnage" className="inline-flex flex-wrap rounded-lg border border-line p-0.5">
+                  {HOST_CHARACTERS.filter((option) => option !== exclude).map((option) => (
+                    <button
+                      key={option}
+                      type="button"
+                      role="radio"
+                      aria-checked={character === option}
+                      onClick={() => chooseCharacter(option)}
+                      className={`${segment} ${character === option ? "bg-hover text-ink" : "text-muted hover:text-ink"}`}
+                    >
+                      {characterLabel(option)}
+                    </button>
+                  ))}
+                </div>
+                )}
+                {GUEST_CHARACTERS.some((option) => option !== exclude) && (
+                  <div role="radiogroup" aria-label="Invités" className="inline-flex flex-wrap rounded-lg border border-line p-0.5">
+                    {GUEST_CHARACTERS.filter((option) => option !== exclude).map((option) => (
+                      <button
+                        key={option}
+                        type="button"
+                        role="radio"
+                        aria-checked={character === option}
+                        onClick={() => chooseCharacter(option)}
+                        className={`${segment} ${character === option ? "bg-hover text-ink" : "text-muted hover:text-ink"}`}
+                      >
+                        {characterLabel(option)}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </>
             )}
-            <div role="radiogroup" aria-label={`Pose de ${CHARACTER_LABELS[character]}`} className="inline-flex rounded-lg border border-line p-0.5">
+            <div role="radiogroup" aria-label={`Pose de ${characterLabel(character)}`} className="inline-flex rounded-lg border border-line p-0.5">
               {POSES.map((option) => (
                 <button
                   key={option}

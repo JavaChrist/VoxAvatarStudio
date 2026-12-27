@@ -51,6 +51,14 @@ describe("personnages et tenues", () => {
     assert.equal(OUTFITS.find((outfit) => outfit.character === "ines")?.id, "tailleur-noir-et-orange");
   });
 
+  it("ajoute Jules 1er comme invité, plus petit que Chris et Inès", () => {
+    assert.ok(CHARACTERS.includes("jules-1er"));
+    assert.equal(outfitById("jules-1er")?.character, "jules-1er");
+    assert.ok(outfitById("jules-1er")?.poses.standing);
+    assert.ok(CHARACTER_HEIGHTS["jules-1er"]! < CHARACTER_HEIGHTS.ines);
+    assert.ok(CHARACTER_HEIGHTS["jules-1er"]! < CHARACTER_HEIGHTS.chris);
+  });
+
   it("accepte Inès debout et refuse une pose qu'elle n'a pas", () => {
     const standing = validateAppearanceInput({ outfit: "tailleur-rouge", pose: "standing" });
     assert.equal(standing.ok, true);

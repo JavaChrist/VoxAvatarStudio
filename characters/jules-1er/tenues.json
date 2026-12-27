@@ -1,0 +1,47 @@
+{
+  "character": "jules-1er",
+  "relative_height": 0.62,
+  "default_outfit": "jules-1er",
+  "default_pose": "standing",
+  "outfits": [
+    {
+      "id": "jules-1er",
+      "name": "Jules 1er",
+      "poses": {
+        "standing": {
+          "source": "Personnage/Invité/Jules 1er/debout.png",
+          "thumbnail": "/characters/jules-1er/jules-1er-standing.webp",
+          "reference_images": {
+            "9:16": "characters/jules-1er/tenues/jules-1er/standing/jules-1er-full-9x16.png",
+            "4:5": "characters/jules-1er/tenues/jules-1er/standing/jules-1er-full-4x5.png",
+            "1:1": "characters/jules-1er/tenues/jules-1er/standing/jules-1er-full-1x1.png"
+          },
+          "body_boxes": {
+            "9:16": [
+              285,
+              134,
+              510,
+              1728
+            ],
+            "4:5": [
+              360,
+              95,
+              359,
+              1215
+            ],
+            "1:1": [
+              396,
+              76,
+              287,
+              972
+            ]
+          },
+          "framing": "full"
+        }
+      }
+    }
+  ],
+  "guest": true,
+  "label": "Jules 1er",
+  "identity": "Conserver l'identité exacte de Jules 1er, un enfant, le visage, les cheveux châtains, le sweat bordeaux et le jean."
+}

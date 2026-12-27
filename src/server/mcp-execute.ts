@@ -6,7 +6,8 @@ import { mcpRequestFingerprint } from "@/features/mcp/idempotency";
 import { presentProject, stripSignedUrls } from "@/features/mcp/views";
 import { isStoredId } from "@/features/projects/organization";
 import { parseScriptMode } from "@/features/projects/script-prompt";
-import { durationFit } from "@/features/projects/script";
+import { durationFit, hasPartnerLines } from "@/features/projects/script";
+import { appearanceCharacter } from "@/features/projects/appearance";
 import { VIDEO_FORMATS, type VideoFormat } from "@/features/projects/schema";
 import { isCompositionFormat, usesClassicShort } from "@/features/projects/timeline";
 import { estimateAvatarCostUsd, estimateInsertCostUsd, estimateExportCostUsd, exportIsMetered, conservativeScriptHoldUsd, estimateScriptCostUsd } from "@/features/projects/pricing";
@@ -14,7 +15,8 @@ import { usdToMicros } from "@/features/budget/money";
 import { estimateVoiceCostUsd, isVoiceStale, voiceBilledCharacters, voiceCharacter } from "@/features/projects/voice";
 import { cleanImageDescription, parseSceneIndex } from "@/features/projects/inserts";
 import { readAnimationPrompt } from "@/features/projects/animation";
-import { hasEnv, isVoiceConfigured } from "./env";
+import { hasEnv } from "./env";
+import { isVoiceReady } from "./character-voices";
 import { errorCode } from "./firebase-admin";
 import { mcpIdentity } from "./mcp-context";
 import { abortMcpOperation, claimMcpOperation, completeMcpOperation } from "./mcp-idempotency";
@@ -248,8 +250,11 @@ export async function toolGenerateVoice(input: { projectId: string; clientOperat
   return withIdempotency("generate_voice", key, input, async () => {
     const project = await getProject(identity.uid, input.projectId);
     if (!project) return missing();
-    if (!isVoiceConfigured(voiceCharacter(project.appearance))) return json({ error: "not_configured" }, true);
+    if (!(await isVoiceReady(voiceCharacter(project.appearance)))) return json({ error: "not_configured" }, true);
     if (!project.script) return json({ error: "script_missing" }, true);
+    if (project.partner && hasPartnerLines(project.script.scenes) && !(await isVoiceReady(appearanceCharacter(project.partner)))) {
+      return json({ error: "not_configured" }, true);
+    }
     if (isScriptBusy(input.projectId)) return json({ error: "in_progress" }, true);
     if (isVideoBusy(input.projectId) || hasActiveProjectAvatar(project)) return json({ error: "video_in_progress" }, true);
     if (isRenderBusy(input.projectId) || hasActiveRenderList(project.renderLibrary)) return json({ error: "render_in_progress" }, true);

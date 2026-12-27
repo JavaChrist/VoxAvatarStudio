@@ -37,6 +37,7 @@ Développement **sur `main` uniquement**. Plus de Preview pour les lots suivants
 | `ELEVENLABS_API_KEY` | Production + Preview | Voix |
 | `ELEVENLABS_VOICE_ID` | Production + Preview | Voix Chris |
 | `ELEVENLABS_VOICE_ID_INES` | Production (créée le 25 déc. 2026, nom validé par Christian) | Voix Inès |
+| Voix des invités | **Pas une variable** : collection Firestore `characterVoices` (Admin SDK) | Associer / cloner depuis le Studio. Ne pas ajouter `ELEVENLABS_VOICE_ID_*` invité au coffre. |
 | `GITHUB_RENDER_TOKEN` | Production | Déclenchement du workflow de rendu |
 | `FIREBASE_ADMIN_PROJECT_ID` | Production + Preview | Admin Firebase |
 | `FIREBASE_ADMIN_CLIENT_EMAIL` | Production + Preview | Admin Firebase |

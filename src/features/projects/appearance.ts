@@ -1,7 +1,9 @@
-// Apparence du personnage (Chris ou Inès) dans un projet : tenue et pose (debout, assis sur une chaise ou au bureau).
-// Un catalogue par personnage, produit par scripts/prepare_outfits.py. Partagé entre le serveur et le navigateur : aucun secret ici.
+// Apparence du personnage (Chris, Inès ou un invité) dans un projet : tenue et pose.
+// Catalogues produits par scripts/prepare_outfits.py. Invités : Personnage/Invité + characters/invites.json.
+// Partagé entre le serveur et le navigateur : aucun secret ici.
 import chrisCatalog from "../../../characters/chris/tenues.json" with { type: "json" };
 import inesCatalog from "../../../characters/ines/tenues.json" with { type: "json" };
+import invitesIndex from "../../../characters/invites.json" with { type: "json" };
 import type { VideoFormat } from "./schema";
 
 export const POSES = ["standing", "seated", "desk"] as const;
@@ -9,10 +11,38 @@ export type Pose = (typeof POSES)[number];
 
 export const POSE_LABELS: Record<Pose, string> = { standing: "Debout", seated: "Assis", desk: "Au bureau" };
 
-export const CHARACTERS = ["chris", "ines"] as const;
-export type CharacterId = (typeof CHARACTERS)[number];
+type CatalogOutfit = { id: string; name: string; poses: unknown };
 
-export const CHARACTER_LABELS: Record<CharacterId, string> = { chris: "Chris", ines: "Inès" };
+export const HOST_CHARACTERS = ["chris", "ines"] as const;
+export type HostCharacterId = (typeof HOST_CHARACTERS)[number];
+/** Identifiant de personnage : chris, ines, ou le slug d'un dossier Personnage/Invité. */
+export type CharacterId = string;
+
+type GuestEntry = {
+  id: string;
+  name: string;
+  relative_height: number;
+  identity?: string;
+  outfits: CatalogOutfit[];
+};
+
+const GUESTS: GuestEntry[] = (invitesIndex as { guests?: GuestEntry[] }).guests ?? [];
+
+export const GUEST_CHARACTERS: readonly CharacterId[] = GUESTS.map((guest) => guest.id);
+export const CHARACTERS: readonly CharacterId[] = [...HOST_CHARACTERS, ...GUEST_CHARACTERS];
+
+export const CHARACTER_LABELS: Record<string, string> = {
+  chris: "Chris",
+  ines: "Inès",
+  ...Object.fromEntries(GUESTS.map((guest) => [guest.id, guest.name])),
+};
+
+export const characterLabel = (id: CharacterId) => CHARACTER_LABELS[id] ?? id;
+
+export const isHostCharacter = (id: CharacterId): id is HostCharacterId =>
+  (HOST_CHARACTERS as readonly string[]).includes(id);
+
+export const isGuestCharacter = (id: CharacterId) => GUEST_CHARACTERS.includes(id);
 
 export interface Appearance {
   /** Identifiant de la tenue, unique tous personnages confondus : la tenue suffit donc à connaître le personnage. */
@@ -55,8 +85,6 @@ type CatalogPose = {
   framing?: Framing;
 };
 
-type CatalogOutfit = { id: string; name: string; poses: unknown };
-
 const readBoxes = (boxes: CatalogPose["body_boxes"]): Record<VideoFormat, BodyBox> | undefined =>
   boxes &&
   (Object.fromEntries(
@@ -84,6 +112,7 @@ const readCatalog = (character: CharacterId, outfits: CatalogOutfit[]): Outfit[]
 export const OUTFITS: Outfit[] = [
   ...readCatalog("chris", chrisCatalog.outfits),
   ...readCatalog("ines", inesCatalog.outfits),
+  ...GUESTS.flatMap((guest) => readCatalog(guest.id, guest.outfits)),
 ];
 
 /**
@@ -92,10 +121,15 @@ export const OUTFITS: Outfit[] = [
  * elles les rendraient tous de la même taille. C'est ce nombre, et lui seul, qui porte la différence.
  * Il vient de scripts/prepare_outfits.py, qui l'écrit dans chaque catalogue.
  */
-export const CHARACTER_HEIGHTS: Record<CharacterId, number> = {
+export const CHARACTER_HEIGHTS: { chris: number; ines: number } & Record<string, number> = {
   chris: chrisCatalog.relative_height,
   ines: inesCatalog.relative_height,
+  ...Object.fromEntries(GUESTS.map((guest) => [guest.id, guest.relative_height])),
 };
+
+export const CHARACTER_IDENTITIES: Record<string, string> = Object.fromEntries(
+  GUESTS.filter((guest) => guest.identity).map((guest) => [guest.id, guest.identity!]),
+);
 
 export interface ScaledBody {
   /** Facteur à appliquer à l'image de référence entière. Le personnage le plus grand reste à 1. */
@@ -115,7 +149,7 @@ export function commonScale(appearances: Appearance[], format: VideoFormat): Sca
   for (const appearance of appearances) {
     const box = outfitPose(appearance)?.bodyBoxes?.[format];
     if (!box) return null;
-    bodies.push({ box, height: CHARACTER_HEIGHTS[appearanceCharacter(appearance)] });
+    bodies.push({ box, height: CHARACTER_HEIGHTS[appearanceCharacter(appearance)] ?? 1 });
   }
   // L'image qui rend déjà son personnage le plus petit pour sa taille réelle donne l'échelle 1.
   const reference = Math.min(...bodies.map(({ box, height }) => box.height / height));

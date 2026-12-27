@@ -27,14 +27,28 @@ export function requireEnv(key: ServerEnvKey): string {
   return value;
 }
 
-/** Variable qui porte la voix ElevenLabs de chaque personnage. */
-export const VOICE_ID_KEYS: Record<CharacterId, ServerEnvKey> = {
+/** Variable qui porte la voix ElevenLabs de Chris et d'Inès (seuls noms au coffre). */
+export const VOICE_ID_KEYS = {
   chris: "ELEVENLABS_VOICE_ID",
   ines: "ELEVENLABS_VOICE_ID_INES",
-};
+} as const satisfies Record<string, ServerEnvKey>;
 
-/** Vrai si la clé et la voix de ce personnage sont réglées. */
-export const isVoiceConfigured = (character: CharacterId) => hasEnv("ELEVENLABS_API_KEY") && hasEnv(VOICE_ID_KEYS[character]);
+/** Nom de la variable de voix : hôtes au coffre ; invités `ELEVENLABS_VOICE_ID_<ID>` sans obligation de coffre. */
+export function voiceEnvKey(character: CharacterId): string {
+  if (character === "chris" || character === "ines") return VOICE_ID_KEYS[character];
+  return `ELEVENLABS_VOICE_ID_${character.replace(/-/g, "_").toUpperCase()}`;
+}
+
+/** Vrai si la clé et la voix **hôte** (Chris / Inès) sont au coffre. Les invités : `isVoiceReady` (Firestore). */
+export const isVoiceConfigured = (character: CharacterId) =>
+  (character === "chris" || character === "ines") && hasEnv("ELEVENLABS_API_KEY") && Boolean(process.env[voiceEnvKey(character)]?.trim());
+
+export function requireVoiceId(character: CharacterId): string {
+  const key = voiceEnvKey(character);
+  const value = process.env[key]?.trim();
+  if (!value) throw new Error(`Variable serveur manquante : ${key}`);
+  return value;
+}
 
 /** E-mails autorisés à se connecter, séparés par des virgules. */
 export function allowedEmails(): Set<string> {

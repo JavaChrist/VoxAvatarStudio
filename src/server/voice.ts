@@ -15,7 +15,7 @@ import {
 import { readAlignment, subtitleCues, type SubtitleCue } from "@/features/projects/subtitles";
 import { adminBucket } from "./firebase-admin";
 import { joinMp3, padMp3, readMp3 } from "./mp3";
-import { elevenLabsFetch, voiceId } from "./providers/elevenlabs";
+import { elevenLabsFetch, resolveVoiceId } from "./providers/elevenlabs";
 
 // Synthèse de la voix off avec ElevenLabs (text-to-speech with timestamps), puis stockage privé dans Firebase Storage.
 // Doc : elevenlabs.io/docs/api-reference/text-to-speech/convert-with-timestamps
@@ -74,7 +74,8 @@ async function requestSpeech(
 ): Promise<{ audio: Buffer; alignment: Alignment }> {
   let response: Response;
   try {
-    response = await elevenLabsFetch(`/text-to-speech/${encodeURIComponent(voiceId(character))}/with-timestamps?output_format=${OUTPUT_FORMAT}`, {
+    const voice = await resolveVoiceId(character);
+    response = await elevenLabsFetch(`/text-to-speech/${encodeURIComponent(voice)}/with-timestamps?output_format=${OUTPUT_FORMAT}`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify({

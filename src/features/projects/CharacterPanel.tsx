@@ -5,15 +5,17 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { LoaderCircle, Plus, RefreshCw, UserRound, UserRoundMinus } from "lucide-react";
 import {
-  CHARACTER_LABELS,
   POSE_LABELS,
   appearanceCharacter,
   canPlaceDuo,
+  characterLabel,
   outfitById,
   outfitPose,
   sameAppearance,
   type Appearance,
 } from "@/features/projects/appearance";
+import { guestIdsOnProject } from "@/features/projects/guest-voice";
+import { GuestVoicePanel } from "@/features/projects/GuestVoicePanel";
 import { OutfitDialog } from "@/features/projects/OutfitDialog";
 import type { VideoFormat } from "@/features/projects/schema";
 import { hasActiveAvatar, isAvatarOtherAppearance, type AvatarVideos } from "@/features/projects/video";
@@ -103,7 +105,7 @@ export function CharacterPanel({ projectId, updatedAt, appearance, partner, avat
     if (affected.length === 0) return true;
     const name = outfitById(next.outfit)?.name ?? next.outfit;
     return modal.confirm({
-      title: `Passer à ${CHARACTER_LABELS[appearanceCharacter(next)]}, « ${name} », ${POSE_LABELS[next.pose].toLowerCase()} ?`,
+      title: `Passer à ${characterLabel(appearanceCharacter(next))}, « ${name} », ${POSE_LABELS[next.pose].toLowerCase()} ?`,
       body: [
         affected.length > 1
           ? `Les ${affected.length} vidéos de ce personnage ont été faites avec l'apparence actuelle : elles deviendront périmées.`
@@ -154,7 +156,7 @@ export function CharacterPanel({ projectId, updatedAt, appearance, partner, avat
           pending={pending}
           onOpen={() => setOpen("main")}
           emptyTitle="Choisir un personnage"
-          emptyHint="Chris ou Inès, puis sa tenue."
+          emptyHint="Chris, Inès ou un invité, puis sa tenue."
         />
 
         {appearance && (
@@ -182,6 +184,10 @@ export function CharacterPanel({ projectId, updatedAt, appearance, partner, avat
           </div>
         )}
       </div>
+
+      {guestIdsOnProject(appearance, partner).map((characterId) => (
+        <GuestVoicePanel key={characterId} characterId={characterId} />
+      ))}
 
       {unplaceable.length > 0 && (
         <p className="text-sm text-danger">
@@ -263,7 +269,7 @@ function Slot({ appearance, role, busy, pending, onOpen, emptyTitle, emptyHint }
         )}
       </span>
       <span className="flex min-w-0 flex-1 flex-col justify-center gap-1 px-4">
-        <span className="text-sm font-medium break-words">{CHARACTER_LABELS[appearanceCharacter(appearance)]}</span>
+        <span className="text-sm font-medium break-words">{characterLabel(appearanceCharacter(appearance))}</span>
         <span className="text-xs break-words text-muted">
           {name} · {POSE_LABELS[appearance.pose]}
         </span>

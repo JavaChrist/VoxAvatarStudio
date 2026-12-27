@@ -43,15 +43,17 @@ const FRAMING: Record<ImageRatio, string> = {
   "1:1": "One clear subject, centered, filling a square frame. Keep the lower third calm and uncluttered.",
 };
 
-const STYLES: Record<CharacterId, string> = {
+const STYLES: Record<string, string> = {
   chris: "Stylized 3D cartoon illustration in the look of an animated film: soft lighting, rounded shapes, vivid colors.",
   ines: "Realistic, polished editorial photograph: natural light, clean composition, true-to-life colors.",
 };
 
+const styleOf = (character: CharacterId) => STYLES[character] ?? STYLES.ines!;
+
 /** Style commun à toutes les images d'une vidéo, assorti au personnage. La description, en français, vient de l'utilisateur. */
 const imagePrompt = (description: string, ratio: ImageRatio, character: CharacterId) =>
   [
-    STYLES[character],
+    styleOf(character),
     FRAMING[ratio],
     "No text, no letters, no numbers, no logo, no watermark. No presenter and nobody talking to the camera.",
     `Illustrate this description, written in French: ${description}`,
