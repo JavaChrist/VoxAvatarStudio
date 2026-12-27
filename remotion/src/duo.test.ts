@@ -40,6 +40,19 @@ describe("placement d'un duo", () => {
     assert.ok(left > 0, "les deux corps tiennent dans le cadre");
   });
 
+  it("cale les pieds sur l'adulte si l'enfant est le personnage principal", () => {
+    const childFirst: DuoLayer[] = [
+      { speaker: "main", scale: 0.62, body: INES, clips: [] },
+      { speaker: "partner", scale: 1, body: CHRIS, clips: [] },
+    ];
+    const [jules, chris] = duoBoxes(childFirst, 0.86);
+    const foot = 1 - 0.86 + 0.86 * (CHRIS.y + CHRIS.height);
+    close(chris!.top + chris!.height * (CHRIS.y + CHRIS.height), foot, "pieds de Chris");
+    close(jules!.top + jules!.height * (INES.y + INES.height), foot, "pieds de Jules");
+    assert.ok(chris!.top >= -1e-9, `Chris ne depasse pas en haut : ${chris!.top}`);
+    assert.ok(foot > 0.9, `les pieds restent en bas du cadre : ${foot}`);
+  });
+
   it("retrecit tout le monde quand les deux corps sont trop larges", () => {
     const large = [
       { ...layers[0]!, body: { ...CHRIS, width: 0.6 } },

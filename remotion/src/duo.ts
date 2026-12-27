@@ -63,9 +63,11 @@ export function duoBoxes(layers: readonly DuoLayer[], avatarHeight: number, widt
   const fit = total > DUO_WIDTH ? DUO_WIDTH / total : 1;
   const gap = Math.min((1 - total * fit) / (layers.length + 1), DUO_GAP_MAX);
 
-  // Ligne des pieds du personnage principal, telle qu'elle serait s'il etait seul.
-  const main = layers[0]!;
-  const foot = 1 - avatarHeight + avatarHeight * main.scale * (main.body.y + main.body.height);
+  // Ligne des pieds du plus grand, telle qu'elle serait s'il etait seul.
+  // Si le plus petit est le personnage principal, caler sur lui ferait dépasser l'adulte en haut
+  // et laisserait du vide sous les pieds.
+  const tallest = layers.reduce((current, layer) => (layer.scale > current.scale ? layer : current));
+  const foot = 1 - avatarHeight + avatarHeight * tallest.scale * (tallest.body.y + tallest.body.height);
 
   // Groupe centre : avec l'ecart plafonne, les marges ne sont plus egales aux ecarts interieurs.
   let cursor = (1 - (total * fit + gap * (layers.length - 1))) / 2;
